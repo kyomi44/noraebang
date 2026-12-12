@@ -90,6 +90,10 @@ class Alignment(BaseModel):
     """Estimated (audio - LRC) offset in seconds, when synced lyrics were used as anchors."""
     non_vocal_spans: list[tuple[float, float]] = Field(default_factory=list)
     """Verified non-vocal stem bleed spans (e.g. applause, harmonica bleed) in vocals.wav."""
+    ear_verified: bool = False
+    """True once a human has audited and locked this alignment version by ear."""
+    ear_verified_at: str | None = None
+    """ISO date (YYYY-MM-DD) when this alignment version was ear-verified and locked."""
 
 
 class Overrides(BaseModel):

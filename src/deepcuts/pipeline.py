@@ -136,6 +136,14 @@ class Pipeline:
 
     def gemini_lyrics(self, song: SongDir, stems: StemSet, draft: Lyrics | None = None) -> Lyrics:
         """Audio-verify or transcribe lyrics from vocals.wav using Gemini (AI Studio)."""
+        if (
+            draft is not None
+            and song.alignment_path.exists()
+            and not self.forced("ear_verified")
+            and song.load_alignment().ear_verified
+        ):
+            self._done("lyrics", f"{len(draft.lines)} lines [ear-verified locked]", cached=True)
+            return draft
         from deepcuts.stages.lyrics.gemini import transcribe_or_verify_lyrics
 
         mode = self.cfg.lyrics.mode
@@ -172,6 +180,8 @@ class Pipeline:
         self, song: SongDir, stems: StemSet, lyrics: Lyrics, aln: Alignment
     ) -> Lyrics | None:
         """Closed-loop 2nd-pass Gemini check over >=2.3s uncovered loud vocal spans."""
+        if aln.ear_verified and not self.forced("ear_verified"):
+            return None
         from deepcuts.evals import find_uncovered_vocal_windows
         from deepcuts.stages.lyrics.gemini import fill_uncovered_vocal_spans
 
@@ -210,6 +220,11 @@ class Pipeline:
         return lyr
 
     def align(self, song: SongDir, lyrics: Lyrics, stems: StemSet) -> Alignment:
+        if song.alignment_path.exists() and not self.forced("ear_verified"):
+            existing = song.load_alignment()
+            if existing.ear_verified:
+                self._done("align", f"{existing.aligner}/{existing.strategy} [ear-verified locked]", cached=True)
+                return existing
         meta = song.load_meta()
         stem = alignment_stem(stems, self.cfg.align)
         params = {"align": self.cfg.align.model_dump(mode="json"), "language": meta.language}
