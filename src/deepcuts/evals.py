@@ -268,7 +268,7 @@ def check_alignment(
             wd = float(w.end) - float(w.start)  # type: ignore[arg-type]
             cap_w = (
                 max(max_word_dur, 10.0)
-                if (len(timed) >= 2 and k_w == len(timed) - 1)
+                if (len(timed) >= 2 and (k_w == len(timed) - 1 or is_nonlexical_word(w.text)))
                 else max_word_dur
             )
             if wd > cap_w + 1e-3:
