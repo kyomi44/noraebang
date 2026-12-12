@@ -179,3 +179,36 @@ def test_ear_verified_lock_blocks_accidental_realign(tmp_path):
     got = pipe.align(sd, Lyrics(lines=[L("Different")], source="test"), stems)
     assert got.ear_verified is True
     assert got.lines[0].words[0].text == "Locked"
+
+
+def test_strip_to_cold_lyrics_and_alignment_override(tmp_path):
+    from deepcuts.evals import GoldenLine, GoldenSpec, evaluate_song, strip_to_cold_lyrics
+
+    gold_lines = [
+        Line(words=[W("First", 10.0, 10.5), W("line", 10.5, 11.2)], anchor=9.9, stanza=1),
+    ]
+    cold_unanchored = strip_to_cold_lyrics(gold_lines, keep_line_anchors=False)
+    assert cold_unanchored.lines[0].anchor is None
+    assert all(not w.timed for w in cold_unanchored.lines[0].words)
+
+    cold_anchored = strip_to_cold_lyrics(gold_lines, keep_line_anchors=True, lrc_anchors=[9.8])
+    assert cold_anchored.lines[0].anchor == 9.8
+    assert all(not w.timed for w in cold_anchored.lines[0].words)
+
+    sd = SongDir(tmp_path / "Cameron Winter - The Rolling Stones").create()
+    sd.save_alignment(
+        Alignment(lines=gold_lines, aligner="qwen3", stem="lead.wav", strategy="islands", ear_verified=True)
+    )
+    shifted = Alignment(
+        lines=[Line(words=[W("First", 10.4, 10.9), W("line", 10.9, 11.6)])],
+        aligner="qwen3",
+        stem="vocals.wav",
+        strategy="islands",
+    )
+    spec = GoldenSpec(song="Cameron Winter - The Rolling Stones", lines=[GoldenLine(line=1, start=10.0, tol=0.2)])
+    # Saved golden passes; cold shifted override fails without mutating disk
+    assert evaluate_song(sd, spec, check_stems=False).passed is True
+    res_cold = evaluate_song(sd, spec, check_stems=False, alignment_override=shifted)
+    assert res_cold.passed is False and res_cold.mae_ms == 400.0
+    assert sd.load_alignment().lines[0].start == 10.0
+

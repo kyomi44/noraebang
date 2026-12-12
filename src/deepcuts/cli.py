@@ -392,10 +392,39 @@ def eval_cmd(
     stems: Annotated[
         bool, typer.Option("--stems/--no-stems", help="Also run stem-leakage checks.")
     ] = True,
+    cold: Annotated[
+        bool,
+        typer.Option(
+            "--cold",
+            help="Stage B cold eval: strip all timestamps and run generic aligner in memory against golden truth.",
+        ),
+    ] = False,
+    cold_anchored: Annotated[
+        bool,
+        typer.Option(
+            "--cold-anchored",
+            help="Stage B cold eval keeping coarse LRC line anchors (word timestamps stripped).",
+        ),
+    ] = False,
+    cold_lyrics: Annotated[
+        bool,
+        typer.Option(
+            "--cold-lyrics",
+            help="Stage A cold eval: run generic lyric verifier in memory and score WER/truncation vs golden text.",
+        ),
+    ] = False,
     config: ConfigOpt = None,
 ) -> None:
-    """Run golden regression evals (or `--all` to audit every aligned song in your library)."""
-    from deepcuts.evals import GoldenSpec, evaluate_song, load_golden_specs
+    """Run golden regression evals (or `--cold` / `--cold-lyrics` to benchmark the generic pipeline from scratch)."""
+    from deepcuts.evals import (
+        GoldenSpec,
+        _word_error_rate,
+        check_official_lyric_truncation,
+        evaluate_song,
+        load_golden_specs,
+        strip_to_cold_lyrics,
+    )
+    from deepcuts.models import Alignment
 
     cfg = _cfg(config)
     specs = load_golden_specs(specs_dir) if specs_dir.exists() else []
@@ -422,7 +451,44 @@ def eval_cmd(
     if not specs:
         raise DeepcutsError(f"no golden specs found in {specs_dir}")
 
-    table = Table(title="deepcuts golden evals", show_edge=False, header_style="bold")
+    run_cold_align = cold or cold_anchored
+    cold_alignments: dict[str, Alignment] = {}
+
+    def _get_cold_alignment(sd_target) -> Alignment | None:
+        if not run_cold_align:
+            return None
+        if sd_target.name in cold_alignments:
+            return cold_alignments[sd_target.name]
+        if not sd_target.alignment_path.exists() or not sd_target.stems_path.exists():
+            return None
+        from deepcuts.stages.align import run_alignment
+        from deepcuts.stages.lyrics import load_lyrics_file
+
+        gold_aln = sd_target.load_alignment()
+        lrc_ancs: list[float | None] | None = None
+        if cold_anchored:
+            lrc_p = sd_target.root / "lyrics.lrc"
+            if lrc_p.exists():
+                lrc_loaded = load_lyrics_file(lrc_p, source="lrc")
+                if len(lrc_loaded.lines) == len(gold_aln.lines):
+                    lrc_ancs = [ln.anchor for ln in lrc_loaded.lines]
+        cold_lyr = strip_to_cold_lyrics(
+            gold_aln.lines, keep_line_anchors=cold_anchored, lrc_anchors=lrc_ancs
+        )
+        out.print(
+            f"[cyan]· cold-align[/] {sd_target.name} ({len(cold_lyr.lines)} lines, "
+            f"{'coarse-anchored' if cold_anchored else 'unanchored plain-text'})…"
+        )
+        c_aln = run_alignment(sd_target.load_meta(), cold_lyr, sd_target.load_stems(), cfg)
+        cold_alignments[sd_target.name] = c_aln
+        return c_aln
+
+    mode_tag = (
+        " [COLD-ANCHORED]"
+        if cold_anchored
+        else (" [COLD UNANCHORED]" if cold else "")
+    )
+    table = Table(title=f"deepcuts golden evals{mode_tag}", show_edge=False, header_style="bold")
     for col in ("song", "status", "anchors", "MAE", "max err", "issues"):
         table.add_column(col)
 
@@ -433,7 +499,8 @@ def eval_cmd(
         except FileNotFoundError:
             table.add_row(spec.song, "[dim]skip[/]", "–", "–", "–", "not in library")
             continue
-        res = evaluate_song(sd, spec, check_stems=stems)
+        aln_override = _get_cold_alignment(sd)
+        res = evaluate_song(sd, spec, check_stems=stems, alignment_override=aln_override)
         if res.skipped:
             table.add_row(res.song_name, "[dim]skip[/]", "–", "–", "–", res.skipped)
             continue
@@ -465,7 +532,7 @@ def eval_cmd(
 
     out.print(table)
 
-    # Also score any matching word-level benchmarks in evals/word_clips/*.json
+    # Stage B Word-Clip MIREX Scoreboard (+ DEV-AVG across all evaluated clips)
     wc_dir = specs_dir.parent / "word_clips"
     if wc_dir.exists():
         import json as _json
@@ -485,7 +552,7 @@ def eval_cmd(
                 continue
             if not sd_w.alignment_path.exists():
                 continue
-            aln_w = sd_w.load_alignment()
+            aln_w = _get_cold_alignment(sd_w) or sd_w.load_alignment()
             if len(aln_w.lines) < max((int(e["line"]) for e in clip.get("lines", [])), default=0):
                 continue
             pred_ons, gt_ons = [], []
@@ -515,22 +582,106 @@ def eval_cmd(
             wcm = score_word_clip(aln_w.lines, clip, act, fs)
             wc_rows.append((c_song, wcm, mirex))
         if wc_rows:
-            wtable = Table(title="deepcuts word-level MIREX evals", show_edge=False, header_style="bold")
-            for col in ("song", "words", "onset MAE", "onset P90", "offset MAE", "PCO@100ms", "PCO@200ms"):
+            wtable = Table(
+                title=f"deepcuts word-level MIREX evals{mode_tag}",
+                show_edge=False,
+                header_style="bold",
+            )
+            for col in (
+                "song",
+                "words",
+                "median AE",
+                "onset MAE",
+                "onset P90",
+                "offset MAE",
+                "PCO@100ms",
+                "PCO@200ms",
+            ):
                 wtable.add_column(col)
             for c_song, wcm, mirex in wc_rows:
                 wtable.add_row(
                     c_song,
                     str(wcm.word_count),
+                    f"{mirex.median_ae_ms:.0f} ms",
                     f"{wcm.onset_mae_ms:.0f} ms",
                     f"{wcm.onset_p90_ms:.0f} ms",
                     f"{wcm.offset_mae_ms:.0f} ms",
                     f"{mirex.pco_100ms:.1f}%",
                     f"{mirex.pco_200ms:.1f}%",
                 )
+            if len(wc_rows) >= 2:
+                n_r = len(wc_rows)
+                wtable.add_section()
+                wtable.add_row(
+                    f"[bold]DEV-AVG ({n_r} tracks)[/]",
+                    str(sum(w.word_count for _, w, _ in wc_rows)),
+                    f"[bold]{sum(m.median_ae_ms for _, _, m in wc_rows) / n_r:.0f} ms[/]",
+                    f"[bold]{sum(w.onset_mae_ms for _, w, _ in wc_rows) / n_r:.0f} ms[/]",
+                    f"[bold]{sum(w.onset_p90_ms for _, w, _ in wc_rows) / n_r:.0f} ms[/]",
+                    f"[bold]{sum(w.offset_mae_ms for _, w, _ in wc_rows) / n_r:.0f} ms[/]",
+                    f"[bold]{sum(m.pco_100ms for _, _, m in wc_rows) / n_r:.1f}%[/]",
+                    f"[bold]{sum(m.pco_200ms for _, _, m in wc_rows) / n_r:.1f}%[/]",
+                )
             out.print(wtable)
 
-    if any_failed:
+    # Stage A Cold Lyric Verification Scoreboard
+    if cold_lyrics and wc_dir.exists():
+        import json as _json
+
+        from deepcuts.stages.lyrics import load_lyrics_file
+        from deepcuts.stages.lyrics.gemini import transcribe_or_verify_lyrics
+        from deepcuts.stages.lyrics.lrc import parse_lrc
+        from deepcuts.text import parse_plain
+
+        ltable = Table(
+            title="deepcuts Stage-A cold lyric verification evals",
+            show_edge=False,
+            header_style="bold",
+        )
+        for col in ("song", "gold lines", "pred lines", "WER vs gold", "truncated official"):
+            ltable.add_column(col)
+        for wp in sorted(wc_dir.glob("*.json")):
+            clip = _json.loads(wp.read_text(encoding="utf-8"))
+            c_song = str(clip.get("song", ""))
+            if song is not None and song.lower() not in c_song.lower():
+                continue
+            try:
+                sd_l = resolve_song(c_song, cfg.library_path)
+            except FileNotFoundError:
+                continue
+            if not sd_l.stems_path.exists():
+                continue
+            st_l = sd_l.load_stems()
+            target_v = st_l.lead if (st_l.lead and st_l.lead.exists()) else st_l.vocals
+            off_p = sd_l.root / "lyrics.official.lrc"
+            draft_txt = off_p.read_text(encoding="utf-8") if off_p.exists() else None
+            mode_l = "verify" if draft_txt else "transcribe"
+            content, kind, _ = transcribe_or_verify_lyrics(
+                target_v,
+                sd_l.load_meta(),
+                mode=mode_l,  # type: ignore[arg-type]
+                draft_lyrics=draft_txt,
+                model=cfg.lyrics.gemini_model,
+                api_key_env=cfg.lyrics.gemini_api_key_env,
+            )
+            pred_lines = parse_lrc(content) if kind == "lrc" else parse_plain(content)
+            gold_words = [w[0] for e in clip.get("lines", []) for w in e["words"]]
+            pred_words = [w.text for ln in pred_lines for w in ln.words]
+            wer = _word_error_rate(gold_words, pred_words)
+            trunc = 0
+            if off_p.exists():
+                off_lyr = load_lyrics_file(off_p, source="official")
+                trunc = len(check_official_lyric_truncation(pred_lines, off_lyr.lines))
+            ltable.add_row(
+                c_song,
+                str(len(clip.get("lines", []))),
+                str(len(pred_lines)),
+                f"{wer * 100:.1f}%",
+                str(trunc),
+            )
+        out.print(ltable)
+
+    if any_failed and not run_cold_align:
         raise typer.Exit(1)
 
 

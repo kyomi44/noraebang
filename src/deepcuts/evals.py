@@ -22,7 +22,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from deepcuts.models import Line, StemSet
+from deepcuts.models import Alignment, Line, Lyrics, StemSet, Word
 from deepcuts.stages.align.matching import is_nonlexical_word
 from deepcuts.workspace import SongDir
 
@@ -432,11 +432,45 @@ def load_golden_specs(eval_dir: Path) -> list[GoldenSpec]:
     ]
 
 
-def evaluate_song(song: SongDir, spec: GoldenSpec, *, check_stems: bool = True) -> EvalResult:
-    """Evaluate a song's alignment.json (and optionally stems) against a GoldenSpec."""
-    if not song.alignment_path.exists():
+def strip_to_cold_lyrics(
+    lines: list[Line],
+    *,
+    keep_line_anchors: bool = False,
+    lrc_anchors: list[float | None] | None = None,
+) -> Lyrics:
+    """Build a read-only untimed `Lyrics` input from golden `lines` for `--cold` alignment evals.
+    By default strips all word timestamps AND line anchors (`anchor=None`) so zero timing hints leak.
+    """
+    cold_lines: list[Line] = []
+    for idx, ln in enumerate(lines):
+        anc: float | None = None
+        if keep_line_anchors:
+            if lrc_anchors is not None and idx < len(lrc_anchors):
+                anc = lrc_anchors[idx]
+            else:
+                anc = ln.anchor
+        cold_lines.append(
+            Line(
+                words=[Word(text=w.text) for w in ln.words],
+                singer=ln.singer,
+                anchor=anc,
+                stanza=ln.stanza,
+            )
+        )
+    return Lyrics(lines=cold_lines, source="cold_eval")
+
+
+def evaluate_song(
+    song: SongDir,
+    spec: GoldenSpec,
+    *,
+    check_stems: bool = True,
+    alignment_override: Alignment | None = None,
+) -> EvalResult:
+    """Evaluate a song's alignment.json (or an in-memory `alignment_override`) against a GoldenSpec."""
+    if alignment_override is None and not song.alignment_path.exists():
         return EvalResult(spec=spec, song_name=song.name, skipped="not aligned yet")
-    aln = song.load_alignment()
+    aln = alignment_override if alignment_override is not None else song.load_alignment()
     issues = check_alignment(aln.lines)
     for off_ext in (".lrc", ".txt"):
         off_path = song.root / f"lyrics.official{off_ext}"
