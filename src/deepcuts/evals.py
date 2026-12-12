@@ -1139,6 +1139,10 @@ def _norm_eval_tokens(text: str) -> list[str]:
     return [t for t in toks if t]
 
 
+def _strip_parenthetical_echoes(text: str) -> str:
+    return re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text)
+
+
 def check_official_lyric_truncation(
     lines: list[Line],
     official_lines: list[Line],
@@ -1148,14 +1152,15 @@ def check_official_lyric_truncation(
 ) -> list[HealthIssue]:
     """Flag transcribed lines that match the prefix of an official lyric line (`>= min_prefix_words`)
     while dropping `>= min_dropped_words` trailing words that were NOT split onto the next line(s).
-    Catches LLM verification silent half-line deletions (e.g. dropping 'until my best shirt rolls off').
+    Parenthetical backing-echo annotations like `(table by the door)` are excluded from official lines.
     """
     tx_toks = [_norm_eval_tokens(ln.text) for ln in lines]
-    off_toks = [
-        _norm_eval_tokens(ln.text)
-        for ln in official_lines
-        if not all(is_nonlexical_word(w) for w in ln.text.split())
-    ]
+    off_toks = []
+    for ln in official_lines:
+        core = _strip_parenthetical_echoes(ln.text).strip()
+        if not core or all(is_nonlexical_word(w) for w in core.split()):
+            continue
+        off_toks.append(_norm_eval_tokens(core))
     off_toks = [t for t in off_toks if len(t) >= min_prefix_words + min_dropped_words]
     if not tx_toks or not off_toks:
         return []

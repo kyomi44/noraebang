@@ -67,14 +67,31 @@ def test_truncated_official_line_catches_dropped_half_line_and_allows_line_split
     assert issues[0].line_idx == 0
     assert issues[0].severity == "error"
 
-    # Fixed case: full line preserved, and legitimate 1->2 split on line 3 passes cleanly
+    # Fixed case: full line preserved, legitimate 1->2 split passes, and parenthetical backing echo
+    # like "Table by the door (table by the door)" is NOT flagged when lead sings "Table by the door".
+    official_with_echo = [*official, L("Table by the door (table by the door)")]
     clean_tx = [
         L("I will keep rolling down until my best shirt rolls off"),
         L("Until the conga line behind me is a thousand chickens long"),
         L("If it meant I could only roll again"),
         L("You gotta let me roll down"),
+        L("Table by the door"),
     ]
-    assert check_official_lyric_truncation(clean_tx, official) == []
+    assert check_official_lyric_truncation(clean_tx, official_with_echo) == []
+
+
+def test_golden_drinking_age_word_clip_is_clean():
+    clip = json.loads(Path("evals/word_clips/drinking_age_transcribed.json").read_text())
+    assert clip["ear_verified"] is True
+    lines = [
+        Line(
+            words=[W(w[0], w[1], w[2]) for w in entry["words"]],
+        )
+        for entry in clip["lines"]
+    ]
+    assert len(lines) == 19
+    ok, blocking = ready_for_publish(lines)
+    assert ok and blocking == []
 
 
 def test_stretched_w0_monosyllable_steal_caught_in_check_alignment():

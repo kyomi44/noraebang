@@ -1,0 +1,145 @@
+{
+  "song": "Cameron Winter - Drinking Age",
+  "max_split": 0,
+  "max_crammed": 0,
+  "max_jagged": 0,
+  "max_runaway": 0,
+  "max_non_monotonic": 0,
+  "max_orphan_lead": 0,
+  "max_anchor_drift": 0,
+  "lines": [
+    {
+      "line": 1,
+      "text_contains": "I don't know if",
+      "start": 0.1,
+      "end": 2.32,
+      "tol": 0.15
+    },
+    {
+      "line": 2,
+      "text_contains": "Ever gonna stop",
+      "start": 11.7,
+      "end": 13.8,
+      "tol": 0.15
+    },
+    {
+      "line": 3,
+      "text_contains": "Reminding myself",
+      "start": 22.44,
+      "end": 24.76,
+      "tol": 0.15
+    },
+    {
+      "line": 4,
+      "text_contains": "Everything is lying, yeah",
+      "start": 34.92,
+      "end": 43.32,
+      "tol": 0.15
+    },
+    {
+      "line": 5,
+      "text_contains": "Today",
+      "start": 46.94,
+      "end": 51.64,
+      "tol": 0.15
+    },
+    {
+      "line": 6,
+      "text_contains": "I met who I'm",
+      "start": 51.7,
+      "end": 60.04,
+      "tol": 0.15
+    },
+    {
+      "line": 7,
+      "text_contains": "From now on",
+      "start": 60.84,
+      "end": 67.22,
+      "tol": 0.15
+    },
+    {
+      "line": 8,
+      "text_contains": "And he's a piece",
+      "start": 67.26,
+      "end": 73.68,
+      "tol": 0.15
+    },
+    {
+      "line": 9,
+      "text_contains": "Ohh, hm",
+      "start": 74.95,
+      "end": 82.4,
+      "tol": 0.15
+    },
+    {
+      "line": 10,
+      "text_contains": "Table by the door",
+      "start": 83.86,
+      "end": 86.16,
+      "tol": 0.15
+    },
+    {
+      "line": 11,
+      "text_contains": "Wallet on the ground",
+      "start": 96.52,
+      "end": 98.2,
+      "tol": 0.15
+    },
+    {
+      "line": 12,
+      "text_contains": "Bag of rubber bands",
+      "start": 108.14,
+      "end": 109.72,
+      "tol": 0.15
+    },
+    {
+      "line": 13,
+      "text_contains": "Everything is lying",
+      "start": 120.6,
+      "end": 124.04,
+      "tol": 0.15
+    },
+    {
+      "line": 14,
+      "text_contains": "From now on",
+      "start": 133.28,
+      "end": 138.88,
+      "tol": 0.15
+    },
+    {
+      "line": 15,
+      "text_contains": "This is who I'm",
+      "start": 138.92,
+      "end": 147.1,
+      "tol": 0.15
+    },
+    {
+      "line": 16,
+      "text_contains": "This way",
+      "start": 147.72,
+      "end": 153.58,
+      "tol": 0.15
+    },
+    {
+      "line": 17,
+      "text_contains": "A, a piece of",
+      "start": 153.62,
+      "end": 161.55,
+      "tol": 0.15
+    },
+    {
+      "line": 18,
+      "text_contains": "Ohh, ohh, mblmhmddhlblehbleh",
+      "start": 161.84,
+      "end": 175.98,
+      "tol": 0.15
+    },
+    {
+      "line": 19,
+      "text_contains": "Ohh, mah, mah, mah,",
+      "start": 176.24,
+      "end": 192.05,
+      "tol": 0.15
+    }
+  ]
+}
