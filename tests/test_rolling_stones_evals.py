@@ -94,6 +94,20 @@ def test_golden_drinking_age_word_clip_is_clean():
     assert ok and blocking == []
 
 
+def test_golden_the_most_dear_word_clip_is_clean():
+    clip = json.loads(
+        Path("evals/word_clips/the_most_dear_and_the_future_transcribed.json").read_text()
+    )
+    assert clip["ear_verified"] is True
+    lines = [
+        Line(words=[W(w[0], w[1], w[2]) for w in entry["words"]])
+        for entry in clip["lines"]
+    ]
+    assert len(lines) == 16
+    ok, blocking = ready_for_publish(lines)
+    assert ok and blocking == []
+
+
 def test_stretched_w0_monosyllable_steal_caught_in_check_alignment():
     # Exact Rolling Stones bugs:
     #   Phrase 14: With[84.28-85.64] | a[85.64-85.80] | candy[85.80-86.92] | gun[86.92-88.94]

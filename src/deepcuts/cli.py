@@ -413,6 +413,13 @@ def eval_cmd(
             help="Stage A cold eval: run generic lyric verifier in memory and score WER/truncation vs golden text.",
         ),
     ] = False,
+    verified_only: Annotated[
+        bool,
+        typer.Option(
+            "--verified",
+            help="Evaluate strictly ear_verified=true golden tracks in the library.",
+        ),
+    ] = False,
     config: ConfigOpt = None,
 ) -> None:
     """Run golden regression evals (or `--cold` / `--cold-lyrics` to benchmark the generic pipeline from scratch)."""
@@ -448,6 +455,16 @@ def eval_cmd(
         else:
             sd_one = _song(song, cfg)
             specs = [GoldenSpec(song=sd_one.name)]
+    if verified_only:
+        filtered: list[GoldenSpec] = []
+        for s in specs:
+            try:
+                sd_v = resolve_song(s.song, cfg.library_path)
+                if sd_v.alignment_path.exists() and sd_v.load_alignment().ear_verified:
+                    filtered.append(s)
+            except FileNotFoundError:
+                continue
+        specs = filtered
     if not specs:
         raise DeepcutsError(f"no golden specs found in {specs_dir}")
 
@@ -543,6 +560,8 @@ def eval_cmd(
         wc_rows = []
         for wp in sorted(wc_dir.glob("*.json")):
             clip = _json.loads(wp.read_text(encoding="utf-8"))
+            if verified_only and not clip.get("ear_verified"):
+                continue
             c_song = str(clip.get("song", ""))
             if song is not None and song.lower() not in c_song.lower():
                 continue
@@ -642,6 +661,8 @@ def eval_cmd(
             ltable.add_column(col)
         for wp in sorted(wc_dir.glob("*.json")):
             clip = _json.loads(wp.read_text(encoding="utf-8"))
+            if verified_only and not clip.get("ear_verified"):
+                continue
             c_song = str(clip.get("song", ""))
             if song is not None and song.lower() not in c_song.lower():
                 continue

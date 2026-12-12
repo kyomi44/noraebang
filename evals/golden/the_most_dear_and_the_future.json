@@ -1,0 +1,124 @@
+{
+  "song": "ear - The Most Dear and The Future",
+  "max_split": 0,
+  "max_crammed": 0,
+  "max_jagged": 0,
+  "max_runaway": 0,
+  "max_non_monotonic": 0,
+  "max_orphan_lead": 0,
+  "max_anchor_drift": 0,
+  "lines": [
+    {
+      "line": 1,
+      "text_contains": "I wanted to say",
+      "start": 24.72,
+      "end": 26.82,
+      "tol": 0.15
+    },
+    {
+      "line": 2,
+      "text_contains": "I missed you when",
+      "start": 27.76,
+      "end": 31.7,
+      "tol": 0.15
+    },
+    {
+      "line": 3,
+      "text_contains": "But now that it's",
+      "start": 32.62,
+      "end": 34.44,
+      "tol": 0.15
+    },
+    {
+      "line": 4,
+      "text_contains": "You don't cross my",
+      "start": 35.98,
+      "end": 39.76,
+      "tol": 0.15
+    },
+    {
+      "line": 5,
+      "text_contains": "Turn my head",
+      "start": 39.76,
+      "end": 41.6,
+      "tol": 0.15
+    },
+    {
+      "line": 6,
+      "text_contains": "Coming down",
+      "start": 41.82,
+      "end": 43.5,
+      "tol": 0.15
+    },
+    {
+      "line": 7,
+      "text_contains": "River bed",
+      "start": 43.82,
+      "end": 45.18,
+      "tol": 0.15
+    },
+    {
+      "line": 8,
+      "text_contains": "Open mouth",
+      "start": 45.92,
+      "end": 47.18,
+      "tol": 0.15
+    },
+    {
+      "line": 9,
+      "text_contains": "I won't claim",
+      "start": 47.9,
+      "end": 49.48,
+      "tol": 0.15
+    },
+    {
+      "line": 10,
+      "text_contains": "To recognize",
+      "start": 49.48,
+      "end": 51.62,
+      "tol": 0.15
+    },
+    {
+      "line": 11,
+      "text_contains": "Endlessness",
+      "start": 52.0,
+      "end": 53.62,
+      "tol": 0.15
+    },
+    {
+      "line": 12,
+      "text_contains": "Sleep alone at night",
+      "start": 53.7,
+      "end": 56.54,
+      "tol": 0.15
+    },
+    {
+      "line": 13,
+      "text_contains": "Waste your breath",
+      "start": 60.0,
+      "end": 61.88,
+      "tol": 0.15
+    },
+    {
+      "line": 14,
+      "text_contains": "Learn to tread the",
+      "start": 61.98,
+      "end": 64.6,
+      "tol": 0.15
+    },
+    {
+      "line": 15,
+      "text_contains": "I wanted to say",
+      "start": 64.74,
+      "end": 66.82,
+      "tol": 0.15
+    },
+    {
+      "line": 16,
+      "text_contains": "I missed you when",
+      "start": 67.78,
+      "end": 70.85,
+      "tol": 0.15
+    }
+  ]
+}
