@@ -1242,7 +1242,16 @@ def _is_lead_globally_gutted(lead_levels_db: list[float], back_levels_db: list[f
     rb = sorted(back_levels_db[:n])
     p90_l = rl[min(n - 1, int(0.90 * n))]
     p90_b = rb[min(n - 1, int(0.90 * n))]
-    return p90_l < -38.0 or (p90_b >= p90_l - 2.0 and rl[n // 2] < -48.0)
+    if p90_l < -38.0 or (p90_b >= p90_l - 2.0 and rl[n // 2] < -48.0):
+        return True
+    # Catch partially-gutted long ballads (e.g. Verse 1 clean, Choruses dumped into backing.wav):
+    # on healthy 3-stem separations backing dominates <15% of voiced frames, vs >=30-85% when gutted.
+    voiced = [i for i in range(n) if max(lead_levels_db[i], back_levels_db[i]) >= -32.0]
+    if len(voiced) >= 40:
+        back_dom = sum(1 for i in voiced if back_levels_db[i] - lead_levels_db[i] >= 6.0)
+        if back_dom / len(voiced) >= 0.30:
+            return True
+    return False
 
 
 def check_backing_only_lines(

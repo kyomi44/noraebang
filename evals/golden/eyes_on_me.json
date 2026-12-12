@@ -1,0 +1,348 @@
+{
+  "song": "Faye Wong - Eyes On Me",
+  "max_split": 0,
+  "max_crammed": 0,
+  "max_jagged": 0,
+  "max_runaway": 0,
+  "max_non_monotonic": 0,
+  "max_orphan_lead": 0,
+  "max_anchor_drift": 0,
+  "lines": [
+    {
+      "line": 1,
+      "text_contains": "Whenever sang my songs",
+      "start": 28.18,
+      "end": 32.34,
+      "tol": 0.15
+    },
+    {
+      "line": 2,
+      "text_contains": "On the stage, on",
+      "start": 33.84,
+      "end": 38.18,
+      "tol": 0.15
+    },
+    {
+      "line": 3,
+      "text_contains": "Whenever said my words",
+      "start": 38.86,
+      "end": 42.92,
+      "tol": 0.15
+    },
+    {
+      "line": 4,
+      "text_contains": "Wishing they would be",
+      "start": 44.48,
+      "end": 47.84,
+      "tol": 0.15
+    },
+    {
+      "line": 5,
+      "text_contains": "I saw you smiling",
+      "start": 49.52,
+      "end": 53.98,
+      "tol": 0.15
+    },
+    {
+      "line": 6,
+      "text_contains": "Was it real or",
+      "start": 54.58,
+      "end": 59.16,
+      "tol": 0.15
+    },
+    {
+      "line": 7,
+      "text_contains": "You'd always be there",
+      "start": 60.26,
+      "end": 64.18,
+      "tol": 0.15
+    },
+    {
+      "line": 8,
+      "text_contains": "Of this tiny little",
+      "start": 65.18,
+      "end": 69.92,
+      "tol": 0.15
+    },
+    {
+      "line": 9,
+      "text_contains": "My last night here",
+      "start": 70.8,
+      "end": 75.18,
+      "tol": 0.15
+    },
+    {
+      "line": 10,
+      "text_contains": "Same old songs, just",
+      "start": 76.54,
+      "end": 80.76,
+      "tol": 0.15
+    },
+    {
+      "line": 11,
+      "text_contains": "My last night here",
+      "start": 81.5,
+      "end": 85.46,
+      "tol": 0.15
+    },
+    {
+      "line": 12,
+      "text_contains": "Maybe yes, maybe no",
+      "start": 87.18,
+      "end": 91.1,
+      "tol": 0.15
+    },
+    {
+      "line": 13,
+      "text_contains": "I kind of liked",
+      "start": 92.26,
+      "end": 96.22,
+      "tol": 0.15
+    },
+    {
+      "line": 14,
+      "text_contains": "How you shyly placed",
+      "start": 97.16,
+      "end": 101.92,
+      "tol": 0.15
+    },
+    {
+      "line": 15,
+      "text_contains": "Oh, did you ever",
+      "start": 103.0,
+      "end": 107.12,
+      "tol": 0.15
+    },
+    {
+      "line": 16,
+      "text_contains": "That I had mine",
+      "start": 107.62,
+      "end": 112.92,
+      "tol": 0.15
+    },
+    {
+      "line": 17,
+      "text_contains": "Darling, so there you",
+      "start": 115.24,
+      "end": 119.38,
+      "tol": 0.15
+    },
+    {
+      "line": 18,
+      "text_contains": "With that look on",
+      "start": 120.58,
+      "end": 124.8,
+      "tol": 0.15
+    },
+    {
+      "line": 19,
+      "text_contains": "As if you're never",
+      "start": 126.34,
+      "end": 130.24,
+      "tol": 0.15
+    },
+    {
+      "line": 20,
+      "text_contains": "As if you're never",
+      "start": 131.34,
+      "end": 135.28,
+      "tol": 0.15
+    },
+    {
+      "line": 21,
+      "text_contains": "Shall I be the",
+      "start": 136.16,
+      "end": 140.6,
+      "tol": 0.15
+    },
+    {
+      "line": 22,
+      "text_contains": "Who pinches you softly",
+      "start": 141.58,
+      "end": 146.9,
+      "tol": 0.15
+    },
+    {
+      "line": 23,
+      "text_contains": "If frown is shown",
+      "start": 148.24,
+      "end": 150.3,
+      "tol": 0.15
+    },
+    {
+      "line": 24,
+      "text_contains": "I will know that",
+      "start": 150.94,
+      "end": 158.76,
+      "tol": 0.15
+    },
+    {
+      "line": 25,
+      "text_contains": "So let me come",
+      "start": 185.58,
+      "end": 189.5,
+      "tol": 0.15
+    },
+    {
+      "line": 26,
+      "text_contains": "Closest I wanna be",
+      "start": 191.12,
+      "end": 195.24,
+      "tol": 0.15
+    },
+    {
+      "line": 27,
+      "text_contains": "Close enough for me",
+      "start": 196.68,
+      "end": 199.82,
+      "tol": 0.15
+    },
+    {
+      "line": 28,
+      "text_contains": "To feel your heart",
+      "start": 201.6,
+      "end": 206.0,
+      "tol": 0.15
+    },
+    {
+      "line": 29,
+      "text_contains": "And stay there as",
+      "start": 207.0,
+      "end": 211.2,
+      "tol": 0.15
+    },
+    {
+      "line": 30,
+      "text_contains": "How I love your",
+      "start": 211.98,
+      "end": 216.74,
+      "tol": 0.15
+    },
+    {
+      "line": 31,
+      "text_contains": "Did you ever know",
+      "start": 218.06,
+      "end": 221.98,
+      "tol": 0.15
+    },
+    {
+      "line": 32,
+      "text_contains": "That I had mine",
+      "start": 222.4,
+      "end": 227.56,
+      "tol": 0.15
+    },
+    {
+      "line": 33,
+      "text_contains": "Darling, so share with",
+      "start": 230.02,
+      "end": 234.02,
+      "tol": 0.15
+    },
+    {
+      "line": 34,
+      "text_contains": "Your love if you",
+      "start": 234.98,
+      "end": 239.48,
+      "tol": 0.15
+    },
+    {
+      "line": 35,
+      "text_contains": "Your tears if you're",
+      "start": 240.4,
+      "end": 244.72,
+      "tol": 0.15
+    },
+    {
+      "line": 36,
+      "text_contains": "Or pain if that's",
+      "start": 245.7,
+      "end": 250.16,
+      "tol": 0.15
+    },
+    {
+      "line": 37,
+      "text_contains": "How can I let",
+      "start": 251.3,
+      "end": 255.68,
+      "tol": 0.15
+    },
+    {
+      "line": 38,
+      "text_contains": "I'm more than the",
+      "start": 256.38,
+      "end": 262.36,
+      "tol": 0.15
+    },
+    {
+      "line": 39,
+      "text_contains": "Just reach me out",
+      "start": 263.0,
+      "end": 265.22,
+      "tol": 0.15
+    },
+    {
+      "line": 40,
+      "text_contains": "You will know that",
+      "start": 265.68,
+      "end": 272.66,
+      "tol": 0.15
+    },
+    {
+      "line": 41,
+      "text_contains": "Darling, so there you",
+      "start": 272.7,
+      "end": 277.08,
+      "tol": 0.15
+    },
+    {
+      "line": 42,
+      "text_contains": "With that look on",
+      "start": 278.02,
+      "end": 282.3,
+      "tol": 0.15
+    },
+    {
+      "line": 43,
+      "text_contains": "As if you're never",
+      "start": 283.72,
+      "end": 287.7,
+      "tol": 0.15
+    },
+    {
+      "line": 44,
+      "text_contains": "As if you're never",
+      "start": 288.8,
+      "end": 292.78,
+      "tol": 0.15
+    },
+    {
+      "line": 45,
+      "text_contains": "Shall I be the",
+      "start": 293.68,
+      "end": 298.14,
+      "tol": 0.15
+    },
+    {
+      "line": 46,
+      "text_contains": "Who pinches you softly",
+      "start": 299.12,
+      "end": 304.74,
+      "tol": 0.15
+    },
+    {
+      "line": 47,
+      "text_contains": "If frown is shown",
+      "start": 305.72,
+      "end": 307.9,
+      "tol": 0.15
+    },
+    {
+      "line": 48,
+      "text_contains": "I will know that",
+      "start": 307.9,
+      "end": 317.28,
+      "tol": 0.15
+    }
+  ]
+}

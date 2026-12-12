@@ -120,6 +120,18 @@ def test_golden_real_life_word_clip_is_clean():
     assert ok and blocking == []
 
 
+def test_golden_eyes_on_me_word_clip_is_clean():
+    clip = json.loads(Path("evals/word_clips/eyes_on_me_transcribed.json").read_text())
+    assert clip["ear_verified"] is True
+    lines = [
+        Line(words=[W(w[0], w[1], w[2]) for w in entry["words"]])
+        for entry in clip["lines"]
+    ]
+    assert len(lines) == 48
+    ok, blocking = ready_for_publish(lines)
+    assert ok and blocking == []
+
+
 def test_non_vocal_spans_mask_false_late_line_onset_on_bridge_bleed():
     from deepcuts.evals import _mask_non_vocal_frames, check_late_line_onsets
 
