@@ -530,3 +530,66 @@ def test_tier2_late_line_onsets_and_mirex_metrics():
     assert m.count == 4
     assert m.pco_100ms == 75.0
     assert m.pco_300ms == 100.0
+
+
+def test_estimate_lrc_island_offset_stays_at_zero_on_continuous_shoegaze_islands():
+    # Exact geometry of ear - The Most Dear and The Future: intro bleed island (0..22.2s),
+    # two merged vocal islands (24.51..43.74s, 43.74..80.27s), outro bleed island (87.5..103.7s).
+    islands = [
+        Island(start=0.0, end=22.23),
+        Island(start=24.51, end=43.74),
+        Island(start=43.74, end=80.27),
+        Island(start=87.51, end=103.69),
+    ]
+    anchors = [
+        24.72, 27.76, 32.62, 35.98, 39.76, 41.82, 43.82, 45.92,
+        47.90, 49.48, 52.00, 53.70, 60.00, 61.98, 64.74, 67.78,
+    ]
+    shift = estimate_lrc_island_offset(anchors, islands)
+    assert abs(shift) <= 0.30
+
+
+def test_build_silent_stanza_chunks_excises_long_instrumental_bridge():
+    from deepcuts.stages.align.coarse import build_silent_stanza_chunks
+
+    fs = 0.05
+    n = int(115.0 / fs)
+    # Continuous synth bleed keeps active=True across 80..98s bridge (like ear - Real Life)
+    active = [True] * n
+    levels = [-24.0] * n
+    # Local dips right after L1 ends (~80.5s) and right before L2 attacks (~97.70s)
+    for f in range(int(80.2 / fs), int(81.0 / fs)):
+        levels[f] = -48.0
+    for f in range(int(97.55 / fs), int(97.80 / fs)):
+        levels[f] = -46.0
+
+    lines = [
+        Line(words=[W("In", None, None), W("real", None, None), W("life", None, None)], anchor=77.92),
+        Line(words=[W("And", None, None), W("return", None, None), W("one", None, None)], anchor=97.92),
+    ]
+    chunks, _ = build_silent_stanza_chunks(lines, 0.0, active, levels, fs, 115.0)
+    assert len(chunks) == 2
+    assert 85.9 <= chunks[0].end <= 92.0
+    assert chunks[1].start >= 97.27
+
+
+def test_find_pure_backing_choir_spans_gates_healthy_choir_and_skips_gutted_lead():
+    from deepcuts.stages.align import find_pure_backing_choir_spans
+
+    fs = 0.05
+    n = int(140.0 / fs)
+    lead_db = [-20.0] * n
+    back_db = [-60.0] * n
+    # Pure backing choir window at 105.8..118.8s (lead <= -50 dB, back = -24 dB)
+    for f in range(int(105.8 / fs), int(118.8 / fs)):
+        lead_db[f] = -52.0
+        back_db[f] = -24.0
+    spans = find_pure_backing_choir_spans(lead_db, back_db, fs)
+    assert len(spans) == 1
+    assert abs(spans[0][0] - 105.8) <= 0.10 and abs(spans[0][1] - 118.8) <= 0.10
+
+    # If lead is gutted across >30% of voiced frames, returns [] so solo chorus vocals aren't muted
+    gutted_lead = [-55.0] * n
+    gutted_back = [-20.0] * n
+    assert find_pure_backing_choir_spans(gutted_lead, gutted_back, fs) == []
+

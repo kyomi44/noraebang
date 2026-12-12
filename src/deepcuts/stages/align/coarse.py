@@ -201,28 +201,43 @@ def estimate_lrc_island_offset(
 ) -> float:
     """Find the shift that best aligns LRC anchors with vocal islands and their true onsets.
 
-    Uses a 0.35s pre-onset soft ramp (so an anchor tapped 60ms early isn't punished by a 0->1 cliff
-    that biases the global offset +0.7s late) plus an onset-proximity bonus when an anchor lands
-    right on an island's acoustic entrance.
+    Uses a 0.35s pre-onset soft ramp plus a stanza-opener entrance bonus (weighting lines after
+    >=3.5s pauses over mid-verse continuations) and an orphaned-island-lead penalty so continuous
+    shoegaze/reverb islands cannot drift ±3-8s when `shift ~ 0` already hits every island.
     """
     if not anchors or not islands:
         return 0.0
+    is_opener = [
+        (idx == 0 and a > 0.25) or (idx > 0 and (a - anchors[idx - 1]) >= 3.5)
+        for idx, a in enumerate(anchors)
+    ]
     best_shift = 0.0
-    best_score = -1.0
+    best_score = -1e9
     n_steps = int(round(2 * max_shift / step))
     for k in range(n_steps + 1):
         shift = -max_shift + k * step
         hits = 0.0
-        for a in anchors:
+        first_in_isl: dict[int, float] = {}
+        for idx, a in enumerate(anchors):
             t = a + shift
-            for isl in islands:
+            for isl_i, isl in enumerate(islands):
                 if isl.start - 0.35 <= t <= isl.end:
                     base = 0.65 + 0.35 * ((t - (isl.start - 0.35)) / 0.35) if t < isl.start else 1.0
-                    onset_bonus = 0.35 * max(0.0, 1.0 - abs(t - isl.start) / 0.75)
+                    w_on = 0.45 if is_opener[idx] else 0.08
+                    onset_bonus = w_on * max(0.0, 1.0 - abs(t - isl.start) / 0.75)
                     hits += base + onset_bonus
+                    if isl_i not in first_in_isl or t < first_in_isl[isl_i]:
+                        first_in_isl[isl_i] = t
                     break
-        # Tie-break toward smaller shift magnitude.
-        score = hits - abs(shift) * 1e-4
+        # Penalize shifts that leave >1.5s of a matched island's opening singing un-anchored.
+        orphan_pen = 0.0
+        for isl_i, first_t in first_in_isl.items():
+            lag = first_t - islands[isl_i].start
+            if lag > 1.5:
+                orphan_pen += min(0.45, 0.15 * (lag - 1.0))
+        # Mild shift prior (<=0.35 total, well below 1 full island hit = 1.0 for true intro offsets).
+        shift_pen = 0.035 * min(abs(shift), 10.0) + abs(shift) * 1e-4
+        score = hits - orphan_pen - shift_pen
         if score > best_score:
             best_score = score
             best_shift = shift
@@ -624,14 +639,20 @@ def build_silent_stanza_chunks(
         )
         return round(best_f * frame_s, 3)
 
-    # First active frame before line 0 (don't chop an early pickup before anchor 0)
-    first_ws = max(0.0, shifted[0] - 1.5)
-    if n_frames > 0 and frame_s > 0:
-        sil0 = _find_silent_midpoint(
-            max(0.0, shifted[0] - 3.0), shifted[0] + 0.15, shifted[0] - 0.4
+    # First active frame before line 0: after a >=8s instrumental intro, keep pre-pad tight (<=0.65s)
+    # so synth/guitar intro swells right before vocal entrance cannot pull word 0 early.
+    if shifted[0] >= 8.0 and n_frames > 0 and frame_s > 0:
+        first_ws = _find_quietest_valley(
+            max(0.0, shifted[0] - 0.65), min(duration, shifted[0] + 0.08), shifted[0] - 0.22
         )
-        if sil0 is not None:
-            first_ws = sil0
+    else:
+        first_ws = max(0.0, shifted[0] - 1.5)
+        if n_frames > 0 and frame_s > 0:
+            sil0 = _find_silent_midpoint(
+                max(0.0, shifted[0] - 3.0), shifted[0] + 0.15, shifted[0] - 0.4
+            )
+            if sil0 is not None:
+                first_ws = sil0
 
     chunks: list[AlignmentChunk] = []
     cur_start = first_ws
@@ -641,6 +662,23 @@ def build_silent_stanza_chunks(
     for i in range(1, n_lines):
         prev_s = shifted[i - 1]
         cur_s = shifted[i]
+        # Long >=12s instrumental interlude/bridge: excise the bridge after >=8s of line singing
+        # allowance (so 6-7s pre-solo ballad belts & delayed codas are never chopped mid-line).
+        if cur_s - prev_s >= 12.0:
+            prev_lo = max(cur_start + 0.5, prev_s + 8.0)
+            prev_hi = min(cur_s - 0.70, max(prev_lo + 0.2, prev_s + 14.0))
+            prev_end_cut = _find_silent_midpoint(prev_lo, prev_hi, prev_s + 9.5)
+            if prev_end_cut is None:
+                prev_end_cut = _find_quietest_valley(prev_lo, prev_hi, prev_s + 9.5)
+            chunks.append(
+                AlignmentChunk(start=cur_start, end=prev_end_cut, line_indices=cur_indices)
+            )
+            reentry_lo = max(prev_end_cut + 0.10, cur_s - 0.65)
+            reentry_hi = min(duration - 0.1, max(reentry_lo + 0.08, cur_s + 0.08))
+            cur_start = _find_quietest_valley(reentry_lo, reentry_hi, cur_s - 0.22)
+            cur_indices = [i]
+            continue
+
         search_lo = max(cur_start + 0.35, prev_s + 0.30, cur_s - 2.2)
         search_hi = min(duration - 0.1, cur_s + 1.4)
         if i + 1 < n_lines:
