@@ -108,6 +108,60 @@ def test_golden_the_most_dear_word_clip_is_clean():
     assert ok and blocking == []
 
 
+def test_golden_real_life_word_clip_is_clean():
+    clip = json.loads(Path("evals/word_clips/real_life_transcribed.json").read_text())
+    assert clip["ear_verified"] is True
+    lines = [
+        Line(words=[W(w[0], w[1], w[2]) for w in entry["words"]])
+        for entry in clip["lines"]
+    ]
+    assert len(lines) == 17
+    ok, blocking = ready_for_publish(lines)
+    assert ok and blocking == []
+
+
+def test_non_vocal_spans_mask_false_late_line_onset_on_bridge_bleed():
+    from deepcuts.evals import _mask_non_vocal_frames, check_late_line_onsets
+
+    frame_s = 0.05
+    n = int(110.0 / frame_s)
+    active = [False] * n
+    levels = [-70.0] * n
+    for f in range(int(77.90 / frame_s), int(79.44 / frame_s)):
+        active[f] = True
+        levels[f] = -20.0
+    for f in range(int(93.12 / frame_s), int(97.80 / frame_s)):
+        active[f] = True
+        levels[f] = -22.0
+    for f in range(int(97.92 / frame_s), int(99.70 / frame_s)):
+        active[f] = True
+        levels[f] = -20.0
+
+    lines = [
+        Line(
+            words=[
+                W("In", 77.92, 78.04),
+                W("a", 78.04, 78.34),
+                W("real", 78.34, 78.98),
+                W("life", 78.98, 79.44),
+            ]
+        ),
+        Line(
+            words=[
+                W("And", 97.92, 98.12),
+                W("return", 97.92 + 0.20, 98.82),
+                W("to", 98.82, 99.10),
+                W("one", 99.10, 99.70),
+            ]
+        ),
+    ]
+    raw_issues = check_late_line_onsets(lines, active, levels, frame_s)
+    assert any(x.code == "late_line_onset" and x.line_idx == 1 for x in raw_issues)
+
+    m_act, m_db = _mask_non_vocal_frames(active, levels, frame_s, [(79.50, 97.85)])
+    assert check_late_line_onsets(lines, m_act, m_db, frame_s) == []
+
+
 def test_stretched_w0_monosyllable_steal_caught_in_check_alignment():
     # Exact Rolling Stones bugs:
     #   Phrase 14: With[84.28-85.64] | a[85.64-85.80] | candy[85.80-86.92] | gun[86.92-88.94]

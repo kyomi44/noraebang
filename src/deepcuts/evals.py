@@ -676,10 +676,13 @@ def find_uncovered_vocal_windows(
                 feats = lead_feats
         else:
             feats = lead_feats
+    masked_active, masked_db = _mask_non_vocal_frames(
+        feats.active, feats.levels_db, feats.frame_s, non_vocal_spans
+    )
     raw_issues = check_uncovered_vocals(
         lines,
-        feats.active,
-        feats.levels_db,
+        masked_active,
+        masked_db,
         feats.frame_s,
         min_gap_s=min_gap_s,
         non_vocal_spans=non_vocal_spans,
@@ -691,7 +694,7 @@ def find_uncovered_vocal_windows(
             spans.append((float(m.group(1)), float(m.group(2))))
 
     # Also include >=2.0s post-silence pre-line vocal lags where an unlabelled phrase preceded line i.
-    onset_issues = check_late_line_onsets(lines, feats.active, feats.levels_db, feats.frame_s)
+    onset_issues = check_late_line_onsets(lines, masked_active, masked_db, feats.frame_s)
     for iss in onset_issues:
         m = re.search(r"\((\d+(?:\.\d+)?)s vs (\d+(?:\.\d+)?)s\)", iss.detail)
         if m:
@@ -745,6 +748,28 @@ def find_uncovered_vocal_windows(
     return out
 
 
+def _mask_non_vocal_frames(
+    active: list[bool],
+    levels_db: list[float],
+    frame_s: float,
+    non_vocal_spans: list[tuple[float, float]] | None,
+) -> tuple[list[bool], list[float]]:
+    """Zero out verified non-vocal bleed spans so onset/cutoff/canyon detectors ignore synth/FX bleed."""
+    if not non_vocal_spans or frame_s <= 0:
+        return active, levels_db
+    n = min(len(active), len(levels_db))
+    out_act = list(active[:n])
+    out_db = list(levels_db[:n])
+    for s, e in non_vocal_spans:
+        f0 = max(0, int(s / frame_s))
+        f1 = min(n, int(round(e / frame_s)))
+        for f in range(f0, f1):
+            out_act[f] = False
+            if out_db[f] > -90.0:
+                out_db[f] = -90.0
+    return out_act, out_db
+
+
 def _check_song_uncovered_vocals(
     vocals_wav: Path,
     lines: list[Line],
@@ -779,26 +804,29 @@ def _check_song_uncovered_vocals(
     elif lead_feats is not None:
         target_feats = lead_feats
 
+    masked_active, masked_db = _mask_non_vocal_frames(
+        target_feats.active, target_feats.levels_db, target_feats.frame_s, non_vocal_spans
+    )
     issues.extend(
         check_uncovered_vocals(
             lines,
-            target_feats.active,
-            target_feats.levels_db,
+            masked_active,
+            masked_db,
             target_feats.frame_s,
             non_vocal_spans=non_vocal_spans,
         )
     )
     issues.extend(
         check_late_line_onsets(
-            lines, target_feats.active, target_feats.levels_db, target_feats.frame_s
+            lines, masked_active, masked_db, target_feats.frame_s
         )
     )
     issues.extend(
         check_prosody_and_cutoffs(
-            lines, target_feats.active, target_feats.levels_db, target_feats.frame_s
+            lines, masked_active, masked_db, target_feats.frame_s
         )
     )
-    issues.extend(check_silence_canyons(lines, target_feats.levels_db, target_feats.frame_s))
+    issues.extend(check_silence_canyons(lines, masked_db, target_feats.frame_s))
     return issues
 
 

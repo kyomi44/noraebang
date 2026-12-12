@@ -1,0 +1,131 @@
+{
+  "song": "ear - Real Life",
+  "max_split": 0,
+  "max_crammed": 0,
+  "max_jagged": 0,
+  "max_runaway": 0,
+  "max_non_monotonic": 0,
+  "max_orphan_lead": 0,
+  "max_anchor_drift": 0,
+  "lines": [
+    {
+      "line": 1,
+      "text_contains": "If I let you",
+      "start": 28.18,
+      "end": 30.14,
+      "tol": 0.15
+    },
+    {
+      "line": 2,
+      "text_contains": "Will we start again?",
+      "start": 34.7,
+      "end": 36.58,
+      "tol": 0.15
+    },
+    {
+      "line": 3,
+      "text_contains": "I just can't believe",
+      "start": 41.28,
+      "end": 43.3,
+      "tol": 0.15
+    },
+    {
+      "line": 4,
+      "text_contains": "You'd be my friend",
+      "start": 47.96,
+      "end": 49.76,
+      "tol": 0.15
+    },
+    {
+      "line": 5,
+      "text_contains": "I'll bite my tongue",
+      "start": 54.68,
+      "end": 56.64,
+      "tol": 0.15
+    },
+    {
+      "line": 6,
+      "text_contains": "Waited a ton",
+      "start": 57.86,
+      "end": 59.88,
+      "tol": 0.15
+    },
+    {
+      "line": 7,
+      "text_contains": "Control myself",
+      "start": 61.14,
+      "end": 63.04,
+      "tol": 0.15
+    },
+    {
+      "line": 8,
+      "text_contains": "And return to one",
+      "start": 64.78,
+      "end": 66.36,
+      "tol": 0.15
+    },
+    {
+      "line": 9,
+      "text_contains": "Say all the time",
+      "start": 67.8,
+      "end": 69.82,
+      "tol": 0.15
+    },
+    {
+      "line": 10,
+      "text_contains": "Hate it if I",
+      "start": 71.14,
+      "end": 72.84,
+      "tol": 0.15
+    },
+    {
+      "line": 11,
+      "text_contains": "Controlled myself",
+      "start": 74.38,
+      "end": 76.32,
+      "tol": 0.15
+    },
+    {
+      "line": 12,
+      "text_contains": "In a real life",
+      "start": 77.92,
+      "end": 79.44,
+      "tol": 0.15
+    },
+    {
+      "line": 13,
+      "text_contains": "And return to one",
+      "start": 97.92,
+      "end": 99.7,
+      "tol": 0.15
+    },
+    {
+      "line": 14,
+      "text_contains": "Say all the time",
+      "start": 101.02,
+      "end": 102.76,
+      "tol": 0.15
+    },
+    {
+      "line": 15,
+      "text_contains": "Hate it if I",
+      "start": 104.25,
+      "end": 105.95,
+      "tol": 0.15
+    },
+    {
+      "line": 16,
+      "text_contains": "Controlled myself",
+      "start": 107.7,
+      "end": 109.38,
+      "tol": 0.15
+    },
+    {
+      "line": 17,
+      "text_contains": "In a real life",
+      "start": 111.08,
+      "end": 112.52,
+      "tol": 0.15
+    }
+  ]
+}
