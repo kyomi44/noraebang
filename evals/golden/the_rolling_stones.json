@@ -1,0 +1,236 @@
+{
+  "song": "Cameron Winter - The Rolling Stones",
+  "max_split": 0,
+  "max_crammed": 0,
+  "max_jagged": 0,
+  "max_runaway": 0,
+  "max_non_monotonic": 0,
+  "max_orphan_lead": 0,
+  "max_anchor_drift": 0,
+  "lines": [
+    {
+      "line": 1,
+      "text_contains": "I will keep breaking",
+      "start": 13.96,
+      "end": 19.16,
+      "tol": 0.15
+    },
+    {
+      "line": 2,
+      "text_contains": "Until my miracle drugs",
+      "start": 20.24,
+      "end": 26.22,
+      "tol": 0.15
+    },
+    {
+      "line": 3,
+      "text_contains": "I will keep rolling",
+      "start": 26.96,
+      "end": 32.78,
+      "tol": 0.15
+    },
+    {
+      "line": 4,
+      "text_contains": "Until the conga line",
+      "start": 33.22,
+      "end": 39.58,
+      "tol": 0.15
+    },
+    {
+      "line": 5,
+      "text_contains": "Like Brian Jones, I",
+      "start": 40.08,
+      "end": 46.1,
+      "tol": 0.15
+    },
+    {
+      "line": 6,
+      "text_contains": "Towards a month ago,",
+      "start": 46.16,
+      "end": 53.02,
+      "tol": 0.15
+    },
+    {
+      "line": 7,
+      "text_contains": "Towards me and you",
+      "start": 53.12,
+      "end": 56.1,
+      "tol": 0.15
+    },
+    {
+      "line": 8,
+      "text_contains": "Swimming alone",
+      "start": 56.78,
+      "end": 59.76,
+      "tol": 0.15
+    },
+    {
+      "line": 9,
+      "text_contains": "And I will keep",
+      "start": 59.8,
+      "end": 65.62,
+      "tol": 0.15
+    },
+    {
+      "line": 10,
+      "text_contains": "And I would pound",
+      "start": 66.54,
+      "end": 72.16,
+      "tol": 0.15
+    },
+    {
+      "line": 11,
+      "text_contains": "If it meant I",
+      "start": 72.18,
+      "end": 75.84,
+      "tol": 0.15
+    },
+    {
+      "line": 12,
+      "text_contains": "You gotta let me",
+      "start": 76.26,
+      "end": 80.0,
+      "tol": 0.15
+    },
+    {
+      "line": 13,
+      "text_contains": "Like Hinckley's son, I",
+      "start": 80.2,
+      "end": 85.42,
+      "tol": 0.15
+    },
+    {
+      "line": 14,
+      "text_contains": "With a candy gun",
+      "start": 85.46,
+      "end": 92.0,
+      "tol": 0.15
+    },
+    {
+      "line": 15,
+      "text_contains": "Towards me and you",
+      "start": 92.02,
+      "end": 95.38,
+      "tol": 0.15
+    },
+    {
+      "line": 16,
+      "text_contains": "Me and you",
+      "start": 96.34,
+      "end": 99.3,
+      "tol": 0.15
+    },
+    {
+      "line": 17,
+      "text_contains": "Me and you",
+      "start": 99.6,
+      "end": 102.7,
+      "tol": 0.15
+    },
+    {
+      "line": 18,
+      "text_contains": "Swimming alone",
+      "start": 102.9,
+      "end": 105.58,
+      "tol": 0.15
+    },
+    {
+      "line": 19,
+      "text_contains": "Send me the basslines",
+      "start": 118.91,
+      "end": 121.28,
+      "tol": 0.15
+    },
+    {
+      "line": 20,
+      "text_contains": "My good sense doesn't",
+      "start": 121.32,
+      "end": 125.08,
+      "tol": 0.15
+    },
+    {
+      "line": 21,
+      "text_contains": "And crazy only let",
+      "start": 125.32,
+      "end": 131.78,
+      "tol": 0.15
+    },
+    {
+      "line": 22,
+      "text_contains": "Lean over to me,",
+      "start": 132.12,
+      "end": 135.34,
+      "tol": 0.15
+    },
+    {
+      "line": 23,
+      "text_contains": "Look over a little",
+      "start": 135.38,
+      "end": 139.66,
+      "tol": 0.15
+    },
+    {
+      "line": 24,
+      "text_contains": "Look over there",
+      "start": 139.7,
+      "end": 141.75,
+      "tol": 0.15
+    },
+    {
+      "line": 25,
+      "text_contains": "Where I'm standing",
+      "start": 142.6,
+      "end": 145.68,
+      "tol": 0.15
+    },
+    {
+      "line": 26,
+      "text_contains": "Where the police can",
+      "start": 145.7,
+      "end": 149.36,
+      "tol": 0.15
+    },
+    {
+      "line": 27,
+      "text_contains": "And the pianos are",
+      "start": 149.54,
+      "end": 154.4,
+      "tol": 0.15
+    },
+    {
+      "line": 28,
+      "text_contains": "Me and you",
+      "start": 155.42,
+      "end": 158.76,
+      "tol": 0.15
+    },
+    {
+      "line": 29,
+      "text_contains": "Me and you",
+      "start": 158.82,
+      "end": 161.44,
+      "tol": 0.15
+    },
+    {
+      "line": 30,
+      "text_contains": "Brian Jones",
+      "start": 161.95,
+      "end": 168.12,
+      "tol": 0.15
+    },
+    {
+      "line": 31,
+      "text_contains": "Me and you",
+      "start": 168.17,
+      "end": 170.9,
+      "tol": 0.15
+    },
+    {
+      "line": 32,
+      "text_contains": "Mm, mm, mm",
+      "start": 172.75,
+      "end": 180.15,
+      "tol": 0.15
+    }
+  ]
+}

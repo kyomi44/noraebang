@@ -464,6 +464,72 @@ def eval_cmd(
                 err.print(f"  [red]✗[/] {res.song_name} line {r.line}: {r.note}")
 
     out.print(table)
+
+    # Also score any matching word-level benchmarks in evals/word_clips/*.json
+    wc_dir = specs_dir.parent / "word_clips"
+    if wc_dir.exists():
+        import json as _json
+
+        from deepcuts.evals import score_mirex_onsets, score_word_clip
+        from deepcuts.stages.align.islands import extract_vocal_features
+
+        wc_rows = []
+        for wp in sorted(wc_dir.glob("*.json")):
+            clip = _json.loads(wp.read_text(encoding="utf-8"))
+            c_song = str(clip.get("song", ""))
+            if song is not None and song.lower() not in c_song.lower():
+                continue
+            try:
+                sd_w = resolve_song(c_song, cfg.library_path)
+            except FileNotFoundError:
+                continue
+            if not sd_w.alignment_path.exists():
+                continue
+            aln_w = sd_w.load_alignment()
+            if len(aln_w.lines) < max((int(e["line"]) for e in clip.get("lines", [])), default=0):
+                continue
+            pred_ons, gt_ons = [], []
+            ok_len = True
+            for entry in clip.get("lines", []):
+                li = int(entry["line"]) - 1
+                if len(aln_w.lines[li].words) != len(entry["words"]):
+                    ok_len = False
+                    break
+                for (_, gs, _), pw in zip(entry["words"], aln_w.lines[li].words, strict=True):
+                    if pw.start is None:
+                        ok_len = False
+                        break
+                    pred_ons.append(float(pw.start))
+                    gt_ons.append(float(gs))
+            if not ok_len or not pred_ons:
+                continue
+            mirex = score_mirex_onsets(pred_ons, gt_ons)
+            act = [False] * 100
+            fs = 0.02
+            if stems and sd_w.stems_path.exists():
+                st_w = sd_w.load_stems()
+                target_wav = st_w.lead if (st_w.lead and st_w.lead.exists()) else st_w.vocals
+                if target_wav.exists():
+                    ft_w = extract_vocal_features(target_wav, use_vad=False, use_f0=False)
+                    act, fs = ft_w.active, ft_w.frame_s
+            wcm = score_word_clip(aln_w.lines, clip, act, fs)
+            wc_rows.append((c_song, wcm, mirex))
+        if wc_rows:
+            wtable = Table(title="deepcuts word-level MIREX evals", show_edge=False, header_style="bold")
+            for col in ("song", "words", "onset MAE", "onset P90", "offset MAE", "PCO@100ms", "PCO@200ms"):
+                wtable.add_column(col)
+            for c_song, wcm, mirex in wc_rows:
+                wtable.add_row(
+                    c_song,
+                    str(wcm.word_count),
+                    f"{wcm.onset_mae_ms:.0f} ms",
+                    f"{wcm.onset_p90_ms:.0f} ms",
+                    f"{wcm.offset_mae_ms:.0f} ms",
+                    f"{mirex.pco_100ms:.1f}%",
+                    f"{mirex.pco_200ms:.1f}%",
+                )
+            out.print(wtable)
+
     if any_failed:
         raise typer.Exit(1)
 

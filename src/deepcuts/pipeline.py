@@ -188,7 +188,11 @@ class Pipeline:
         if not lyrics.path or not lyrics.path.exists():
             return None
         windows = find_uncovered_vocal_windows(
-            stems.vocals, aln.lines, non_vocal_spans=aln.non_vocal_spans
+            stems.vocals,
+            aln.lines,
+            non_vocal_spans=aln.non_vocal_spans,
+            lead_wav=stems.lead if (stems.lead and stems.lead.exists()) else None,
+            backing_wav=stems.backing if (stems.backing and stems.backing.exists()) else None,
         )
         if not windows:
             return None

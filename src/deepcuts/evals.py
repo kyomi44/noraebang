@@ -52,6 +52,10 @@ class HealthIssue:
         "parallel_bar_mismatch",
         "crop_wer_mismatch",
         "flat_fallback_bar",
+        "truncated_official_line",
+        "backing_only_line",
+        "silent_word_onset",
+        "silence_canyon_bridge",
     ]
     line_idx: int  # 0-based
     detail: str
@@ -150,9 +154,14 @@ class EvalResult:
             and counts["anchor_drift"] > self.spec.max_anchor_drift
         ):
             return False
-        return not (
+        if (
             self.spec.max_lead_leaks is not None
             and counts["lead_in_backing"] > self.spec.max_lead_leaks
+        ):
+            return False
+        gated_codes = set(counts.keys())
+        return not any(
+            x.severity == "error" and x.code not in gated_codes for x in self.issues
         )
 
 
@@ -183,22 +192,45 @@ def check_alignment(
             continue
 
         # Orphan lead word: line's first word snapped onto previous line's tail (gap <= 60ms)
-        # leaving either a >=0.55s dead gap before word 2 or a crushed word 1 + stretched word 2.
-        if prev_line_end is not None and len(timed) >= 2:
+        # leaving either a >=0.55s dead gap before word 2 or a crushed word 1 + stretched word 2,
+        # OR a 1-syllable lead word stretched >=1.15s (>=4.5x word 2) stealing sustain / pre-onset.
+        if len(timed) >= 2:
             w0, w1 = timed[0], timed[1]
-            lead_gap = float(w0.start) - prev_line_end  # type: ignore[arg-type]
             mid_gap = float(w1.start) - float(w0.end)  # type: ignore[arg-type]
             w0_dur = float(w0.end) - float(w0.start)  # type: ignore[arg-type]
             w1_dur = float(w1.end) - float(w1.start)  # type: ignore[arg-type]
-            if lead_gap <= 0.06 and (
-                mid_gap >= 0.55 or (w0_dur <= 0.14 and w1_dur >= 1.35 and mid_gap <= 0.05)
+            flagged_orphan = False
+            if prev_line_end is not None:
+                lead_gap = float(w0.start) - prev_line_end  # type: ignore[arg-type]
+                if lead_gap <= 0.06 and (
+                    mid_gap >= 0.55 or (w0_dur <= 0.14 and w1_dur >= 1.35 and mid_gap <= 0.05)
+                ):
+                    issues.append(
+                        HealthIssue(
+                            "orphan_lead_word",
+                            i,
+                            f"first word {w0.text!r} snapped onto previous line tail "
+                            f"(gap {lead_gap * 1000:.0f}ms, next gap {mid_gap:.2f}s)",
+                            severity="error",
+                        )
+                    )
+                    flagged_orphan = True
+            if (
+                not flagged_orphan
+                and len(timed) >= 3
+                and not is_nonlexical_word(w0.text)
+                and _est_word_syllables(w0.text) == 1
+                and w0_dur >= 1.15
+                and w1_dur <= 0.35
+                and mid_gap <= 0.08
+                and w0_dur >= 4.5 * max(0.01, w1_dur)
             ):
                 issues.append(
                     HealthIssue(
                         "orphan_lead_word",
                         i,
-                        f"first word {w0.text!r} snapped onto previous line tail "
-                        f"(gap {lead_gap * 1000:.0f}ms, next gap {mid_gap:.2f}s)",
+                        f"stretched 1-syllable lead word {w0.text!r} "
+                        f"({w0_dur:.2f}s vs {w1.text!r} {w1_dur:.2f}s)",
                         severity="error",
                     )
                 )
@@ -406,6 +438,17 @@ def evaluate_song(song: SongDir, spec: GoldenSpec, *, check_stems: bool = True) 
         return EvalResult(spec=spec, song_name=song.name, skipped="not aligned yet")
     aln = song.load_alignment()
     issues = check_alignment(aln.lines)
+    for off_ext in (".lrc", ".txt"):
+        off_path = song.root / f"lyrics.official{off_ext}"
+        if off_path.exists():
+            from deepcuts.stages.lyrics import load_lyrics_file
+
+            try:
+                off_lyr = load_lyrics_file(off_path, source="official")
+                issues.extend(check_official_lyric_truncation(aln.lines, off_lyr.lines))
+            except Exception:
+                pass
+            break
     if check_stems and song.stems_path.exists():
         stems = song.load_stems()
         # Only warn on lead-in-backing if karaoke.wav is actually different from instrumental.wav
@@ -415,7 +458,11 @@ def evaluate_song(song: SongDir, spec: GoldenSpec, *, check_stems: bool = True) 
         if stems.vocals.exists():
             issues.extend(
                 _check_song_uncovered_vocals(
-                    stems.vocals, aln.lines, non_vocal_spans=aln.non_vocal_spans
+                    stems.vocals,
+                    aln.lines,
+                    non_vocal_spans=aln.non_vocal_spans,
+                    lead_wav=stems.lead if (stems.lead and stems.lead.exists()) else None,
+                    backing_wav=stems.backing if (stems.backing and stems.backing.exists()) else None,
                 )
             )
 
@@ -576,14 +623,25 @@ def find_uncovered_vocal_windows(
     merge_within_s: float = 0.35,
     max_window_s: float = 10.0,
     non_vocal_spans: list[tuple[float, float]] | None = None,
+    lead_wav: Path | None = None,
+    backing_wav: Path | None = None,
 ) -> list[tuple[float, float, str, str]]:
     """Return per-island `(t0, t1, prev_line_text, next_line_text)` windows of loud uncovered singing
     (splitting multi-phrase `> max_window_s` stretches at local energy troughs) for targeted 2nd-pass
-    Gemini verification.
+    Gemini verification. Uses `lead_wav` when present and not globally gutted so backing-only choir
+    sections aren't mis-queued as uncovered lead lyrics.
     """
     from deepcuts.stages.align.islands import extract_vocal_features
 
     feats = extract_vocal_features(vocals_wav, use_vad=False, use_f0=False)
+    if lead_wav is not None and lead_wav.exists():
+        lead_feats = extract_vocal_features(lead_wav, use_vad=False, use_f0=False)
+        if backing_wav is not None and backing_wav.exists():
+            back_feats = extract_vocal_features(backing_wav, use_vad=False, use_f0=False)
+            if not _is_lead_globally_gutted(lead_feats.levels_db, back_feats.levels_db):
+                feats = lead_feats
+        else:
+            feats = lead_feats
     raw_issues = check_uncovered_vocals(
         lines,
         feats.active,
@@ -658,19 +716,55 @@ def _check_song_uncovered_vocals(
     lines: list[Line],
     *,
     non_vocal_spans: list[tuple[float, float]] | None = None,
+    lead_wav: Path | None = None,
+    backing_wav: Path | None = None,
 ) -> list[HealthIssue]:
     from deepcuts.stages.align.islands import extract_vocal_features
 
     feats = extract_vocal_features(vocals_wav, use_vad=False, use_f0=False)
-    issues = check_uncovered_vocals(
-        lines,
-        feats.active,
-        feats.levels_db,
-        feats.frame_s,
-        non_vocal_spans=non_vocal_spans,
+    lead_feats = (
+        extract_vocal_features(lead_wav, use_vad=False, use_f0=False)
+        if (lead_wav is not None and lead_wav.exists())
+        else None
     )
-    issues.extend(check_late_line_onsets(lines, feats.active, feats.levels_db, feats.frame_s))
-    issues.extend(check_prosody_and_cutoffs(lines, feats.active, feats.levels_db, feats.frame_s))
+    back_feats = (
+        extract_vocal_features(backing_wav, use_vad=False, use_f0=False)
+        if (backing_wav is not None and backing_wav.exists())
+        else None
+    )
+    issues: list[HealthIssue] = []
+    target_feats = feats
+    if lead_feats is not None and back_feats is not None:
+        issues.extend(
+            check_backing_only_lines(
+                lines, lead_feats.levels_db, back_feats.levels_db, lead_feats.frame_s
+            )
+        )
+        if not _is_lead_globally_gutted(lead_feats.levels_db, back_feats.levels_db):
+            target_feats = lead_feats
+    elif lead_feats is not None:
+        target_feats = lead_feats
+
+    issues.extend(
+        check_uncovered_vocals(
+            lines,
+            target_feats.active,
+            target_feats.levels_db,
+            target_feats.frame_s,
+            non_vocal_spans=non_vocal_spans,
+        )
+    )
+    issues.extend(
+        check_late_line_onsets(
+            lines, target_feats.active, target_feats.levels_db, target_feats.frame_s
+        )
+    )
+    issues.extend(
+        check_prosody_and_cutoffs(
+            lines, target_feats.active, target_feats.levels_db, target_feats.frame_s
+        )
+    )
+    issues.extend(check_silence_canyons(lines, target_feats.levels_db, target_feats.frame_s))
     return issues
 
 
@@ -996,3 +1090,238 @@ def score_word_clip(
         jagged_words=jagged,
         word_count=len(onset_errs),
     )
+
+
+def _est_word_syllables(text: str) -> int:
+    clean = re.sub(r"[^a-z]", "", text.lower())
+    if not clean:
+        return 1
+    stripped = re.sub(r"e$", "", clean) or clean
+    return max(1, len(re.findall(r"[aeiouy]+", stripped)))
+
+
+def _norm_eval_tokens(text: str) -> list[str]:
+    toks = [re.sub(r"[^a-z0-9']", "", w.lower()) for w in text.split()]
+    return [t for t in toks if t]
+
+
+def check_official_lyric_truncation(
+    lines: list[Line],
+    official_lines: list[Line],
+    *,
+    min_prefix_words: int = 3,
+    min_dropped_words: int = 3,
+) -> list[HealthIssue]:
+    """Flag transcribed lines that match the prefix of an official lyric line (`>= min_prefix_words`)
+    while dropping `>= min_dropped_words` trailing words that were NOT split onto the next line(s).
+    Catches LLM verification silent half-line deletions (e.g. dropping 'until my best shirt rolls off').
+    """
+    tx_toks = [_norm_eval_tokens(ln.text) for ln in lines]
+    off_toks = [
+        _norm_eval_tokens(ln.text)
+        for ln in official_lines
+        if not all(is_nonlexical_word(w) for w in ln.text.split())
+    ]
+    off_toks = [t for t in off_toks if len(t) >= min_prefix_words + min_dropped_words]
+    if not tx_toks or not off_toks:
+        return []
+
+    issues: list[HealthIssue] = []
+    used_off: set[int] = set()
+    for i, cur in enumerate(tx_toks):
+        if len(cur) < min_prefix_words:
+            continue
+        for oi, off in enumerate(off_toks):
+            if oi in used_off or len(cur) > len(off) - min_dropped_words:
+                continue
+            if cur != off[: len(cur)]:
+                continue
+            tail = off[len(cur) :]
+            follow: list[str] = []
+            for j in (i + 1, i + 2):
+                if j < len(tx_toks):
+                    follow.extend(tx_toks[j])
+            follow_set = set(follow)
+            recovered = sum(1 for w in tail if w in follow_set) / max(1, len(tail))
+            if recovered < 0.5:
+                used_off.add(oi)
+                issues.append(
+                    HealthIssue(
+                        "truncated_official_line",
+                        i,
+                        f"dropped {len(tail)} trailing words from official line ({' '.join(tail)!r})",
+                        severity="error",
+                    )
+                )
+                break
+    return issues
+
+
+def _energy_mean_db(levels_db: list[float], f0: int, f1: int) -> float:
+    import math
+
+    if f1 <= f0 or not levels_db:
+        return -120.0
+    seg = levels_db[f0:f1]
+    mean_lin = sum(10.0 ** (max(-120.0, float(v)) / 10.0) for v in seg) / len(seg)
+    return 10.0 * math.log10(max(mean_lin, 1e-12))
+
+
+def _is_lead_globally_gutted(lead_levels_db: list[float], back_levels_db: list[float]) -> bool:
+    n = min(len(lead_levels_db), len(back_levels_db))
+    if n == 0:
+        return False
+    rl = sorted(lead_levels_db[:n])
+    rb = sorted(back_levels_db[:n])
+    p90_l = rl[min(n - 1, int(0.90 * n))]
+    p90_b = rb[min(n - 1, int(0.90 * n))]
+    return p90_l < -38.0 or (p90_b >= p90_l - 2.0 and rl[n // 2] < -48.0)
+
+
+def check_backing_only_lines(
+    lines: list[Line],
+    lead_levels_db: list[float],
+    back_levels_db: list[float],
+    frame_s: float,
+    *,
+    max_lead_db: float = -45.0,
+    min_back_db: float = -36.0,
+    min_back_margin_db: float = 15.0,
+) -> list[HealthIssue]:
+    """Flag aligned lead-prompter lines where `lead.wav` is silent (`<= -45 dB`) while `backing.wav`
+    carries the audio (`>= -36 dB`, `>= +15 dB` louder than lead) — e.g. backing choir `Ooh / Ah`
+    sections mistakenly transcribed from `vocals.wav` into lead lyrics.
+    """
+    n = min(len(lead_levels_db), len(back_levels_db))
+    if n == 0 or frame_s <= 0 or _is_lead_globally_gutted(lead_levels_db, back_levels_db):
+        return []
+    issues: list[HealthIssue] = []
+    for i, ln in enumerate(lines):
+        if ln.start is None or ln.end is None or _is_parenthetical_line(ln):
+            continue
+        s0, e1 = float(ln.start), float(ln.end)
+        if e1 - s0 < 0.8:
+            continue
+        f0 = max(0, int(s0 / frame_s))
+        f1 = min(n, max(f0 + 1, int(round(e1 / frame_s))))
+        ld = _energy_mean_db(lead_levels_db, f0, f1)
+        bk = _energy_mean_db(back_levels_db, f0, f1)
+        if ld <= max_lead_db and bk >= min_back_db and (bk - ld) >= min_back_margin_db:
+            issues.append(
+                HealthIssue(
+                    "backing_only_line",
+                    i,
+                    f"backing-only vocal in lead lyrics (lead={ld:.1f} dB, backing={bk:.1f} dB)",
+                    severity="error",
+                )
+            )
+    return issues
+
+
+def check_silence_canyons(
+    lines: list[Line],
+    levels_db: list[float],
+    frame_s: float,
+    *,
+    warn_head_s: float = 0.24,
+    error_head_s: float = 0.36,
+    warn_canyon_s: float = 0.35,
+    error_canyon_s: float = 0.45,
+) -> list[HealthIssue]:
+    """Catch two silence-boundary timing errors on `lead.wav` (or `vocals.wav`):
+      1. `silent_word_onset`: a word (`>= 0.45s`) starts `>= 240ms` inside deep silence (`<= -42 dB`)
+         before its actual vocal attack (e.g. 'Swimming' starting 0.58s early in a -63 dB pause).
+      2. `silence_canyon_bridge`: a single word (`>= 0.90s`) bridges across an internal `>= 350ms`
+         deep silence canyon (`<= -45 dB`) into a separate post-silence vocal attack (e.g. 'there'
+         stretching across a 0.90s -72 dB gap into 'Where').
+    """
+    n = len(levels_db)
+    if n == 0 or frame_s <= 0 or not lines:
+        return []
+    ranked = sorted(levels_db)
+    loud_p95 = ranked[min(n - 1, int(0.95 * n))]
+    head_sil_floor = min(-42.0, loud_p95 - 24.0)
+    canyon_sil_floor = min(-45.0, loud_p95 - 26.0)
+    voice_floor = max(-30.0, loud_p95 - 14.0)
+
+    issues: list[HealthIssue] = []
+    for i, ln in enumerate(lines):
+        timed = [w for w in ln.words if w.start is not None and w.end is not None]
+        for w in timed:
+            s, e = float(w.start), float(w.end)  # type: ignore[arg-type]
+            dur = e - s
+            f0 = max(0, int(s / frame_s))
+            f1 = min(n, max(f0 + 1, int(round(e / frame_s))))
+            if f1 - f0 < 3:
+                continue
+
+            # 1) Leading silence before vocal attack
+            if dur >= 0.45:
+                lead_sil_f = 0
+                for f in range(f0, f1):
+                    if levels_db[f] <= head_sil_floor:
+                        lead_sil_f += 1
+                    else:
+                        break
+                lead_sil_s = lead_sil_f * frame_s
+                has_voiced_body = any(levels_db[f] >= voice_floor for f in range(f0 + lead_sil_f, f1))
+                if lead_sil_s >= warn_head_s and has_voiced_body:
+                    sev: Literal["error", "warn"] = (
+                        "error" if lead_sil_s >= error_head_s else "warn"
+                    )
+                    issues.append(
+                        HealthIssue(
+                            "silent_word_onset",
+                            i,
+                            f"word {w.text!r} starts {lead_sil_s:.2f}s inside silence",
+                            severity=sev,
+                        )
+                    )
+
+            # 2) Internal silence canyon bridged into renewed vocal attack
+            if dur >= 0.90:
+                pad_f = max(1, int(round(0.14 / frame_s)))
+                saw_pre_voice = False
+                sil_run = 0
+                best_canyon_f = 0
+                in_canyon = False
+                saw_post_voice = False
+                post_voice_f = 0
+                min_post_f = max(1, int(round(0.10 / frame_s)))
+                min_canyon_f = max(1, int(round(warn_canyon_s / frame_s)))
+                for f in range(f0, f1):
+                    v = levels_db[f]
+                    if not in_canyon:
+                        if v >= voice_floor:
+                            saw_pre_voice = True
+                            sil_run = 0
+                        elif saw_pre_voice and f0 + pad_f <= f < f1 - pad_f and v <= canyon_sil_floor:
+                            sil_run += 1
+                            if sil_run >= min_canyon_f:
+                                in_canyon = True
+                                best_canyon_f = sil_run
+                        else:
+                            sil_run = 0
+                    else:
+                        if f < f1 - pad_f and v <= canyon_sil_floor and post_voice_f == 0:
+                            sil_run += 1
+                            best_canyon_f = max(best_canyon_f, sil_run)
+                        elif v >= voice_floor:
+                            post_voice_f += 1
+                            if post_voice_f >= min_post_f:
+                                saw_post_voice = True
+                                break
+                        else:
+                            post_voice_f = 0
+                if in_canyon and saw_post_voice:
+                    canyon_s = best_canyon_f * frame_s
+                    sev = "error" if canyon_s >= error_canyon_s else "warn"
+                    issues.append(
+                        HealthIssue(
+                            "silence_canyon_bridge",
+                            i,
+                            f"word {w.text!r} bridges a {canyon_s:.2f}s silence canyon",
+                            severity=sev,
+                        )
+                    )
+    return issues

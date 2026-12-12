@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from deepcuts.config import Config
+from deepcuts.evals import (
+    check_alignment,
+    check_backing_only_lines,
+    check_official_lyric_truncation,
+    check_silence_canyons,
+    ready_for_publish,
+    score_mirex_onsets,
+    score_word_clip,
+)
+from deepcuts.models import Alignment, Line, Lyrics, StemSet, Word
+from deepcuts.pipeline import Pipeline
+from deepcuts.workspace import SongDir
+
+
+def W(text: str, start: float, end: float, conf: float = 0.9) -> Word:
+    return Word(text=text, start=start, end=end, confidence=conf)
+
+
+def L(text: str) -> Line:
+    return Line(text=text, words=[Word(text=t) for t in text.split()])
+
+
+def test_golden_rolling_stones_word_clip_is_clean():
+    clip = json.loads(Path("evals/word_clips/the_rolling_stones_transcribed.json").read_text())
+    assert clip["ear_verified"] is True
+    lines = [
+        Line(
+            text=" ".join(w[0] for w in entry["words"]),
+            words=[W(w[0], w[1], w[2]) for w in entry["words"]],
+        )
+        for entry in clip["lines"]
+    ]
+    assert len(lines) == 32
+    ok, blocking = ready_for_publish(lines)
+    assert ok and blocking == []
+
+    # Self-score against word clip truth: 0ms error, 100% PCO@100ms
+    pred_ons = [float(w.start) for ln in lines for w in ln.words]  # type: ignore[arg-type]
+    mirex = score_mirex_onsets(pred_ons, pred_ons)
+    wcm = score_word_clip(lines, clip, [False] * 100, 0.02)
+    assert mirex.pco_100ms == 100.0
+    assert wcm.onset_mae_ms == 0.0 and wcm.offset_mae_ms == 0.0 and wcm.word_count == 199
+
+
+def test_truncated_official_line_catches_dropped_half_line_and_allows_line_splits():
+    official = [
+        L("I will keep rolling down until my best shirt rolls off"),
+        L("Until the conga line behind me is a thousand chickens long"),
+        L("If it meant I could only roll again, you gotta let me roll down"),
+    ]
+    # Bug case: Gemini dropped "until my best shirt rolls off"
+    buggy_tx = [
+        L("I will keep rolling down"),
+        L("Until the conga line behind me is a thousand chickens long"),
+        L("If it meant I could only roll again"),
+        L("You gotta let me roll down"),
+    ]
+    issues = check_official_lyric_truncation(buggy_tx, official)
+    assert len(issues) == 1
+    assert issues[0].code == "truncated_official_line"
+    assert issues[0].line_idx == 0
+    assert issues[0].severity == "error"
+
+    # Fixed case: full line preserved, and legitimate 1->2 split on line 3 passes cleanly
+    clean_tx = [
+        L("I will keep rolling down until my best shirt rolls off"),
+        L("Until the conga line behind me is a thousand chickens long"),
+        L("If it meant I could only roll again"),
+        L("You gotta let me roll down"),
+    ]
+    assert check_official_lyric_truncation(clean_tx, official) == []
+
+
+def test_stretched_w0_monosyllable_steal_caught_in_check_alignment():
+    # Exact Rolling Stones bugs:
+    #   Phrase 14: With[84.28-85.64] | a[85.64-85.80] | candy[85.80-86.92] | gun[86.92-88.94]
+    #   Phrase 21: Send[118.12-119.37] | me[119.37-119.45] | the[119.45-119.53] | basslines[119.53-120.41]
+    #   Phrase 29: Me[158.82-161.22] | and[161.22-161.54] | you[161.54-162.40]
+    lines = [
+        Line(words=[W("born", 83.18, 83.80), W("to", 83.80, 83.88), W("dance", 83.88, 84.24)]),
+        Line(
+            words=[
+                W("With", 84.28, 85.64),
+                W("a", 85.64, 85.80),
+                W("candy", 85.80, 86.92),
+                W("gun", 86.92, 88.94),
+            ]
+        ),
+        Line(
+            words=[
+                W("Send", 118.12, 119.37),
+                W("me", 119.37, 119.45),
+                W("the", 119.45, 119.53),
+                W("basslines", 119.53, 120.41),
+            ]
+        ),
+        Line(words=[W("Me", 158.82, 161.22), W("and", 161.22, 161.54), W("you", 161.54, 162.40)]),
+    ]
+    orphans = [x for x in check_alignment(lines) if x.code == "orphan_lead_word"]
+    assert [x.line_idx for x in orphans] == [1, 2, 3]
+    assert all(x.severity == "error" for x in orphans)
+
+
+def test_backing_only_line_catches_choir_and_skips_gutted_lead():
+    frame_s = 0.1
+    # 0..10s: real lead (-18 dB), 10..15s: backing-only choir (lead=-90 dB, back=-24 dB)
+    lead_db = [-18.0] * 100 + [-90.0] * 50 + [-18.0] * 100
+    back_db = [-60.0] * 100 + [-24.0] * 50 + [-60.0] * 100
+    lines = [
+        Line(words=[W("Swimming", 2.0, 3.0), W("alone", 3.0, 5.0)]),
+        Line(words=[W("Ooh,", 10.5, 12.0), W("ooh", 12.0, 14.5)]),
+        Line(words=[W("Send", 16.0, 16.5), W("me", 16.5, 17.5)]),
+    ]
+    issues = check_backing_only_lines(lines, lead_db, back_db, frame_s)
+    assert len(issues) == 1
+    assert issues[0].code == "backing_only_line" and issues[0].line_idx == 1
+
+    # Globally gutted lead stem should not false-positive
+    gutted_lead = [-55.0] * 250
+    loud_back = [-20.0] * 250
+    assert check_backing_only_lines(lines, gutted_lead, loud_back, frame_s) == []
+
+
+def test_silence_canyons_catch_early_swimming_onset_and_there_where_bridge():
+    frame_s = 0.05
+    # 20s timeline at 50ms frames (400 frames), default loud singing at -18 dB
+    levels = [-18.0] * 400
+    # 1) Silence pause 4.00..4.68s (-63 dB), then "Swimming" actually attacks at 4.68s..6.50s
+    for f in range(int(4.00 / frame_s), int(4.68 / frame_s)):
+        levels[f] = -63.0
+    # 2) "there" sung 10.00..11.70s, then 0.90s -72 dB canyon 11.70..12.60s, then "Where" 12.60..14.00s
+    for f in range(int(11.70 / frame_s), int(12.60 / frame_s)):
+        levels[f] = -72.0
+
+    buggy_lines = [
+        # "Swimming" placed early at 4.10s (0.58s inside -63 dB silence!)
+        Line(words=[W("Swimming", 4.10, 5.00), W("alone", 5.00, 6.50)]),
+        # "there" stretched across the 0.90s canyon to 13.20s!
+        Line(words=[W("Look", 9.50, 9.75), W("over", 9.75, 10.00), W("there", 10.00, 13.20)]),
+        Line(words=[W("Where", 13.24, 13.80), W("standing", 13.80, 15.00)]),
+    ]
+    issues = check_silence_canyons(buggy_lines, levels, frame_s)
+    codes = {(x.code, x.line_idx, x.severity) for x in issues}
+    assert ("silent_word_onset", 0, "error") in codes
+    assert ("silence_canyon_bridge", 1, "error") in codes
+
+    # Fixed boundaries produce zero issues
+    clean_lines = [
+        Line(words=[W("Swimming", 4.70, 5.50), W("alone", 5.50, 6.50)]),
+        Line(words=[W("Look", 9.50, 9.75), W("over", 9.75, 10.00), W("there", 10.00, 11.68)]),
+        Line(words=[W("Where", 12.60, 13.30), W("standing", 13.30, 15.00)]),
+    ]
+    assert check_silence_canyons(clean_lines, levels, frame_s) == []
+
+
+def test_ear_verified_lock_blocks_accidental_realign(tmp_path):
+    sd = SongDir(tmp_path / "Cameron Winter - The Rolling Stones").create()
+    locked = Alignment(
+        lines=[Line(words=[W("Locked", 1.0, 2.0)])],
+        aligner="qwen3",
+        stem="lead.wav",
+        strategy="islands",
+        ear_verified=True,
+        ear_verified_at="2026-12-12",
+    )
+    sd.save_alignment(locked)
+    stems = StemSet(
+        vocals=tmp_path / "v.wav",
+        instrumental=tmp_path / "i.wav",
+        karaoke=tmp_path / "i.wav",
+    )
+    pipe = Pipeline(Config(), force=("align",))
+    got = pipe.align(sd, Lyrics(lines=[L("Different")], source="test"), stems)
+    assert got.ear_verified is True
+    assert got.lines[0].words[0].text == "Locked"
