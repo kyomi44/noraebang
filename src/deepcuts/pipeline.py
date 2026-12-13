@@ -41,9 +41,19 @@ class Pipeline:
         self.console = console or Console(stderr=True)
 
     def forced(self, stage: str) -> bool:
-        if stage == "ear_verified":
-            return "ear_verified" in self.force
+        if stage in ("ear_verified", "holdout"):
+            return stage in self.force
         return "all" in self.force or stage in self.force
+
+    def _guard_holdout(self, song: SongDir) -> None:
+        from deepcuts.errors import DeepcutsError
+        from deepcuts.evals import is_holdout_song
+
+        if is_holdout_song(song.name) and not self.forced("holdout"):
+            raise DeepcutsError(
+                f"Holdout track {song.name!r} is locked for blind generalization testing; "
+                "pass `--force holdout` only during authorized holdout validation."
+            )
 
     def _step(self, msg: str):
         return self.console.status(f"[bold]{msg}…")
@@ -70,6 +80,7 @@ class Pipeline:
         return song
 
     def lyrics(self, song: SongDir, lyrics_file: Path | None = None) -> Lyrics | None:
+        self._guard_holdout(song)
         if lyrics_file is not None:
             kind = "lrc" if lyrics_file.suffix.lower() == ".lrc" else "txt"
             song.write_lyrics(
@@ -138,6 +149,7 @@ class Pipeline:
 
     def gemini_lyrics(self, song: SongDir, stems: StemSet, draft: Lyrics | None = None) -> Lyrics:
         """Audio-verify or transcribe lyrics from vocals.wav using Gemini (AI Studio)."""
+        self._guard_holdout(song)
         if (
             draft is not None
             and song.alignment_path.exists()
@@ -226,6 +238,7 @@ class Pipeline:
         return lyr
 
     def align(self, song: SongDir, lyrics: Lyrics, stems: StemSet) -> Alignment:
+        self._guard_holdout(song)
         if song.alignment_path.exists() and not self.forced("ear_verified"):
             existing = song.load_alignment()
             if existing.ear_verified:

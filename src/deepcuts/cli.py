@@ -413,6 +413,20 @@ def eval_cmd(
             help="DEV-ORACLE: cold eval using verified human first-word line starts (word timings stripped).",
         ),
     ] = False,
+    cold_strict_oracle: Annotated[
+        bool,
+        typer.Option(
+            "--cold-strict-oracle",
+            help="DEV-STRICT-ORACLE: cold eval using verified line starts with global offset locked to 0.0s.",
+        ),
+    ] = False,
+    unlock_holdouts: Annotated[
+        bool,
+        typer.Option(
+            "--unlock-holdouts",
+            help="Explicitly authorize evaluating blind holdout tracks listed in evals/holdouts.json.",
+        ),
+    ] = False,
     save_predictions: Annotated[
         Path | None,
         typer.Option(
@@ -447,24 +461,40 @@ def eval_cmd(
     from deepcuts.evals import (
         GoldenSpec,
         _word_error_rate,
+        check_benchmark_regression_gate,
         check_official_lyric_truncation,
         evaluate_song,
+        is_holdout_song,
+        load_benchmark_manifest,
         load_golden_specs,
+        load_holdout_songs,
         strip_to_cold_lyrics,
     )
     from deepcuts.models import Alignment
 
     cfg = _cfg(config)
+    holdout_songs = load_holdout_songs(
+        specs_dir.parent if (specs_dir.parent / "holdouts.json").exists() else None
+    )
+    if song is not None and not unlock_holdouts and is_holdout_song(song, holdout_songs):
+        raise DeepcutsError(
+            f"Holdout track matching {song!r} is locked in evals/holdouts.json; "
+            "pass --unlock-holdouts only during authorized holdout validation."
+        )
     specs = load_golden_specs(specs_dir) if specs_dir.exists() else []
     if all_library:
         by_name: dict[str, GoldenSpec] = {}
         for s in specs:
             try:
                 sd_m = resolve_song(s.song, cfg.library_path)
+                if not unlock_holdouts and is_holdout_song(sd_m.name, holdout_songs):
+                    continue
                 by_name[sd_m.name] = s
             except FileNotFoundError:
                 by_name[s.song] = s
         for d in sorted(p for p in cfg.library_path.glob("*/") if (p / "alignment.json").exists()):
+            if not unlock_holdouts and is_holdout_song(d.name, holdout_songs):
+                continue
             if d.name not in by_name:
                 by_name[d.name] = GoldenSpec(song=d.name)
         specs = list(by_name.values())
@@ -475,6 +505,11 @@ def eval_cmd(
             specs = matched_specs
         else:
             sd_one = _song(song, cfg)
+            if not unlock_holdouts and is_holdout_song(sd_one.name, holdout_songs):
+                raise DeepcutsError(
+                    f"Holdout track {sd_one.name!r} is locked in evals/holdouts.json; "
+                    "pass --unlock-holdouts only during authorized holdout validation."
+                )
             specs = [GoldenSpec(song=sd_one.name)]
     wc_dir = specs_dir.parent / "word_clips"
     machine_anchors_by_song: dict[str, list[float | None]] = {}
@@ -512,10 +547,16 @@ def eval_cmd(
     if not specs:
         raise DeepcutsError(f"no golden specs found in {specs_dir}")
 
-    if sum(bool(x) for x in (cold, cold_anchored, cold_oracle)) > 1:
-        raise DeepcutsError("Pass at most one of --cold, --cold-anchored, or --cold-oracle.")
-    run_cold_align = cold or cold_anchored or cold_oracle
-    anchor_mode_str = "oracle" if cold_oracle else ("machine" if cold_anchored else "none")
+    if sum(bool(x) for x in (cold, cold_anchored, cold_oracle, cold_strict_oracle)) > 1:
+        raise DeepcutsError(
+            "Pass at most one of --cold, --cold-anchored, --cold-oracle, or --cold-strict-oracle."
+        )
+    run_cold_align = cold or cold_anchored or cold_oracle or cold_strict_oracle
+    anchor_mode_str = (
+        "strict_oracle"
+        if cold_strict_oracle
+        else ("oracle" if cold_oracle else ("machine" if cold_anchored else "none"))
+    )
     cold_alignments: dict[str, Alignment | None] = {}
 
     def _get_cold_alignment(sd_target) -> Alignment | None:
@@ -548,9 +589,13 @@ def eval_cmd(
                 anchor_mode=anchor_mode_str,  # type: ignore[arg-type]
             )
             mode_desc = (
-                "DEV-ORACLE verified line starts"
-                if cold_oracle
-                else ("DEV-ANCHORED pre-audit LRC" if cold_anchored else "DEV-COLD unanchored")
+                "DEV-STRICT-ORACLE zero-offset verified starts"
+                if cold_strict_oracle
+                else (
+                    "DEV-ORACLE verified line starts"
+                    if cold_oracle
+                    else ("DEV-ANCHORED pre-audit LRC" if cold_anchored else "DEV-COLD unanchored")
+                )
             )
             out.print(f"[cyan]· cold-align[/] {sd_target.name} ({len(cold_lyr.lines)} lines, {mode_desc})…")
             c_aln = run_alignment(sd_target.load_meta(), cold_lyr, sd_target.load_stems(), cfg)
@@ -562,9 +607,13 @@ def eval_cmd(
         return c_aln
 
     mode_tag = (
-        " [DEV-ORACLE]"
-        if cold_oracle
-        else (" [DEV-ANCHORED]" if cold_anchored else (" [DEV-COLD]" if cold else ""))
+        " [DEV-STRICT-ORACLE]"
+        if cold_strict_oracle
+        else (
+            " [DEV-ORACLE]"
+            if cold_oracle
+            else (" [DEV-ANCHORED]" if cold_anchored else (" [DEV-COLD]" if cold else ""))
+        )
     )
     table = Table(title=f"deepcuts golden evals{mode_tag}", show_edge=False, header_style="bold")
     for col in ("song", "status", "anchors", "MAE", "max err", "issues"):
@@ -774,6 +823,34 @@ def eval_cmd(
                 )
             out.print(wtable)
 
+        # Enforce verified suite completeness & automated benchmark regression gates
+        if verified_only:
+            scored_songs = {r.song for r in wc_reports}
+            for sp_req in specs:
+                try:
+                    exp_name = resolve_song(sp_req.song, cfg.library_path).name
+                except FileNotFoundError:
+                    exp_name = sp_req.song
+                if exp_name not in scored_songs and not any(
+                    sp_req.song.lower() in ss.lower() for ss in scored_songs
+                ):
+                    any_failed = True
+                    err.print(f"  [red]✗ manifest[/] missing reference word clip for {exp_name}")
+
+            gate_mode = anchor_mode_str if run_cold_align else "golden_disk"
+            manifest_cand = specs_dir.parent / "benchmark_manifest.json"
+            manifest_obj = (
+                load_benchmark_manifest(manifest_cand)
+                if (song is None and manifest_cand.exists())
+                else None
+            )
+            gate_failures = check_benchmark_regression_gate(wc_reports, gate_mode, manifest_obj)
+            for gf in gate_failures:
+                any_failed = True
+                err.print(f"  [red]✗ gate[/] {gf}")
+            if gate_failures:
+                saved_pred_payload["gate_failures"] = gate_failures
+
     if save_predictions is not None:
         import json as _json_out
 
@@ -843,7 +920,11 @@ def eval_cmd(
 
     # also fail when evaluating golden specs in cold mode if stems/alignment returned None
     for spec_chk in specs:
-        if run_cold_align and cold_alignments.get(spec_chk.song) is None:
+        try:
+            chk_key = resolve_song(spec_chk.song, cfg.library_path).name
+        except FileNotFoundError:
+            chk_key = spec_chk.song
+        if run_cold_align and cold_alignments.get(chk_key) is None:
             any_failed = True
     if any_failed and not report_only:
         raise typer.Exit(1)

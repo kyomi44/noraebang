@@ -183,9 +183,12 @@ def run_alignment(meta: SongMeta, lyrics: Lyrics, stems: StemSet, cfg: Config) -
     import tempfile
 
     raw_stem = alignment_stem(stems, cfg.align)
-    strategy = cfg.align.strategy
-    if strategy not in ("global", "islands") and not lyrics.synced:
-        strategy = "global"
+    if lyrics.source == "cold_eval:strict_oracle":
+        strategy = "strict_anchored"
+    else:
+        strategy = cfg.align.strategy
+        if strategy not in ("global", "islands") and not lyrics.synced:
+            strategy = "global"
 
     with contextlib.ExitStack() as stack:
         eff_stem = raw_stem

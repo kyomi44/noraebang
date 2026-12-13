@@ -252,6 +252,7 @@ def match_lines_to_islands(
     duration: float | None = None,
     pad_before: float = 0.5,
     pad_after: float = 0.8,
+    lock_offset: bool = False,
 ) -> tuple[list[LineMatch], float | None]:
     """Match each lyric line to its true singing region using coarse ASR tokens and/or islands.
 
@@ -264,10 +265,21 @@ def match_lines_to_islands(
 
     if tokens:
         return _match_with_asr(
-            lines, islands, tokens, duration=duration, pad_before=pad_before, pad_after=pad_after
+            lines,
+            islands,
+            tokens,
+            duration=duration,
+            pad_before=pad_before,
+            pad_after=pad_after,
+            lock_offset=lock_offset,
         )
     return _match_without_asr(
-        lines, islands, duration=duration, pad_before=pad_before, pad_after=pad_after
+        lines,
+        islands,
+        duration=duration,
+        pad_before=pad_before,
+        pad_after=pad_after,
+        lock_offset=lock_offset,
     )
 
 
@@ -279,6 +291,7 @@ def _match_with_asr(
     duration: float,
     pad_before: float,
     pad_after: float,
+    lock_offset: bool = False,
 ) -> tuple[list[LineMatch], float | None]:
     flat_words: list[str] = []
     word_line_idx: list[int] = []
@@ -322,12 +335,15 @@ def _match_with_asr(
         if lines[li].anchor is not None and sim_score >= 0.4:
             anchor_deltas.append(cluster[0][0].start - lines[li].anchor)  # type: ignore[operator]
 
-    lrc_offset = round(float(statistics.median(anchor_deltas)), 3) if anchor_deltas else None
-    if lrc_offset is None and islands and all(line.anchor is not None for line in lines):
-        lrc_offset = round(
-            estimate_lrc_island_offset([float(line.anchor) for line in lines], islands),  # type: ignore[arg-type]
-            3,
-        )
+    if lock_offset and all(line.anchor is not None for line in lines):
+        lrc_offset = 0.0
+    else:
+        lrc_offset = round(float(statistics.median(anchor_deltas)), 3) if anchor_deltas else None
+        if lrc_offset is None and islands and all(line.anchor is not None for line in lines):
+            lrc_offset = round(
+                estimate_lrc_island_offset([float(line.anchor) for line in lines], islands),  # type: ignore[arg-type]
+                3,
+            )
 
     # Guard against chorus-repeat steals: when >=4 lines confirm a tight, consistent LRC offset,
     # drop weak partial ASR matches (<=2 words, sim < 0.55) that jumped >2.0s off their anchor.
@@ -394,6 +410,7 @@ def _match_without_asr(
     duration: float,
     pad_before: float,
     pad_after: float,
+    lock_offset: bool = False,
 ) -> tuple[list[LineMatch], float | None]:
     """Fallback when ASR is disabled/unavailable: map lines onto vocal islands directly."""
     if not islands:
@@ -407,7 +424,7 @@ def _match_without_asr(
     has_anchors = all(line.anchor is not None for line in lines)
     if has_anchors:
         anchors = [float(line.anchor) for line in lines]  # type: ignore[arg-type]
-        offset = estimate_lrc_island_offset(anchors, islands)
+        offset = 0.0 if lock_offset else estimate_lrc_island_offset(anchors, islands)
         shifted = [a + offset for a in anchors]
         out: list[LineMatch] = []
         max_line_span = 20.0

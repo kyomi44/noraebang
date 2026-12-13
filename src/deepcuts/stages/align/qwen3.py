@@ -767,7 +767,8 @@ class Qwen3Aligner:
 
         # Stage 2: Coarse ASR on islands + monotonic structural matching.
         has_anchors = all(line.anchor is not None for line in out)
-        use_anchored = (strategy == "anchored" and has_anchors) or (
+        strict_zero_offset = strategy == "strict_anchored"
+        use_anchored = (strategy in ("anchored", "strict_anchored") and has_anchors) or (
             strategy in ("islands", "auto") and _anchors_verified(out, islands)
         )
         tokens = (
@@ -789,7 +790,10 @@ class Qwen3Aligner:
             duration=feats.duration,
             pad_before=self.cfg.window_pad_before,
             pad_after=self.cfg.window_pad_after,
+            lock_offset=strict_zero_offset,
         )
+        if strict_zero_offset:
+            offset = 0.0
         grounded = bool(tokens) or has_anchors
         stanza_line_bounds: list[tuple[float, float]] | None = None
         if use_anchored or (has_anchors and offset is not None):

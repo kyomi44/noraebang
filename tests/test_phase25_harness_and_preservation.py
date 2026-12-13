@@ -264,6 +264,182 @@ def test_cli_cold_eval_never_falls_back_to_cached_golden_when_stems_missing(tmp_
     assert track_rep["lines"] is None
 
 
+def test_holdout_tracks_locked_in_eval_and_pipeline(tmp_path: Path) -> None:
+    """P0: Holdout tracks in `evals/holdouts.json` must be disjoint from DEV and locked."""
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.evals import is_holdout_song, load_benchmark_manifest, load_holdout_songs
+    from deepcuts.workspace import SongDir
+
+    holdouts = load_holdout_songs()
+    assert "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)" in holdouts
+    assert "Dog Is Dead - Teenage Daughter" in holdouts
+    manifest = load_benchmark_manifest()
+    assert manifest is not None
+    assert holdouts.isdisjoint(set(manifest["tracks"].keys()))
+
+    pipe_all = Pipeline(Config(), force=("all",))
+    assert pipe_all.forced("holdout") is False
+    fake_holdout_sd = SongDir(tmp_path / "Dog Is Dead - Teenage Daughter")
+    with pytest.raises(DeepcutsError, match="Holdout track"):
+        pipe_all._guard_holdout(fake_holdout_sd)
+
+    pipe_unlocked = Pipeline(Config(), force=("holdout",))
+    assert pipe_unlocked.forced("holdout") is True
+    pipe_unlocked._guard_holdout(fake_holdout_sd)
+
+    assert is_holdout_song("Teenage Daughter", holdouts) is False
+    assert is_holdout_song("Dog Is Dead - Teenage Daughter", holdouts) is True
+
+    runner = CliRunner()
+    res = runner.invoke(app, ["eval", "Dog Is Dead - Teenage Daughter", "--no-stems"])
+    assert res.exit_code != 0
+
+
+def test_strict_scorer_rejects_appended_line_nan_timestamps_and_empty_clip() -> None:
+    """P0 (Astra Section 4 Holes #3, #4, #5): extra lyric lines, NaN times, and empty clips must fail."""
+    import math
+
+    clips = _load_verified_word_clips()
+    da_clip = next(c for c in clips if "Drinking Age" in c["song"])
+    gold_lines = _lines_from_clip(da_clip)
+
+    # Hole #3: Appending an unexpected lyric line
+    appended = [ln.model_copy(deep=True) for ln in gold_lines]
+    appended.append(
+        Line(words=[Word(text="phantom", start=190.0, end=191.0, provenance="qwen3")], anchor=190.0)
+    )
+    rep_app = score_word_clip_strict(appended, da_clip)
+    assert rep_app.passed_integrity is False
+    assert rep_app.extra_words >= 1
+
+    # Hole #4: Supplying a NaN timestamp (must bypass Pydantic or construct directly)
+    nan_lines = [ln.model_copy(deep=True) for ln in gold_lines]
+    nan_lines[0].words[0].start = float("nan")
+    rep_nan = score_word_clip_strict(nan_lines, da_clip)
+    assert rep_nan.passed_integrity is False
+    assert rep_nan.mismatched_words == 1
+    assert math.isfinite(rep_nan.onset_mae_ms)
+    assert rep_nan.pco_100ms < 100.0
+
+    # Hole #5: Supplying an empty reference clip
+    rep_empty = score_word_clip_strict([], {"song": "Empty Song", "lines": []})
+    assert rep_empty.passed_integrity is False
+    assert rep_empty.pco_100ms == 0.0
+
+
+def test_cli_exits_nonzero_when_interior_word_boundaries_shifted_120ms(tmp_path: Path) -> None:
+    """P0 (Astra Section 4 Hole #1): +120ms interior boundary drift must fail CLI regression gate."""
+    clips = _load_verified_word_clips()
+    da_clip = next(c for c in clips if "Drinking Age" in c["song"])
+    lib_dir = tmp_path / "library"
+    song_dir = lib_dir / da_clip["song"]
+    song_dir.mkdir(parents=True)
+
+    drifted_lines = _lines_from_clip(da_clip)
+    for ln in drifted_lines:
+        if len(ln.words) >= 2:
+            for k in range(1, len(ln.words)):
+                w_prev, w_cur = ln.words[k - 1], ln.words[k]
+                if float(w_cur.end) - (float(w_cur.start) + 0.120) >= 0.06:  # type: ignore[arg-type]
+                    w_prev.end = round(float(w_prev.end) + 0.120, 3)  # type: ignore[arg-type]
+                    w_cur.start = round(float(w_cur.start) + 0.120, 3)  # type: ignore[arg-type]
+
+    drifted_aln = Alignment(
+        lines=drifted_lines,
+        aligner="golden",
+        stem="lead.wav",
+        strategy="golden",
+        ear_verified=True,
+    )
+    (song_dir / "alignment.json").write_text(
+        drifted_aln.model_dump_json(indent=2), encoding="utf-8"
+    )
+    cfg_path = tmp_path / "deepcuts.toml"
+    cfg_path.write_text(f'library = "{lib_dir.as_posix()}"\n', encoding="utf-8")
+
+    specs_tmp = tmp_path / "evals" / "golden"
+    wc_tmp = tmp_path / "evals" / "word_clips"
+    specs_tmp.mkdir(parents=True)
+    wc_tmp.mkdir(parents=True)
+    shutil.copy2(GOLDEN_SPECS_DIR / "drinking_age.json", specs_tmp / "drinking_age.json")
+    shutil.copy2(
+        WORD_CLIPS_DIR / "drinking_age_transcribed.json",
+        wc_tmp / "drinking_age_transcribed.json",
+    )
+
+    runner = CliRunner()
+    res = runner.invoke(
+        app,
+        [
+            "eval",
+            "--dir",
+            str(specs_tmp),
+            "--verified",
+            "--no-stems",
+            "--config",
+            str(cfg_path),
+        ],
+    )
+    assert res.exit_code == 1
+
+
+def test_cli_exits_nonzero_when_reference_word_clip_removed(tmp_path: Path) -> None:
+    """P0 (Astra Section 4 Hole #2): removing Real Life's reference clip (4/5 tracks) must exit 1."""
+    evals_tmp = tmp_path / "evals"
+    shutil.copytree(GOLDEN_SPECS_DIR, evals_tmp / "golden")
+    shutil.copytree(WORD_CLIPS_DIR, evals_tmp / "word_clips")
+    shutil.copy2(REPO_ROOT / "evals" / "benchmark_manifest.json", evals_tmp / "benchmark_manifest.json")
+    (evals_tmp / "word_clips" / "real_life_transcribed.json").unlink()
+
+    lib_dir = tmp_path / "library"
+    for clip in _load_verified_word_clips():
+        sdir = lib_dir / clip["song"]
+        sdir.mkdir(parents=True, exist_ok=True)
+        aln = Alignment(
+            lines=_lines_from_clip(clip),
+            aligner="golden",
+            stem="lead.wav",
+            strategy="golden",
+            ear_verified=True,
+        )
+        (sdir / "alignment.json").write_text(aln.model_dump_json(indent=2), encoding="utf-8")
+
+    cfg_path = tmp_path / "deepcuts.toml"
+    cfg_path.write_text(f'library = "{lib_dir.as_posix()}"\n', encoding="utf-8")
+
+    runner = CliRunner()
+    res = runner.invoke(
+        app,
+        [
+            "eval",
+            "--dir",
+            str(evals_tmp / "golden"),
+            "--verified",
+            "--no-stems",
+            "--config",
+            str(cfg_path),
+        ],
+    )
+    assert res.exit_code == 1
+
+
+def test_strict_oracle_locks_zero_global_offset() -> None:
+    """P0/P2: `anchor_mode='strict_oracle'` preserves verified starts and locks lrc_offset=0.0."""
+    from deepcuts.stages.align.coarse import match_lines_to_islands
+    from deepcuts.stages.align.islands import Island
+
+    clips = _load_verified_word_clips()
+    md_clip = next(c for c in clips if "The Most Dear" in c["song"])
+    gold_lines = _lines_from_clip(md_clip)
+    strict_lyr = strip_to_cold_lyrics(gold_lines, anchor_mode="strict_oracle")
+    assert strict_lyr.source == "cold_eval:strict_oracle"
+    islands = [Island(start=5.0, end=75.0)]
+    _matches, off = match_lines_to_islands(
+        strict_lyr.lines, islands, tokens=None, duration=80.0, lock_offset=True
+    )
+    assert off == 0.0
+
+
 # ---------------------------------------------------------------------------
 # 2. Golden Timing Preservation Tests (All 681 Verified Words)
 # ---------------------------------------------------------------------------

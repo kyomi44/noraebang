@@ -432,21 +432,57 @@ def load_golden_specs(eval_dir: Path) -> list[GoldenSpec]:
     ]
 
 
+def load_holdout_songs(evals_root: Path | None = None) -> set[str]:
+    """Load locked blind-holdout song names from `evals/holdouts.json`."""
+    import json
+
+    root = evals_root or (Path(__file__).resolve().parents[2] / "evals")
+    hp = root / "holdouts.json"
+    if not hp.exists():
+        return set()
+    doc = json.loads(hp.read_text(encoding="utf-8"))
+    return {str(entry["song"]) for entry in doc.get("holdouts", []) if "song" in entry}
+
+
+def is_holdout_song(song_name: str, holdouts: set[str] | None = None) -> bool:
+    """True when `song_name` matches a locked blind-holdout track."""
+    locked = holdouts if holdouts is not None else load_holdout_songs()
+    q = song_name.strip().lower()
+    if not q:
+        return False
+    return any(q == h.lower() or h.lower() in q for h in locked)
+
+
+def load_benchmark_manifest(manifest_path: Path | None = None) -> dict | None:
+    """Load `evals/benchmark_manifest.json` if present."""
+    import json
+
+    mp = manifest_path or (Path(__file__).resolve().parents[2] / "evals" / "benchmark_manifest.json")
+    if not mp.exists():
+        return None
+    return json.loads(mp.read_text(encoding="utf-8"))
+
+
 def strip_to_cold_lyrics(
     lines: list[Line],
     *,
     keep_line_anchors: bool = False,
     lrc_anchors: list[float | None] | None = None,
-    anchor_mode: Literal["none", "machine", "oracle"] | None = None,
+    anchor_mode: Literal["none", "machine", "oracle", "strict_oracle"] | None = None,
 ) -> Lyrics:
     """Build a read-only untimed `Lyrics` input from golden `lines` for cold alignment benchmarks:
     - `anchor_mode="none"` (`DEV-COLD`): strips 100% of word & line timestamps (`anchor=None`).
     - `anchor_mode="machine"` (`DEV-ANCHORED`): uses strictly pre-audit `lrc_anchors` (never falls back to `ln.anchor`).
     - `anchor_mode="oracle"` (`DEV-ORACLE`): uses verified human first-word line starts (`ln.words[0].start`).
+    - `anchor_mode="strict_oracle"` (`DEV-STRICT-ORACLE`): verified first-word line starts with global offset locked to `0.0s`.
     """
     mode = anchor_mode
     if mode is None:
-        mode = "machine" if (keep_line_anchors and lrc_anchors is not None) else ("oracle" if keep_line_anchors else "none")
+        mode = (
+            "machine"
+            if (keep_line_anchors and lrc_anchors is not None)
+            else ("oracle" if keep_line_anchors else "none")
+        )
     if mode == "machine" and (lrc_anchors is None or len(lrc_anchors) != len(lines)):
         raise ValueError(
             f"DEV-ANCHORED requires exact pre-audit lrc_anchors (got {None if lrc_anchors is None else len(lrc_anchors)} for {len(lines)} lines)"
@@ -457,7 +493,7 @@ def strip_to_cold_lyrics(
         if mode == "machine":
             assert lrc_anchors is not None
             anc = lrc_anchors[idx]
-        elif mode == "oracle":
+        elif mode in ("oracle", "strict_oracle"):
             first_timed = next((w.start for w in ln.words if w.start is not None), ln.anchor)
             anc = round(float(first_timed), 3) if first_timed is not None else None
         cold_lines.append(
@@ -1457,12 +1493,34 @@ def score_word_clip_strict(
 ) -> StrictWordClipReport:
     """Score `pred_lines` against `clip_spec` without ever dropping missing/mismatched words.
 
-    - Missing predictions, missing lines, untimed words, or text-mismatched words receive
-      `penalty_ms` error (0% PCO credit) and increment `mismatched_words`.
+    - Empty reference clips (0 gold lines or 0 gold words) fail integrity with 0% PCO.
+    - Extra/missing predicted lines, untimed words, non-finite (`NaN`/`inf`) or inverted
+      (`end < start`) timestamps, and text-mismatched words receive `penalty_ms` error (0% PCO)
+      and fail integrity.
     - Words produced by synthetic `fill_missing()` (`provenance == "interpolated"` or
-      `provenance is None and confidence == 0.0`) increment `interpolated_words`.
+      `provenance is None and confidence == 0.0`) increment `interpolated_words` and fail integrity.
     """
+    import math
+
     song = str(clip_spec.get("song", ""))
+    gt_entries = clip_spec.get("lines") or []
+    if not gt_entries:
+        return StrictWordClipReport(
+            song=song,
+            word_count=0,
+            median_ae_ms=0.0,
+            onset_mae_ms=0.0,
+            onset_p90_ms=0.0,
+            offset_mae_ms=0.0,
+            pco_100ms=0.0,
+            pco_200ms=0.0,
+            pco_300ms=0.0,
+            interpolated_words=0,
+            mismatched_words=0,
+            extra_words=0,
+            integrity_errors=["empty reference clip (0 gold lines)"],
+        )
+
     clip_end = float(clip_spec.get("clip_end", 0.0) or 0.0)
     eff_pen = max(penalty_ms, round(clip_end * 1000.0, 1))
     onset_errs: list[float] = []
@@ -1475,8 +1533,20 @@ def score_word_clip_strict(
 
     if pred_lines is None:
         errs_notes.append("missing alignment prediction")
+    else:
+        max_gt_li = max(int(e["line"]) for e in gt_entries)
+        if len(pred_lines) > max_gt_li:
+            extra_line_words = sum(len(ln.words) for ln in pred_lines[max_gt_li:])
+            extra += max(1, extra_line_words)
+            errs_notes.append(
+                f"unexpected extra lyric lines: predicted {len(pred_lines)} lines vs {max_gt_li} gold"
+            )
+        elif len(pred_lines) < len(gt_entries):
+            errs_notes.append(
+                f"missing lyric lines: predicted {len(pred_lines)} lines vs {len(gt_entries)} gold"
+            )
 
-    for entry in clip_spec.get("lines", []):
+    for entry in gt_entries:
         li = int(entry["line"]) - 1
         gt_words = entry["words"]
         p_words = (
@@ -1498,32 +1568,58 @@ def score_word_clip_strict(
                 offset_errs.append(eff_pen)
                 continue
             pw = p_words[wi]
-            if (
-                pw.start is None
-                or pw.end is None
-                or _norm_eval_token(pw.text) != _norm_eval_token(str(gt_txt))
-            ):
+            has_valid_times = (
+                pw.start is not None
+                and pw.end is not None
+                and math.isfinite(float(pw.start))
+                and math.isfinite(float(pw.end))
+                and float(pw.end) >= float(pw.start)
+            )
+            txt_match = _norm_eval_token(pw.text) == _norm_eval_token(str(gt_txt))
+            if not has_valid_times or not txt_match:
                 mismatched += 1
                 prov_counts["mismatch"] = prov_counts.get("mismatch", 0) + 1
-                if _norm_eval_token(pw.text) != _norm_eval_token(str(gt_txt)):
+                if not txt_match:
                     errs_notes.append(f"L{li+1}W{wi+1}: text {pw.text!r} != {gt_txt!r}")
+                elif pw.start is not None or pw.end is not None:
+                    errs_notes.append(
+                        f"L{li+1}W{wi+1}: invalid/non-finite timestamp ({pw.start!r}..{pw.end!r})"
+                    )
                 onset_errs.append(eff_pen)
                 offset_errs.append(eff_pen)
                 continue
 
             prov = pw.provenance
             if prov is None:
-                prov = "interpolated" if (pw.confidence is not None and pw.confidence == 0.0) else "legacy_unknown"
+                prov = (
+                    "interpolated"
+                    if (pw.confidence is not None and pw.confidence == 0.0)
+                    else "legacy_unknown"
+                )
             prov_counts[prov] = prov_counts.get(prov, 0) + 1
             if prov == "interpolated":
                 interp += 1
 
-            onset_errs.append(round(abs(float(pw.start) - float(gs)) * 1000.0, 3))
-            offset_errs.append(round(abs(float(pw.end) - float(ge)) * 1000.0, 3))
+            onset_errs.append(round(abs(float(pw.start) - float(gs)) * 1000.0, 3))  # type: ignore[arg-type]
+            offset_errs.append(round(abs(float(pw.end) - float(ge)) * 1000.0, 3))  # type: ignore[arg-type]
 
     n = len(onset_errs)
     if n == 0:
-        return StrictWordClipReport(song, 0, 0.0, 0.0, 0.0, 0.0, 100.0, 100.0, 100.0, 0, 0, 0)
+        return StrictWordClipReport(
+            song=song,
+            word_count=0,
+            median_ae_ms=0.0,
+            onset_mae_ms=0.0,
+            onset_p90_ms=0.0,
+            offset_mae_ms=0.0,
+            pco_100ms=0.0,
+            pco_200ms=0.0,
+            pco_300ms=0.0,
+            interpolated_words=0,
+            mismatched_words=0,
+            extra_words=0,
+            integrity_errors=["empty reference clip (0 gold words)"],
+        )
     sorted_on = sorted(onset_errs)
     p90 = sorted_on[min(n - 1, int(0.90 * n))]
     return StrictWordClipReport(
@@ -1542,3 +1638,83 @@ def score_word_clip_strict(
         provenance_counts=prov_counts,
         integrity_errors=errs_notes,
     )
+
+
+def check_benchmark_regression_gate(
+    reports: list[StrictWordClipReport],
+    mode: str,
+    manifest: dict | None = None,
+) -> list[str]:
+    """Enforce DEV suite completeness (5 tracks, 681 words) and non-regression vs frozen baseline.
+
+    Even when `manifest` is None (e.g. a 1-track synthetic test fixture), `mode == "golden_disk"`
+    requires 100.0% PCO@100ms and <= 0.5ms Onset MAE on every verified clip.
+    """
+    failures: list[str] = []
+    if not reports:
+        return ["no word-clip reports scored"]
+
+    if mode == "golden_disk":
+        for r in reports:
+            if r.pco_100ms < 100.0 - 1e-6 or r.onset_mae_ms > 0.5 + 1e-6:
+                failures.append(
+                    f"{r.song}: golden word timing drift (PCO@100ms={r.pco_100ms:.1f}%, MAE={r.onset_mae_ms:.1f}ms)"
+                )
+
+    if manifest is None:
+        return failures
+
+    req_tracks: dict[str, dict] = manifest.get("tracks", {})
+    by_song = {r.song: r for r in reports}
+    missing = sorted(set(req_tracks) - set(by_song))
+    unexpected = sorted(set(by_song) - set(req_tracks))
+    if missing:
+        failures.append(f"missing required manifest track(s): {missing}")
+    if unexpected:
+        failures.append(f"unexpected track(s) outside manifest: {unexpected}")
+
+    tot_words = sum(r.word_count for r in reports)
+    req_words = int(manifest.get("required_word_count", 0))
+    if req_words and tot_words != req_words:
+        failures.append(f"scored word count {tot_words} != required {req_words}")
+
+    for s, spec_meta in req_tracks.items():
+        rep = by_song.get(s)
+        if rep is not None and rep.word_count != int(spec_meta["word_count"]):
+            failures.append(
+                f"{s}: word count {rep.word_count} != manifest {spec_meta['word_count']}"
+            )
+
+    base = (manifest.get("baselines") or {}).get(mode)
+    if base and len(reports) == len(req_tracks):
+        n_r = len(reports)
+        avg_pco = round(sum(r.pco_100ms for r in reports) / n_r, 1)
+        avg_mae = round(sum(r.onset_mae_ms for r in reports) / n_r, 1)
+        min_pco = float(base["min_pco_100ms"])
+        max_mae = float(base["max_onset_mae_ms"])
+        if avg_pco < min_pco - 1e-6:
+            failures.append(
+                f"DEV-AVG PCO@100ms regressed below baseline ({avg_pco:.1f}% < {min_pco:.1f}%)"
+            )
+        if avg_mae > max_mae + 1e-6:
+            failures.append(
+                f"DEV-AVG Onset MAE regressed above baseline ({avg_mae:.1f}ms > {max_mae:.1f}ms)"
+            )
+        max_pco_drop = float(base.get("max_track_pco_drop", 2.0))
+        max_mae_inc = float(base.get("max_track_mae_increase_ms", 15.0))
+        per_tr = base.get("per_track") or {}
+        for s, tr_base in per_tr.items():
+            rep = by_song.get(s)
+            if rep is None:
+                continue
+            b_pco = float(tr_base["pco_100ms"])
+            b_mae = float(tr_base["onset_mae_ms"])
+            if rep.pco_100ms < b_pco - max_pco_drop - 1e-6:
+                failures.append(
+                    f"{s}: PCO@100ms regressed {rep.pco_100ms:.1f}% vs baseline {b_pco:.1f}% (max drop {max_pco_drop:.1f}%)"
+                )
+            if rep.onset_mae_ms > b_mae + max_mae_inc + 1e-6:
+                failures.append(
+                    f"{s}: Onset MAE regressed {rep.onset_mae_ms:.1f}ms vs baseline {b_mae:.1f}ms (max +{max_mae_inc:.1f}ms)"
+                )
+    return failures

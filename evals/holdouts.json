@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "locked_at": "2026-12-13",
+  "policy": "Blind generalization holdouts. Must never be inspected, aligned, overwritten, or scored during DEV optimization without explicit --unlock-holdouts / --force holdout authorization.",
+  "holdouts": [
+    {
+      "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
+      "category": "live_raspy_unseen_composition",
+      "reason": "Live raspy Carnegie Hall performance from a composition outside the 5-track DEV suite."
+    },
+    {
+      "song": "Dog Is Dead - Teenage Daughter",
+      "category": "studio_unseen_artist",
+      "reason": "Different artist and studio production outside the 5-track DEV suite."
+    }
+  ]
+}
