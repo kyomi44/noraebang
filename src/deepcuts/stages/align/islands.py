@@ -50,6 +50,8 @@ class VocalFeatures:
     f0_voiced: list[bool]
     onset_strength: list[float]
     active: list[bool]
+    open_db: list[float] = field(default_factory=list)
+    zcr_hz: list[float] = field(default_factory=list)
     has_vad: bool = False
     has_f0: bool = False
 
@@ -393,13 +395,39 @@ def extract_vocal_features(
     duration = len(samples) / sr
 
     levels_db: list[float] = []
+    open_db: list[float] = []
+    zcr_hz: list[float] = []
+    dt = 1.0 / sr
+    a_lp = dt / (1.0 / (2.0 * math.pi * 2400.0) + dt)
+    rc_hp = 1.0 / (2.0 * math.pi * 650.0)
+    a_hp = rc_hp / (rc_hp + dt)
+    hp_y = 0.0
+    hp_px = 0.0
+    lp_y = 0.0
     for f in range(n_frames):
         chunk = samples[f * hop : (f + 1) * hop]
         if not chunk:
             levels_db.append(-100.0)
+            open_db.append(-100.0)
+            zcr_hz.append(0.0)
             continue
-        mean_sq = sum(x * x for x in chunk) / len(chunk)
-        levels_db.append(10.0 * math.log10(mean_sq + 1e-10))
+        sq_f = 0.0
+        sq_o = 0.0
+        zc = 0
+        px = chunk[0]
+        for k_s, x in enumerate(chunk):
+            hp_y = a_hp * (hp_y + x - hp_px)
+            hp_px = x
+            lp_y = lp_y + a_lp * (hp_y - lp_y)
+            sq_f += x * x
+            sq_o += lp_y * lp_y
+            if k_s > 0 and ((x >= 0.0) != (px >= 0.0)):
+                zc += 1
+            px = x
+        n_c = len(chunk)
+        levels_db.append(10.0 * math.log10(sq_f / n_c + 1e-10))
+        open_db.append(10.0 * math.log10(sq_o / n_c + 1e-10))
+        zcr_hz.append(zc / (n_c / sr))
 
     vad_probs = _silero_vad_probs(audio_path, n_frames, frame_s) if use_vad else None
     f0_voiced = _swift_f0_voicing(audio_path, n_frames, frame_s) if use_f0 else None
@@ -429,6 +457,8 @@ def extract_vocal_features(
         f0_voiced=f0_voiced if f0_voiced is not None else [False] * n_frames,
         onset_strength=onset_strength,
         active=active,
+        open_db=open_db,
+        zcr_hz=zcr_hz,
         has_vad=vad_probs is not None,
         has_f0=f0_voiced is not None,
     )

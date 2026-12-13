@@ -52,6 +52,9 @@ def is_nonlexical_word(word: str) -> bool:
             and p[:2] in _NONLEXICAL_ROOTS
         ):
             continue
+        # Phonotactically non-lexical mumble/scat strings (>=8 letters with >=5 consecutive consonants).
+        if len(p) >= 8 and re.search(r"[^aeiouy]{5,}", p):
+            continue
         return False
     return True
 

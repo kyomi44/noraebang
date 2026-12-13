@@ -1086,6 +1086,9 @@ def enforce_acoustic_bar_invariants(
         ws = [w for w in ln.words if w.start is not None and w.end is not None]
         if not ws or ln.anchor is None or not all(is_nonlexical_word(w.text) for w in ws):
             continue
+        norms_nl = {"".join(ch for ch in w.text.lower() if ch.isalpha()) for w in ws}
+        if len(ws) >= 2 and len(norms_nl) > 1 and (float(ws[-1].end) - float(ws[0].start)) >= 1.5:  # type: ignore[arg-type]
+            continue
         prev_ends = [float(w.end) for p in lines[:li] for w in p.words if w.end is not None]
         lo_lim = prev_ends[-1] + 0.05 if prev_ends else 0.0
         # For the upper bound, look ahead past consecutive non-lexical siblings using their anchors

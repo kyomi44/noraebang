@@ -105,9 +105,17 @@ def clamp_long_words(
                 w0.start = w0.end - cap  # type: ignore[operator]
         n_words = len(line.words)
         for k, w in enumerate(line.words):
+            from deepcuts.stages.align.matching import is_nonlexical_word
+
             eff_max = (
                 max_final_dur
-                if (max_final_dur is not None and n_words >= 3 and k == n_words - 1)
+                if (
+                    max_final_dur is not None
+                    and (
+                        (n_words >= 3 and k == n_words - 1)
+                        or (n_words >= 2 and is_nonlexical_word(w.text))
+                    )
+                )
                 else max_dur
             )
             if w.timed and w.end - w.start > eff_max:  # type: ignore[operator]

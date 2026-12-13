@@ -619,3 +619,40 @@ def test_clamp_silence_canyons_trims_pause_onsets_and_recovers_stolen_next_line(
     assert 6.34 <= lines[1].words[1].end <= 6.42
     assert 6.96 <= lines[2].words[0].start <= 7.04
 
+
+def test_nonlexical_mumble_and_sibilant_tail_and_boundary_snapping():
+    from deepcuts.stages.align.matching import is_nonlexical_word
+    from deepcuts.stages.align.polish import extend_sibilant_tails, snap_sibilant_boundaries
+
+    assert is_nonlexical_word("mblmhmddhlblehbleh") is True
+    assert is_nonlexical_word("understand") is False
+
+    fs = 0.02
+    n = int(6.0 / fs)
+    levels = [-20.0] * n
+    zcr = [1800.0] * n
+    for f in range(int(1.50 / fs), int(1.70 / fs)):
+        levels[f] = -38.0
+    for f in range(int(1.70 / fs), int(1.86 / fs)):
+        levels[f] = -30.0
+        zcr[f] = 11000.0
+    for f in range(int(1.86 / fs), int(2.60 / fs)):
+        levels[f] = -60.0
+
+    for f in range(int(3.56 / fs), int(3.72 / fs)):
+        zcr[f] = 12000.0
+        levels[f] = -24.0
+    for f in range(int(3.72 / fs), int(4.60 / fs)):
+        zcr[f] = 1400.0
+        levels[f] = -19.0
+
+    lines = [
+        Line(words=[W("my", 0.20, 0.50), W("songs", 0.50, 1.50)]),
+        Line(words=[W("Closest", 2.80, 4.02), W("I", 4.02, 4.60)]),
+    ]
+    assert extend_sibilant_tails(lines, levels, zcr, fs) == 1
+    assert 1.84 <= lines[0].words[1].end <= 1.88
+    assert snap_sibilant_boundaries(lines, levels, zcr, fs) == 1
+    assert 3.70 <= lines[1].words[0].end <= 3.74
+    assert lines[1].words[1].start == lines[1].words[0].end
+

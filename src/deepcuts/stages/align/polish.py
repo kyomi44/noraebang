@@ -382,3 +382,139 @@ def clamp_silence_canyons(
                                             break
                     break
     return touched
+
+
+_SIB_ENDINGS = ("sh", "ch", "st", "ce", "se", "ze", "fe", "th", "s", "z", "x", "f")
+_SIB_STARTS = ("sh", "ch", "s", "z", "j")
+
+
+def _alpha_lower(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalpha())
+
+
+def extend_sibilant_tails(
+    lines: list[Line],
+    levels_db: list[float] | None,
+    zcr_hz: list[float] | None,
+    frame_s: float,
+) -> int:
+    """In place: extend line-final sibilant/fricative words (`songs`, `words`, `voice`) through
+    their unvoiced high-ZCR release (`>= 7.5 kHz` at 16 kHz SR) where F0 pitch trackers drop out.
+    """
+    if not levels_db or not zcr_hz or frame_s <= 0:
+        return 0
+    n = min(len(levels_db), len(zcr_hz))
+    touched = 0
+    max_quiet_f = max(2, int(round(0.10 / frame_s)))
+
+    for li, ln in enumerate(lines):
+        timed = [w for w in ln.words if w.start is not None and w.end is not None]
+        if not timed:
+            continue
+        w = timed[-1]
+        aw = _alpha_lower(w.text)
+        if not aw or not aw.endswith(_SIB_ENDINGS):
+            continue
+        e0 = float(w.end)  # type: ignore[arg-type]
+        nxt_starts = [
+            float(nw.start)  # type: ignore[arg-type]
+            for nl in lines[li + 1 :]
+            for nw in nl.words
+            if nw.start is not None
+        ]
+        hi_t = min(nxt_starts[0] - 0.28 if nxt_starts else n * frame_s, e0 + 0.62)
+        if hi_t <= e0 + 0.04:
+            continue
+        f0 = max(0, int(round(e0 / frame_s)))
+        f1 = min(n, int(round(hi_t / frame_s)))
+        quiet_run = 0
+        last_sib: int | None = None
+        for f in range(f0, f1):
+            if levels_db[f] < -45.0:
+                quiet_run += 1
+                if quiet_run >= max_quiet_f:
+                    break
+            else:
+                quiet_run = 0
+            if zcr_hz[f] >= 8000.0 and levels_db[f] >= -33.5:
+                has_pair = (
+                    f + 1 < f1 and zcr_hz[f + 1] >= 7000.0 and levels_db[f + 1] >= -41.0
+                ) or (f > f0 and zcr_hz[f - 1] >= 7000.0)
+                if has_pair:
+                    last_sib = f
+        if last_sib is not None:
+            end_f = last_sib + 1
+            if end_f < f1 and zcr_hz[end_f] >= 7000.0 and levels_db[end_f] >= -41.5:
+                end_f += 1
+            new_e = round(end_f * frame_s, 3)
+            if new_e - e0 >= 0.06:
+                w.end = new_e
+                touched += 1
+    return touched
+
+
+def snap_sibilant_boundaries(
+    lines: list[Line],
+    levels_db: list[float] | None,
+    zcr_hz: list[float] | None,
+    frame_s: float,
+) -> int:
+    """In place: snap adjacent intra-line word boundaries (`Closest | I`, `missed | you`,
+    `Darling, | so`, `we | start`) to exact 20ms sibilant ZCR transitions.
+    """
+    if not levels_db or not zcr_hz or frame_s <= 0:
+        return 0
+    n = min(len(levels_db), len(zcr_hz))
+    touched = 0
+    for ln in lines:
+        timed = [w for w in ln.words if w.start is not None and w.end is not None]
+        for a, b in zip(timed, timed[1:], strict=False):
+            if float(b.start) - float(a.end) > 0.06:  # type: ignore[arg-type]
+                continue
+            aa, ab = _alpha_lower(a.text), _alpha_lower(b.text)
+            if not aa or not ab:
+                continue
+            tb = float(b.start)  # type: ignore[arg-type]
+            lo_t = max(float(a.start) + 0.16, tb - 0.34)  # type: ignore[arg-type]
+            hi_t = min(float(b.end) - 0.12, tb + 0.18)  # type: ignore[arg-type]
+            if hi_t <= lo_t + 0.04:
+                continue
+            f_lo = max(2, int(round(lo_t / frame_s)))
+            f_hi = min(n - 2, int(round(hi_t / frame_s)))
+
+            if aa.endswith(_SIB_ENDINGS) and ab[0] in "aeiouy" and not ab.startswith(_SIB_STARTS):
+                best_f: int | None = None
+                for f in range(f_hi, f_lo - 1, -1):
+                    if zcr_hz[f] <= 4200.0 and levels_db[f] >= -28.0:
+                        sib_prev = sum(
+                            1
+                            for k in range(max(0, f - 4), f)
+                            if zcr_hz[k] >= 8000.0 and levels_db[k] >= -36.0
+                        )
+                        if sib_prev >= 2 and max(zcr_hz[f - 1], zcr_hz[f - 2]) >= 8000.0:
+                            best_f = f
+                            break
+                if best_f is not None:
+                    nt = round(best_f * frame_s, 3)
+                    if abs(nt - tb) >= 0.05:
+                        a.end = b.start = nt
+                        touched += 1
+                continue
+
+            if not aa.endswith(_SIB_ENDINGS) and ab.startswith(_SIB_STARTS):
+                best_f = None
+                for f in range(f_lo, f_hi + 1):
+                    if (
+                        zcr_hz[f - 1] <= 4500.0
+                        and zcr_hz[f] >= 8000.0
+                        and zcr_hz[f + 1] >= 7500.0
+                        and levels_db[f] >= -30.0
+                    ):
+                        best_f = f
+                        break
+                if best_f is not None:
+                    nt = round(best_f * frame_s, 3)
+                    if abs(nt - tb) >= 0.05:
+                        a.end = b.start = nt
+                        touched += 1
+    return touched
