@@ -84,7 +84,11 @@ def _norm_chars(s: str) -> str:
 
 
 def map_qwen_tokens(
-    words: list[Word], items: list[tuple[str, float, float]], offset: float
+    words: list[Word],
+    items: list[tuple[str, float, float]],
+    offset: float,
+    *,
+    provenance: str = "qwen3",
 ) -> None:
     """Map Qwen3-ForcedAligner `(text, start, end)` items back onto lyric `Word` objects.
 
@@ -123,6 +127,7 @@ def map_qwen_tokens(
                 orig_w.start = timed_p[0].start
                 orig_w.end = timed_p[-1].end
                 orig_w.confidence = min(pw.confidence or 0.85 for pw in timed_p)
+                orig_w.provenance = provenance
         return
 
     # Character-span fallback (e.g. Japanese/Chinese where aligner returns per-character items).
@@ -156,6 +161,7 @@ def map_qwen_tokens(
         if found_start is not None and found_end is not None and found_end > found_start:
             w.start = offset + char_spans[found_start][1]
             w.end = offset + char_spans[found_end - 1][2]
+            w.provenance = provenance
             w.confidence = 0.85
             cursor = found_end
 
@@ -493,6 +499,7 @@ def align_nonlexical_lines_to_breaths(
                     min(h_e, h_s + (k + 1) * h_step - (0.04 if k + 1 < len(hum_words) else 0.0)), 3
                 )
                 hw.confidence = 0.75
+                hw.provenance = "formant_nonlex"
             main_words = alignable[:-tail_hums]
             main_sps = sub_phrases[:-1]
 
@@ -562,6 +569,7 @@ def align_nonlexical_lines_to_breaths(
                             3,
                         )
                         wb.confidence = 0.80
+                        wb.provenance = "formant_nonlex"
                     if pre_n > 0:
                         _distribute_words_over_subphrases(
                             main_words[:r0_i],
@@ -607,6 +615,7 @@ def align_nonlexical_lines_to_breaths(
                 rw.start = round(b_s, 3)
                 rw.end = round(min(b_e, b_s + 5.95), 3)
                 rw.confidence = 0.80
+                rw.provenance = "formant_nonlex"
                 before_ws = main_words[:rhythmic_idx]
                 after_ws = main_words[rhythmic_idx + 1 :]
                 if before_ws:
@@ -649,6 +658,7 @@ def _distribute_words_over_subphrases(
             w.start = round(s, 3)
             w.end = round(min(e, s + 5.95), 3)
             w.confidence = 0.75
+            w.provenance = "formant_nonlex"
         return
 
     total_dur = sum(e - s for s, e in clean_sps)
@@ -675,6 +685,29 @@ def _distribute_words_over_subphrases(
         w.start = round(s, 3)
         w.end = round(max(s + 0.08, e), 3)
         w.confidence = 0.75
+        w.provenance = "formant_nonlex"
+
+
+
+def _tag_stage_provenance(
+    before: list[Line],
+    after: list[Line],
+    label: str,
+    *,
+    min_shift_s: float = 0.065,
+) -> None:
+    """Tag words whose onset/offset shifted substantively (`>= min_shift_s`) during a repair stage."""
+    for lb, la in zip(before, after, strict=False):
+        for wb, wa in zip(lb.words, la.words, strict=False):
+            if not wa.timed:
+                continue
+            if not wb.timed:
+                wa.provenance = label
+                continue
+            ds = abs(float(wa.start) - float(wb.start))  # type: ignore[arg-type]
+            de = abs(float(wa.end) - float(wb.end))  # type: ignore[arg-type]
+            if ds >= min_shift_s or de >= max(min_shift_s, 0.15):
+                wa.provenance = label
 
 
 class Qwen3Aligner:
@@ -930,9 +963,11 @@ class Qwen3Aligner:
             line_bounds=line_bounds,
             levels_db=feats.levels_db,
         )
+        _pre_ctc_refine = [ln.model_copy(deep=True) for ln in snap]
         snap = ratchet_bar_edits(
             snap, out, singing_active, feats.levels_db, feats.frame_s, "ctc_refine"
         )
+        _tag_stage_provenance(_pre_ctc_refine, out, "ctc")
 
         repaired = repair_pileups(
             out,
@@ -947,9 +982,11 @@ class Qwen3Aligner:
         )
         if repaired:
             log.info("singability repair fixed %d collapsed/frozen span(s)", repaired)
+        _pre_repair_pileups = [ln.model_copy(deep=True) for ln in snap]
         snap = ratchet_bar_edits(
             snap, out, feats.active, feats.levels_db, feats.frame_s, "repair_pileups"
         )
+        _tag_stage_provenance(_pre_repair_pileups, out, "singability_repair")
 
         # Recover post-silence line entrances where Qwen3 skipped a soft opening consonant/syllable
         # (e.g. breathy "Wishing they..." or "Maybe yes..." after a clean silent pause).
@@ -962,9 +999,11 @@ class Qwen3Aligner:
             feats.frame_s,
             ctc_repair=ctc_repair,
         )
+        _pre_recover_entrances = [ln.model_copy(deep=True) for ln in snap]
         snap = ratchet_bar_edits(
             snap, out, feats.active, feats.levels_db, feats.frame_s, "recover_entrances"
         )
+        _tag_stage_provenance(_pre_recover_entrances, out, "entrance_recovery")
 
         # Recover missed opening melisma entrances on verified anchored lines (e.g. a 6s held
         # "Ohhhhh, hm" split by a micro-breath where Qwen3 latched onto the post-breath tail).
@@ -972,9 +1011,11 @@ class Qwen3Aligner:
             self._recover_anchored_melisma_starts(
                 out, offset, feats.active, feats.levels_db, feats.frame_s
             )
+            _pre_recover_melisma = [ln.model_copy(deep=True) for ln in snap]
             snap = ratchet_bar_edits(
                 snap, out, feats.active, feats.levels_db, feats.frame_s, "recover_melisma"
             )
+            _tag_stage_provenance(_pre_recover_melisma, out, "entrance_recovery")
 
         # Stage 4: Sustained sung-vowel hold, closed-loop Stage 3.6 prosody/cutoff/chorus repair,
         # breath-locked non-lexical layout, and parentheticals.
@@ -1001,9 +1042,11 @@ class Qwen3Aligner:
         )
         if prosody_fixed:
             log.info("prosody & chorus-prior repair fixed %d bar(s)", prosody_fixed)
+            _pre_repair_prosody = [ln.model_copy(deep=True) for ln in snap]
             snap = ratchet_bar_edits(
                 snap, out, singing_active, feats.levels_db, feats.frame_s, "repair_prosody"
             )
+            _tag_stage_provenance(_pre_repair_prosody, out, "prosody_repair")
             fit_to_voicing(
                 out,
                 singing_active,
@@ -1054,6 +1097,7 @@ class Qwen3Aligner:
                 pw.start = round(lo + k * step_p, 3)
                 pw.end = round(lo + (k + 1) * step_p, 3)
                 pw.confidence = 0.35
+                pw.provenance = "paren_echo"
             out[li].words.extend(pwords)
         snap_to_onsets(
             out,
@@ -1068,9 +1112,11 @@ class Qwen3Aligner:
         enforce_acoustic_bar_invariants(
             out, singing_active, feats.levels_db, feats.onset_strength, feats.frame_s
         )
+        _pre_acoustic_invariants = [ln.model_copy(deep=True) for ln in snap_paren]
         ratchet_bar_edits(
             snap_paren, out, singing_active, feats.levels_db, feats.frame_s, "acoustic_invariants"
         )
+        _tag_stage_provenance(_pre_acoustic_invariants, out, "acoustic_invariant")
         clamp_silence_canyons(out, feats.levels_db, feats.frame_s)
         extend_sibilant_tails(out, feats.levels_db, feats.zcr_hz, feats.frame_s)
         snap_sibilant_boundaries(out, feats.levels_db, feats.zcr_hz, feats.frame_s)

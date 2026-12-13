@@ -70,7 +70,7 @@ def fill_missing(lines: list[Line]) -> list[Line]:
             t = left
             for w, wt in zip(words[i:j], weights, strict=True):
                 d = (right - left) * wt / total
-                w.start, w.end, w.confidence = t, t + d, 0.0
+                w.start, w.end, w.confidence, w.provenance = t, t + d, 0.0, "interpolated"
                 t += d
             i = j
     return lines

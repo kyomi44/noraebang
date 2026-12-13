@@ -326,6 +326,7 @@ def clamp_silence_canyons(
                 new_s = round(max(s0, (f0 + k) * frame_s - 0.03), 3)
                 if new_s - s0 >= 0.08:
                     w.start = new_s
+                    w.provenance = "canyon_clamp"
                     s0 = new_s
                     f0 = max(0, int(s0 / frame_s))
                     dur = e0 - s0
@@ -363,6 +364,7 @@ def clamp_silence_canyons(
                     new_e = round(max(s0 + 0.24, c0 * frame_s + 0.02), 3)
                     if e0 - new_e >= 0.15:
                         w.end = new_e
+                        w.provenance = "canyon_clamp"
                         touched += 1
                         # Recover next line's opening word when this overhang stole its attack
                         if wi == len(timed) - 1 and li + 1 < len(lines):
@@ -379,6 +381,7 @@ def clamp_silence_canyons(
                                             rec_s = round(max(new_e + 0.15, sf * frame_s - 0.02), 3)
                                             if ns0 - rec_s >= 0.06:
                                                 wn.start = rec_s
+                                                wn.provenance = "canyon_clamp"
                                             break
                     break
     return touched
@@ -449,6 +452,7 @@ def extend_sibilant_tails(
             new_e = round(end_f * frame_s, 3)
             if new_e - e0 >= 0.06:
                 w.end = new_e
+                w.provenance = "sibilant_tail"
                 touched += 1
     return touched
 
@@ -498,6 +502,7 @@ def snap_sibilant_boundaries(
                     nt = round(best_f * frame_s, 3)
                     if abs(nt - tb) >= 0.05:
                         a.end = b.start = nt
+                        a.provenance = b.provenance = "sibilant_snap"
                         touched += 1
                 continue
 
@@ -516,5 +521,6 @@ def snap_sibilant_boundaries(
                     nt = round(best_f * frame_s, 3)
                     if abs(nt - tb) >= 0.05:
                         a.end = b.start = nt
+                        a.provenance = b.provenance = "sibilant_snap"
                         touched += 1
     return touched

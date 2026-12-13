@@ -69,7 +69,11 @@ def worker(cfg: Config):
 
 
 def flac_bytes(path: Path) -> bytes:
-    dst = path.with_suffix(".xfer.flac")
+    import tempfile
+
+    fd, raw_dst = tempfile.mkstemp(prefix=f"{path.stem}.", suffix=".xfer.flac")
+    os.close(fd)
+    dst = Path(raw_dst)
     audio.run(
         ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(path),
          "-c:a", "flac", "-sample_fmt", "s16", str(dst)]
@@ -81,7 +85,11 @@ def flac_bytes(path: Path) -> bytes:
 
 
 def write_wav(data: bytes, dst: Path) -> Path:
-    tmp = dst.with_suffix(".xfer.flac")
+    import tempfile
+
+    fd, raw_tmp = tempfile.mkstemp(prefix=f"{dst.stem}.", suffix=".xfer.flac")
+    os.close(fd)
+    tmp = Path(raw_tmp)
     tmp.write_bytes(data)
     try:
         return audio.to_wav(tmp, dst)

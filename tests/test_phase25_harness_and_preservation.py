@@ -1,0 +1,455 @@
+"""Phase 2.5 tamper-proof evaluation harness, repair preservation, and acoustic regression tests.
+
+Covers all audit findings from Astra 6.3's two independent reviews of `3cf188c..f48d351`:
+  1. Exact 100ms 20ms-grid IEEE-754 floating-point PCO boundary across all 681 verified words.
+  2. Isolation of `ear_verified` golden tracks from `--force all`.
+  3. Zero ground-truth anchor leakage across `DEV-COLD`, `DEV-ANCHORED`, and `DEV-ORACLE`.
+  4. Tamper-proof `score_word_clip_strict` & CLI exit codes (no silent drops, no cached golden
+     fallback on missing stems, text-parity verification, and `fill_missing()` synthetic
+     interpolation provenance detection).
+  5. Golden timing preservation tests feeding all 681 ear-verified words independently through
+     each acoustic repair stage.
+  6. Explicit strict-xfail regression reproducers for the three Phase 3.5 acoustic bugs:
+     - Drinking Age L19 `mah x 6` candidate sequence ranker late-start penalty bias.
+     - Drinking Age L18 12s elapsed-time bridge cut truncating 5.56s of active singing.
+     - Real Life L13 `enforce_acoustic_bar_invariants` 97.62s -> 93.12s 4.5s cliff.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from deepcuts.cli import app
+from deepcuts.config import Config, load_config
+from deepcuts.evals import (
+    _is_lead_globally_gutted,
+    score_mirex_onsets,
+    score_word_clip_strict,
+    strip_to_cold_lyrics,
+)
+from deepcuts.models import Alignment, Line, Word
+from deepcuts.pipeline import Pipeline
+from deepcuts.stages.align.coarse import build_silent_stanza_chunks
+from deepcuts.stages.align.islands import extract_vocal_features
+from deepcuts.stages.align.polish import (
+    clamp_silence_canyons,
+    extend_sibilant_tails,
+    fit_to_voicing,
+    snap_sibilant_boundaries,
+)
+from deepcuts.stages.align.postprocess import finalize
+from deepcuts.stages.align.prosody import enforce_acoustic_bar_invariants, ratchet_bar_edits
+from deepcuts.stages.align.qwen3 import align_nonlexical_lines_to_breaths
+from deepcuts.workspace import resolve_song
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+WORD_CLIPS_DIR = REPO_ROOT / "evals" / "word_clips"
+GOLDEN_SPECS_DIR = REPO_ROOT / "evals" / "golden"
+
+
+def _load_verified_word_clips() -> list[dict]:
+    clips = []
+    for p in sorted(WORD_CLIPS_DIR.glob("*.json")):
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        if doc.get("ear_verified"):
+            clips.append(doc)
+    return clips
+
+
+def _lines_from_clip(clip: dict, *, shift_s: float = 0.0) -> list[Line]:
+    lines: list[Line] = []
+    for entry in clip["lines"]:
+        ws = [
+            Word(
+                text=str(txt),
+                start=float(gs) + shift_s,
+                end=float(ge) + shift_s,
+                confidence=0.95,
+                provenance="qwen3",
+            )
+            for txt, gs, ge in entry["words"]
+        ]
+        lines.append(Line(words=ws, anchor=round(float(entry["words"][0][1]) + shift_s, 3)))
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# 1. Benchmark Integrity & Tamper-Resistance Tests
+# ---------------------------------------------------------------------------
+
+
+def test_verified_suite_has_five_tracks_and_681_words() -> None:
+    clips = _load_verified_word_clips()
+    assert len(clips) == 5
+    total_words = sum(len(w) for c in clips for e in c["lines"] for w in [e["words"]])
+    assert sum(sum(len(e["words"]) for e in c["lines"]) for c in clips) == 681
+    assert total_words > 0
+
+
+def test_pco_exact_100ms_grid_boundary_all_681_words() -> None:
+    """Shifting all 681 verified word onsets by +100ms must score 100.0% PCO@100ms (not 49.4%)."""
+    clips = _load_verified_word_clips()
+    for clip in clips:
+        gt_onsets = [float(w[1]) for e in clip["lines"] for w in e["words"]]
+        shifted_100 = [t + 0.100 for t in gt_onsets]
+        m100 = score_mirex_onsets(shifted_100, gt_onsets)
+        assert m100.pco_100ms == 100.0, f"{clip['song']} PCO@100ms={m100.pco_100ms}"
+
+        pred_100 = _lines_from_clip(clip, shift_s=0.100)
+        rep_100 = score_word_clip_strict(pred_100, clip)
+        assert rep_100.passed_integrity
+        assert rep_100.pco_100ms == 100.0
+
+        pred_101 = _lines_from_clip(clip, shift_s=0.101)
+        rep_101 = score_word_clip_strict(pred_101, clip)
+        assert rep_101.pco_100ms == 0.0
+        assert rep_101.pco_200ms == 100.0
+
+
+def test_force_all_never_bypasses_ear_verified() -> None:
+    """`--force all` must force regular stages without unlocking `ear_verified` golden tracks."""
+    pipe_all = Pipeline(Config(), force=("all",))
+    assert pipe_all.forced("align") is True
+    assert pipe_all.forced("lyrics") is True
+    assert pipe_all.forced("ear_verified") is False
+
+    pipe_explicit = Pipeline(Config(), force=("ear_verified",))
+    assert pipe_explicit.forced("ear_verified") is True
+
+
+def test_three_benchmark_modes_zero_anchor_leakage() -> None:
+    """Verify DEV-COLD has 0 anchors, DEV-ANCHORED uses pre-audit machine LRC, DEV-ORACLE uses truth."""
+    clips = _load_verified_word_clips()
+    exact_machine_matches = 0
+    total_lines = 0
+
+    for clip in clips:
+        gold_lines = _lines_from_clip(clip)
+        machine_ancs = clip.get("machine_anchors")
+        assert isinstance(machine_ancs, list) and len(machine_ancs) == len(gold_lines)
+
+        # 1) DEV-COLD: 100% of anchors and word timings stripped (including The Rolling Stones!)
+        cold = strip_to_cold_lyrics(gold_lines, anchor_mode="none")
+        assert all(ln.anchor is None for ln in cold.lines)
+        assert all(w.start is None and w.end is None for ln in cold.lines for w in ln.words)
+
+        # 2) DEV-ANCHORED: refuses missing lrc_anchors and never falls back to gold ln.anchor
+        with pytest.raises(ValueError, match="DEV-ANCHORED requires exact pre-audit lrc_anchors"):
+            strip_to_cold_lyrics(gold_lines, anchor_mode="machine", lrc_anchors=None)
+
+        anchored = strip_to_cold_lyrics(
+            gold_lines, anchor_mode="machine", lrc_anchors=machine_ancs
+        )
+        for ln_a, ln_g in zip(anchored.lines, gold_lines, strict=True):
+            total_lines += 1
+            if ln_a.anchor is not None and abs(float(ln_a.anchor) - float(ln_g.words[0].start)) < 1e-3:
+                exact_machine_matches += 1
+
+        # 3) DEV-ORACLE: exact human first-word starts, untimed words
+        oracle = strip_to_cold_lyrics(gold_lines, anchor_mode="oracle")
+        for ln_o, ln_g in zip(oracle.lines, gold_lines, strict=True):
+            assert ln_o.anchor == pytest.approx(float(ln_g.words[0].start), abs=1e-3)
+            assert all(w.start is None and w.end is None for w in ln_o.words)
+
+    assert total_lines == 132
+    # Across all 132 lines of the 5 tracks, pre-audit machine LRC has <= 2 accidental 10ms hits (<2%)
+    assert exact_machine_matches <= 2
+
+
+def test_strict_scorer_catches_missing_dropped_mismatched_and_interpolated_words() -> None:
+    clips = _load_verified_word_clips()
+    da_clip = next(c for c in clips if "Drinking Age" in c["song"])
+    gold_lines = _lines_from_clip(da_clip)
+
+    # A) Missing alignment prediction (None) -> never excluded; 78/78 words penalized
+    rep_none = score_word_clip_strict(None, da_clip)
+    assert rep_none.word_count == 78
+    assert rep_none.pco_100ms == 0.0
+    assert rep_none.onset_mae_ms >= 30000.0
+    assert rep_none.passed_integrity is False
+
+    # B) One missing predicted word -> track kept, integrity FAILS, word penalized
+    dropped = [ln.model_copy(deep=True) for ln in gold_lines]
+    dropped[0].words.pop()
+    rep_drop = score_word_clip_strict(dropped, da_clip)
+    assert rep_drop.word_count == 78
+    assert rep_drop.mismatched_words == 1
+    assert rep_drop.passed_integrity is False
+    assert rep_drop.pco_100ms < 100.0
+
+    # C) Wrong word text with matching golden timestamps -> 0% PCO credit, integrity FAILS
+    wrong_txt = [ln.model_copy(deep=True) for ln in gold_lines]
+    for ln in wrong_txt:
+        for w in ln.words:
+            w.text = "bogusword"
+    rep_wrong = score_word_clip_strict(wrong_txt, da_clip)
+    assert rep_wrong.word_count == 78
+    assert rep_wrong.mismatched_words == 78
+    assert rep_wrong.pco_100ms == 0.0
+    assert rep_wrong.passed_integrity is False
+
+    # D) Zero-word failed aligner (even WITH oracle anchors!) passed through finalize() /
+    # fill_missing() -> every word flagged `provenance == "interpolated"` and rejected by integrity!
+    align_cfg = Config().align
+    for clip in clips:
+        untimed_anchored = strip_to_cold_lyrics(_lines_from_clip(clip), anchor_mode="oracle").lines
+        filled = finalize(untimed_anchored, align_cfg)
+        rep_fill = score_word_clip_strict(filled, clip)
+        assert rep_fill.word_count == sum(len(e["words"]) for e in clip["lines"])
+        assert rep_fill.interpolated_words == rep_fill.word_count
+        assert rep_fill.provenance_counts.get("interpolated") == rep_fill.word_count
+        assert rep_fill.passed_integrity is False
+
+
+def test_cli_cold_eval_never_falls_back_to_cached_golden_when_stems_missing(tmp_path: Path) -> None:
+    """Simulated failure: missing stem manifest during `--cold` must exit 1 with 0% PCO (no cache fallback)."""
+    clips = _load_verified_word_clips()
+    da_clip = next(c for c in clips if "Drinking Age" in c["song"])
+    lib_dir = tmp_path / "library"
+    song_dir = lib_dir / da_clip["song"]
+    song_dir.mkdir(parents=True)
+
+    # Write a valid cached golden alignment.json on disk, WITHOUT stems.json
+    gold_aln = Alignment(
+        lines=_lines_from_clip(da_clip),
+        aligner="golden",
+        stem="lead.wav",
+        strategy="golden",
+        ear_verified=True,
+    )
+    (song_dir / "alignment.json").write_text(
+        gold_aln.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    cfg_path = tmp_path / "deepcuts.toml"
+    cfg_path.write_text(f'library = "{lib_dir.as_posix()}"\n', encoding="utf-8")
+
+    specs_tmp = tmp_path / "evals" / "golden"
+    wc_tmp = tmp_path / "evals" / "word_clips"
+    specs_tmp.mkdir(parents=True)
+    wc_tmp.mkdir(parents=True)
+    shutil.copy2(GOLDEN_SPECS_DIR / "drinking_age.json", specs_tmp / "drinking_age.json")
+    shutil.copy2(
+        WORD_CLIPS_DIR / "drinking_age_transcribed.json",
+        wc_tmp / "drinking_age_transcribed.json",
+    )
+    pred_out = tmp_path / "preds.json"
+
+    runner = CliRunner()
+    res = runner.invoke(
+        app,
+        [
+            "eval",
+            "--dir",
+            str(specs_tmp),
+            "--verified",
+            "--cold",
+            "--no-stems",
+            "--save-predictions",
+            str(pred_out),
+            "--config",
+            str(cfg_path),
+        ],
+    )
+    assert res.exit_code == 1
+    saved = json.loads(pred_out.read_text(encoding="utf-8"))
+    track_rep = saved["tracks"][da_clip["song"]]
+    assert track_rep["metrics"]["passed_integrity"] is False
+    assert track_rep["metrics"]["pco_100ms"] == 0.0
+    assert track_rep["lines"] is None
+
+
+# ---------------------------------------------------------------------------
+# 2. Golden Timing Preservation Tests (All 681 Verified Words)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def real_golden_stem_features():
+    """Load cached vocal stem features and verified alignments for all 5 golden tracks."""
+    cfg = load_config()
+    clips = _load_verified_word_clips()
+    loaded = {}
+    for clip in clips:
+        try:
+            sd = resolve_song(clip["song"], cfg.library_path)
+        except FileNotFoundError:
+            pytest.skip(f"Local stem library not mounted for {clip['song']}")
+        if not sd.stems_path.exists() or not sd.alignment_path.exists():
+            pytest.skip(f"Stems or alignment missing for {clip['song']}")
+        st = sd.load_stems()
+        if st.lead and st.lead.exists() and st.backing and st.backing.exists():
+            lf = extract_vocal_features(st.lead, use_vad=False, use_f0=False)
+            bf = extract_vocal_features(st.backing, use_vad=False, use_f0=False)
+            feats = (
+                extract_vocal_features(st.vocals, use_vad=False, use_f0=False)
+                if _is_lead_globally_gutted(lf.levels_db, bf.levels_db)
+                else lf
+            )
+        else:
+            wav = st.lead if (st.lead and st.lead.exists()) else st.vocals
+            feats = extract_vocal_features(wav, use_vad=False, use_f0=False)
+        loaded[clip["song"]] = (sd, clip, sd.load_alignment().lines, feats)
+    return loaded
+
+
+def _max_onset_and_offset_drift_ms(
+    before: list[Line], after: list[Line]
+) -> tuple[int, float, int, float]:
+    on_mut = 0
+    off_mut = 0
+    max_on = 0.0
+    max_off = 0.0
+    for lb, la in zip(before, after, strict=True):
+        for wb, wa in zip(lb.words, la.words, strict=True):
+            don = round(abs(float(wa.start) - float(wb.start)) * 1000.0, 1)  # type: ignore[arg-type]
+            doff = round(abs(float(wa.end) - float(wb.end)) * 1000.0, 1)  # type: ignore[arg-type]
+            if don > 0.5:
+                on_mut += 1
+                max_on = max(max_on, don)
+            if doff > 0.5:
+                off_mut += 1
+                max_off = max(max_off, doff)
+    return on_mut, max_on, off_mut, max_off
+
+
+def test_preservation_silence_canyons_and_invariants_zero_golden_mutations(
+    real_golden_stem_features,
+) -> None:
+    """`clamp_silence_canyons` and `enforce_acoustic_bar_invariants` must leave all 681 verified words at 0.0ms drift."""
+    for sname, (_sd, _clip, gold_lines, feats) in real_golden_stem_features.items():
+        c1 = [ln.model_copy(deep=True) for ln in gold_lines]
+        clamp_silence_canyons(c1, feats.levels_db, feats.frame_s)
+        on_m, max_on, off_m, max_off = _max_onset_and_offset_drift_ms(gold_lines, c1)
+        assert (on_m, max_on, off_m, max_off) == (0, 0.0, 0, 0.0), sname
+
+        c2 = [ln.model_copy(deep=True) for ln in gold_lines]
+        snap = [ln.model_copy(deep=True) for ln in c2]
+        enforce_acoustic_bar_invariants(
+            c2, feats.active, feats.levels_db, feats.onset_strength, feats.frame_s
+        )
+        ratchet_bar_edits(snap, c2, feats.active, feats.levels_db, feats.frame_s, "invariants")
+        on_m2, max_on2, off_m2, max_off2 = _max_onset_and_offset_drift_ms(gold_lines, c2)
+        assert (on_m2, max_on2, off_m2, max_off2) == (0, 0.0, 0, 0.0), sname
+
+        c3 = [ln.model_copy(deep=True) for ln in gold_lines]
+        fit_to_voicing(
+            c3,
+            feats.active,
+            feats.f0_voiced,
+            feats.frame_s,
+            has_f0=False,
+            levels_db=feats.levels_db,
+            onset_strength=feats.onset_strength,
+        )
+        _on_m3, max_on3, _off_m3, _max_off3 = _max_onset_and_offset_drift_ms(gold_lines, c3)
+        assert max_on3 <= 20.0, f"{sname} fit_to_voicing shifted golden onset by {max_on3}ms"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Phase 3.5 target (Astra Finding #4): post-ratchet sibilant repairs currently displace "
+        "7 interior golden word boundaries (up to 220ms on Eyes On Me L41 'Darling,|so') and "
+        "extend 1 final word ('face' +180ms on L42)."
+    ),
+)
+def test_preservation_sibilant_repairs_do_not_displace_golden_timings_beyond_60ms(
+    real_golden_stem_features,
+) -> None:
+    max_on = 0.0
+    max_off = 0.0
+    for _sname, (_sd, _clip, gold_lines, feats) in real_golden_stem_features.items():
+        cand = [ln.model_copy(deep=True) for ln in gold_lines]
+        extend_sibilant_tails(cand, feats.levels_db, feats.zcr_hz, feats.frame_s)
+        snap_sibilant_boundaries(cand, feats.levels_db, feats.zcr_hz, feats.frame_s)
+        _om, mon, _ofm, moff = _max_onset_and_offset_drift_ms(gold_lines, cand)
+        max_on = max(max_on, mon)
+        max_off = max(max_off, moff)
+    assert max_on <= 60.0 and max_off <= 60.0
+
+
+# ---------------------------------------------------------------------------
+# 3. Explicit Acoustic Bug Reproducers (Astra Findings #1, #2, #3)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Phase 3.5 target (Astra Finding #1): Drinking Age L19 formant sequence ranker "
+        "penalizes sequences starting >0.25s after sp_s, picking 178.70s (450ms error) over "
+        "the already-detected 179.18s candidate (40ms median error, 100% PCO@200ms)."
+    ),
+)
+def test_regression_drinking_age_l19_mah_sequence_ranking(real_golden_stem_features) -> None:
+    _sd, _clip, da_gold, da_feats = real_golden_stem_features["Cameron Winter - Drinking Age"]
+    cand = [ln.model_copy(deep=True) for ln in da_gold]
+    align_nonlexical_lines_to_breaths(
+        cand,
+        da_feats.active,
+        da_feats.levels_db,
+        [],
+        da_feats.frame_s,
+        duration=da_feats.duration,
+        open_db=da_feats.open_db,
+    )
+    gold_mah = [float(w.start) for w in da_gold[18].words[1:7]]  # type: ignore[arg-type]
+    pred_mah = [float(w.start) for w in cand[18].words[1:7]]  # type: ignore[arg-type]
+    m = score_mirex_onsets(pred_mah, gold_mah)
+    assert m.median_ae_ms <= 80.0 and m.pco_200ms >= 83.0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Phase 3.5 target (Astra Finding #2): build_silent_stanza_chunks treats any >=12s gap "
+        "between line starts as an instrumental bridge without checking acoustic silence, "
+        "cutting Drinking Age L18 at 170.42s and excising 5.56s of active mumbling (170.42-175.98s)."
+    ),
+)
+def test_regression_drinking_age_l18_bridge_detector_preserves_active_mumbling(
+    real_golden_stem_features,
+) -> None:
+    _sd, _clip, da_gold, da_feats = real_golden_stem_features["Cameron Winter - Drinking Age"]
+    oracle_lyr = strip_to_cold_lyrics(da_gold, anchor_mode="oracle")
+    chunks, _bounds = build_silent_stanza_chunks(
+        oracle_lyr.lines,
+        0.0,
+        da_feats.active,
+        da_feats.levels_db,
+        da_feats.frame_s,
+        da_feats.duration,
+    )
+    ch_l18 = next(ch for ch in chunks if 17 in ch.line_indices)
+    assert ch_l18.end >= 175.50
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Phase 3.5 target (Astra Finding #3): Real Life L13 input onset at 97.62s (within 4.50s "
+        "of 93.12s instrumental 'one two three' bleed) is pulled backward 4.50s to 93.12s by "
+        "enforce_acoustic_bar_invariants and accepted by ratchet_bar_edits."
+    ),
+)
+def test_regression_real_life_l13_near_truth_onset_not_pulled_into_synth_bleed(
+    real_golden_stem_features,
+) -> None:
+    _sd, _clip, rl_gold, rl_feats = real_golden_stem_features["ear - Real Life"]
+    cand = [ln.model_copy(deep=True) for ln in rl_gold]
+    # Perturb L13 start from 97.92s to 97.62s (simulating entrance_recovery output 97.56-97.62s)
+    cand[12].words[0].start = 97.62
+    snap = [ln.model_copy(deep=True) for ln in cand]
+    enforce_acoustic_bar_invariants(
+        cand, rl_feats.active, rl_feats.levels_db, rl_feats.onset_strength, rl_feats.frame_s
+    )
+    ratchet_bar_edits(
+        snap, cand, rl_feats.active, rl_feats.levels_db, rl_feats.frame_s, "acoustic_invariants"
+    )
+    assert float(cand[12].words[0].start) >= 97.40  # type: ignore[arg-type]

@@ -403,7 +403,28 @@ def eval_cmd(
         bool,
         typer.Option(
             "--cold-anchored",
-            help="Stage B cold eval keeping coarse LRC line anchors (word timestamps stripped).",
+            help="DEV-ANCHORED: cold eval using frozen pre-audit machine/LRCLIB line anchors.",
+        ),
+    ] = False,
+    cold_oracle: Annotated[
+        bool,
+        typer.Option(
+            "--cold-oracle",
+            help="DEV-ORACLE: cold eval using verified human first-word line starts (word timings stripped).",
+        ),
+    ] = False,
+    save_predictions: Annotated[
+        Path | None,
+        typer.Option(
+            "--save-predictions",
+            help="Save full per-word predicted timestamps, provenance, and MIREX report JSON.",
+        ),
+    ] = None,
+    report_only: Annotated[
+        bool,
+        typer.Option(
+            "--report-only",
+            help="Exit 0 even when golden/integrity checks fail (for historical baseline logging).",
         ),
     ] = False,
     cold_lyrics: Annotated[
@@ -455,12 +476,35 @@ def eval_cmd(
         else:
             sd_one = _song(song, cfg)
             specs = [GoldenSpec(song=sd_one.name)]
+    wc_dir = specs_dir.parent / "word_clips"
+    machine_anchors_by_song: dict[str, list[float | None]] = {}
+    verified_clip_songs: set[str] = set()
+    if wc_dir.exists():
+        import json as _json_pre
+
+        for _wp in sorted(wc_dir.glob("*.json")):
+            _cdoc = _json_pre.loads(_wp.read_text(encoding="utf-8"))
+            if "song" in _cdoc and _cdoc.get("ear_verified"):
+                verified_clip_songs.add(str(_cdoc["song"]))
+            if "song" in _cdoc and "machine_anchors" in _cdoc:
+                machine_anchors_by_song[str(_cdoc["song"])] = [
+                    float(x) if x is not None else None for x in _cdoc["machine_anchors"]
+                ]
+
     if verified_only:
         filtered: list[GoldenSpec] = []
         for s in specs:
+            if s.song in verified_clip_songs or any(
+                s.song.lower() in vs.lower() for vs in verified_clip_songs
+            ):
+                filtered.append(s)
+                continue
             try:
                 sd_v = resolve_song(s.song, cfg.library_path)
-                if sd_v.alignment_path.exists() and sd_v.load_alignment().ear_verified:
+                if (
+                    sd_v.name in verified_clip_songs
+                    or (sd_v.alignment_path.exists() and sd_v.load_alignment().ear_verified)
+                ):
                     filtered.append(s)
             except FileNotFoundError:
                 continue
@@ -468,8 +512,11 @@ def eval_cmd(
     if not specs:
         raise DeepcutsError(f"no golden specs found in {specs_dir}")
 
-    run_cold_align = cold or cold_anchored
-    cold_alignments: dict[str, Alignment] = {}
+    if sum(bool(x) for x in (cold, cold_anchored, cold_oracle)) > 1:
+        raise DeepcutsError("Pass at most one of --cold, --cold-anchored, or --cold-oracle.")
+    run_cold_align = cold or cold_anchored or cold_oracle
+    anchor_mode_str = "oracle" if cold_oracle else ("machine" if cold_anchored else "none")
+    cold_alignments: dict[str, Alignment | None] = {}
 
     def _get_cold_alignment(sd_target) -> Alignment | None:
         if not run_cold_align:
@@ -477,6 +524,7 @@ def eval_cmd(
         if sd_target.name in cold_alignments:
             return cold_alignments[sd_target.name]
         if not sd_target.alignment_path.exists() or not sd_target.stems_path.exists():
+            cold_alignments[sd_target.name] = None
             return None
         from deepcuts.stages.align import run_alignment
         from deepcuts.stages.lyrics import load_lyrics_file
@@ -484,26 +532,39 @@ def eval_cmd(
         gold_aln = sd_target.load_alignment()
         lrc_ancs: list[float | None] | None = None
         if cold_anchored:
-            lrc_p = sd_target.root / "lyrics.lrc"
-            if lrc_p.exists():
-                lrc_loaded = load_lyrics_file(lrc_p, source="lrc")
-                if len(lrc_loaded.lines) == len(gold_aln.lines):
-                    lrc_ancs = [ln.anchor for ln in lrc_loaded.lines]
-        cold_lyr = strip_to_cold_lyrics(
-            gold_aln.lines, keep_line_anchors=cold_anchored, lrc_anchors=lrc_ancs
-        )
-        out.print(
-            f"[cyan]· cold-align[/] {sd_target.name} ({len(cold_lyr.lines)} lines, "
-            f"{'coarse-anchored' if cold_anchored else 'unanchored plain-text'})…"
-        )
-        c_aln = run_alignment(sd_target.load_meta(), cold_lyr, sd_target.load_stems(), cfg)
+            lrc_ancs = machine_anchors_by_song.get(sd_target.name)
+            if lrc_ancs is None:
+                for fn_cand in ("lyrics.gemini.lrc", "lyrics.official.lrc", "lyrics.lrc"):
+                    lrc_p = sd_target.root / fn_cand
+                    if lrc_p.exists():
+                        lrc_loaded = load_lyrics_file(lrc_p, source="lrc")
+                        if len(lrc_loaded.lines) == len(gold_aln.lines):
+                            lrc_ancs = [ln.anchor for ln in lrc_loaded.lines]
+                            break
+        try:
+            cold_lyr = strip_to_cold_lyrics(
+                gold_aln.lines,
+                lrc_anchors=lrc_ancs,
+                anchor_mode=anchor_mode_str,  # type: ignore[arg-type]
+            )
+            mode_desc = (
+                "DEV-ORACLE verified line starts"
+                if cold_oracle
+                else ("DEV-ANCHORED pre-audit LRC" if cold_anchored else "DEV-COLD unanchored")
+            )
+            out.print(f"[cyan]· cold-align[/] {sd_target.name} ({len(cold_lyr.lines)} lines, {mode_desc})…")
+            c_aln = run_alignment(sd_target.load_meta(), cold_lyr, sd_target.load_stems(), cfg)
+        except Exception as exc:
+            err.print(f"[red]✗ cold-align failed on {sd_target.name}: {exc}[/]")
+            cold_alignments[sd_target.name] = None
+            return None
         cold_alignments[sd_target.name] = c_aln
         return c_aln
 
     mode_tag = (
-        " [COLD-ANCHORED]"
-        if cold_anchored
-        else (" [COLD UNANCHORED]" if cold else "")
+        " [DEV-ORACLE]"
+        if cold_oracle
+        else (" [DEV-ANCHORED]" if cold_anchored else (" [DEV-COLD]" if cold else ""))
     )
     table = Table(title=f"deepcuts golden evals{mode_tag}", show_edge=False, header_style="bold")
     for col in ("song", "status", "anchors", "MAE", "max err", "issues"):
@@ -514,9 +575,24 @@ def eval_cmd(
         try:
             sd = resolve_song(spec.song, cfg.library_path)
         except FileNotFoundError:
-            table.add_row(spec.song, "[dim]skip[/]", "–", "–", "–", "not in library")
+            if verified_only or run_cold_align:
+                any_failed = True
+                table.add_row(spec.song, "[red]FAIL[/]", "–", "–", "–", "not in library")
+            else:
+                table.add_row(spec.song, "[dim]skip[/]", "–", "–", "–", "not in library")
             continue
         aln_override = _get_cold_alignment(sd)
+        if run_cold_align and aln_override is None:
+            any_failed = True
+            table.add_row(
+                sd.name,
+                "[red]FAIL[/]",
+                f"0/{len(spec.lines)}",
+                "–",
+                "–",
+                "cold alignment failed or missing stems",
+            )
+            continue
         res = evaluate_song(sd, spec, check_stems=stems, alignment_override=aln_override)
         if res.skipped:
             table.add_row(res.song_name, "[dim]skip[/]", "–", "–", "–", res.skipped)
@@ -549,15 +625,17 @@ def eval_cmd(
 
     out.print(table)
 
-    # Stage B Word-Clip MIREX Scoreboard (+ DEV-AVG across all evaluated clips)
-    wc_dir = specs_dir.parent / "word_clips"
+    # Stage B Word-Clip MIREX Scoreboard (+ tamper-proof DEV-AVG across all evaluated clips)
+    saved_pred_payload: dict[str, object] = {
+        "mode": anchor_mode_str if run_cold_align else "golden_disk",
+        "tracks": {},
+    }
     if wc_dir.exists():
         import json as _json
 
-        from deepcuts.evals import score_mirex_onsets, score_word_clip
-        from deepcuts.stages.align.islands import extract_vocal_features
+        from deepcuts.evals import StrictWordClipReport, score_word_clip_strict
 
-        wc_rows = []
+        wc_reports: list[StrictWordClipReport] = []
         for wp in sorted(wc_dir.glob("*.json")):
             clip = _json.loads(wp.read_text(encoding="utf-8"))
             if verified_only and not clip.get("ear_verified"):
@@ -565,42 +643,67 @@ def eval_cmd(
             c_song = str(clip.get("song", ""))
             if song is not None and song.lower() not in c_song.lower():
                 continue
+            pred_lines_w = None
             try:
                 sd_w = resolve_song(c_song, cfg.library_path)
+                if run_cold_align:
+                    # NEVER fall back to cached golden alignment when running cold benchmarks!
+                    c_aln_w = _get_cold_alignment(sd_w)
+                    pred_lines_w = c_aln_w.lines if c_aln_w is not None else None
+                elif sd_w.alignment_path.exists():
+                    pred_lines_w = sd_w.load_alignment().lines
             except FileNotFoundError:
-                continue
-            if not sd_w.alignment_path.exists():
-                continue
-            aln_w = _get_cold_alignment(sd_w) or sd_w.load_alignment()
-            if len(aln_w.lines) < max((int(e["line"]) for e in clip.get("lines", [])), default=0):
-                continue
-            pred_ons, gt_ons = [], []
-            ok_len = True
-            for entry in clip.get("lines", []):
-                li = int(entry["line"]) - 1
-                if len(aln_w.lines[li].words) != len(entry["words"]):
-                    ok_len = False
-                    break
-                for (_, gs, _), pw in zip(entry["words"], aln_w.lines[li].words, strict=True):
-                    if pw.start is None:
-                        ok_len = False
-                        break
-                    pred_ons.append(float(pw.start))
-                    gt_ons.append(float(gs))
-            if not ok_len or not pred_ons:
-                continue
-            mirex = score_mirex_onsets(pred_ons, gt_ons)
-            act = [False] * 100
-            fs = 0.02
-            if stems and sd_w.stems_path.exists():
-                st_w = sd_w.load_stems()
-                target_wav = st_w.lead if (st_w.lead and st_w.lead.exists()) else st_w.vocals
-                if target_wav.exists():
-                    ft_w = extract_vocal_features(target_wav, use_vad=False, use_f0=False)
-                    act, fs = ft_w.active, ft_w.frame_s
-            wcm = score_word_clip(aln_w.lines, clip, act, fs)
-            wc_rows.append((c_song, wcm, mirex))
-        if wc_rows:
+                # Skip legacy optional clip (e.g. sotc_girl) when not part of verified suite
+                if not verified_only and song is None and not clip.get("ear_verified"):
+                    continue
+                pred_lines_w = None
+
+            rep = score_word_clip_strict(pred_lines_w, clip)
+            wc_reports.append(rep)
+            if not rep.passed_integrity:
+                any_failed = True
+                for note in rep.integrity_errors[:3]:
+                    err.print(f"  [red]✗ integrity[/] {c_song}: {note}")
+                if rep.interpolated_words > 0:
+                    err.print(
+                        f"  [red]✗ provenance[/] {c_song}: {rep.interpolated_words}/{rep.word_count} words synthetically interpolated by fill_missing()"
+                    )
+            saved_pred_payload["tracks"][c_song] = {  # type: ignore[index]
+                "metrics": {
+                    "word_count": rep.word_count,
+                    "median_ae_ms": rep.median_ae_ms,
+                    "onset_mae_ms": rep.onset_mae_ms,
+                    "onset_p90_ms": rep.onset_p90_ms,
+                    "offset_mae_ms": rep.offset_mae_ms,
+                    "pco_100ms": rep.pco_100ms,
+                    "pco_200ms": rep.pco_200ms,
+                    "pco_300ms": rep.pco_300ms,
+                    "interpolated_words": rep.interpolated_words,
+                    "mismatched_words": rep.mismatched_words,
+                    "extra_words": rep.extra_words,
+                    "provenance_counts": rep.provenance_counts,
+                    "passed_integrity": rep.passed_integrity,
+                },
+                "lines": (
+                    [
+                        [
+                            {
+                                "text": w.text,
+                                "start": w.start,
+                                "end": w.end,
+                                "confidence": w.confidence,
+                                "provenance": w.provenance,
+                            }
+                            for w in ln.words
+                        ]
+                        for ln in pred_lines_w
+                    ]
+                    if pred_lines_w is not None
+                    else None
+                ),
+            }
+
+        if wc_reports:
             wtable = Table(
                 title=f"deepcuts word-level MIREX evals{mode_tag}",
                 show_edge=False,
@@ -615,33 +718,69 @@ def eval_cmd(
                 "offset MAE",
                 "PCO@100ms",
                 "PCO@200ms",
+                "interp",
+                "integrity",
             ):
                 wtable.add_column(col)
-            for c_song, wcm, mirex in wc_rows:
-                wtable.add_row(
-                    c_song,
-                    str(wcm.word_count),
-                    f"{mirex.median_ae_ms:.0f} ms",
-                    f"{wcm.onset_mae_ms:.0f} ms",
-                    f"{wcm.onset_p90_ms:.0f} ms",
-                    f"{wcm.offset_mae_ms:.0f} ms",
-                    f"{mirex.pco_100ms:.1f}%",
-                    f"{mirex.pco_200ms:.1f}%",
+            for rep in wc_reports:
+                integ_str = (
+                    "[green]OK[/]"
+                    if rep.passed_integrity
+                    else f"[red]FAIL (mis={rep.mismatched_words},ext={rep.extra_words},int={rep.interpolated_words})[/]"
                 )
-            if len(wc_rows) >= 2:
-                n_r = len(wc_rows)
+                wtable.add_row(
+                    rep.song,
+                    str(rep.word_count),
+                    f"{rep.median_ae_ms:.0f} ms",
+                    f"{rep.onset_mae_ms:.0f} ms",
+                    f"{rep.onset_p90_ms:.0f} ms",
+                    f"{rep.offset_mae_ms:.0f} ms",
+                    f"{rep.pco_100ms:.1f}%",
+                    f"{rep.pco_200ms:.1f}%",
+                    str(rep.interpolated_words),
+                    integ_str,
+                )
+            if len(wc_reports) >= 2:
+                n_r = len(wc_reports)
+                tot_w = sum(r.word_count for r in wc_reports)
+                tot_int = sum(r.interpolated_words for r in wc_reports)
+                all_ok = all(r.passed_integrity for r in wc_reports)
+                avg_summary = {
+                    "track_count": n_r,
+                    "word_count": tot_w,
+                    "median_ae_ms": round(sum(r.median_ae_ms for r in wc_reports) / n_r, 1),
+                    "onset_mae_ms": round(sum(r.onset_mae_ms for r in wc_reports) / n_r, 1),
+                    "onset_p90_ms": round(sum(r.onset_p90_ms for r in wc_reports) / n_r, 1),
+                    "offset_mae_ms": round(sum(r.offset_mae_ms for r in wc_reports) / n_r, 1),
+                    "pco_100ms": round(sum(r.pco_100ms for r in wc_reports) / n_r, 1),
+                    "pco_200ms": round(sum(r.pco_200ms for r in wc_reports) / n_r, 1),
+                    "pco_300ms": round(sum(r.pco_300ms for r in wc_reports) / n_r, 1),
+                    "interpolated_words": tot_int,
+                    "passed_integrity": all_ok,
+                }
+                saved_pred_payload["dev_avg"] = avg_summary
                 wtable.add_section()
                 wtable.add_row(
                     f"[bold]DEV-AVG ({n_r} tracks)[/]",
-                    str(sum(w.word_count for _, w, _ in wc_rows)),
-                    f"[bold]{sum(m.median_ae_ms for _, _, m in wc_rows) / n_r:.0f} ms[/]",
-                    f"[bold]{sum(w.onset_mae_ms for _, w, _ in wc_rows) / n_r:.0f} ms[/]",
-                    f"[bold]{sum(w.onset_p90_ms for _, w, _ in wc_rows) / n_r:.0f} ms[/]",
-                    f"[bold]{sum(w.offset_mae_ms for _, w, _ in wc_rows) / n_r:.0f} ms[/]",
-                    f"[bold]{sum(m.pco_100ms for _, _, m in wc_rows) / n_r:.1f}%[/]",
-                    f"[bold]{sum(m.pco_200ms for _, _, m in wc_rows) / n_r:.1f}%[/]",
+                    str(tot_w),
+                    f"[bold]{avg_summary['median_ae_ms']:.0f} ms[/]",
+                    f"[bold]{avg_summary['onset_mae_ms']:.0f} ms[/]",
+                    f"[bold]{avg_summary['onset_p90_ms']:.0f} ms[/]",
+                    f"[bold]{avg_summary['offset_mae_ms']:.0f} ms[/]",
+                    f"[bold]{avg_summary['pco_100ms']:.1f}%[/]",
+                    f"[bold]{avg_summary['pco_200ms']:.1f}%[/]",
+                    str(tot_int),
+                    "[green]OK[/]" if all_ok else "[red]FAIL[/]",
                 )
             out.print(wtable)
+
+    if save_predictions is not None:
+        import json as _json_out
+
+        save_predictions.parent.mkdir(parents=True, exist_ok=True)
+        save_predictions.write_text(
+            _json_out.dumps(saved_pred_payload, indent=2) + "\n", encoding="utf-8"
+        )
 
     # Stage A Cold Lyric Verification Scoreboard
     if cold_lyrics and wc_dir.exists():
@@ -702,7 +841,11 @@ def eval_cmd(
             )
         out.print(ltable)
 
-    if any_failed and not run_cold_align:
+    # also fail when evaluating golden specs in cold mode if stems/alignment returned None
+    for spec_chk in specs:
+        if run_cold_align and cold_alignments.get(spec_chk.song) is None:
+            any_failed = True
+    if any_failed and not report_only:
         raise typer.Exit(1)
 
 

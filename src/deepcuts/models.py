@@ -18,6 +18,8 @@ class Word(BaseModel):
     """0..1 from the aligner. 0.0 means the time was interpolated; None means never aligned."""
     curve: list[tuple[float, float]] | None = None
     """Optional piecewise intra-word syllable wipe keypoints `[(time_s, pct_0_100), ...]`."""
+    provenance: str | None = None
+    """Stage that produced this word's timestamp (e.g. 'qwen3', 'ctc', 'acoustic_invariant', 'interpolated')."""
 
     @property
     def timed(self) -> bool:

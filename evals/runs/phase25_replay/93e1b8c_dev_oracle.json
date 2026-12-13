@@ -1,0 +1,5906 @@
+{
+  "commit": "93e1b8c",
+  "benchmark": "DEV-ORACLE",
+  "anchor_mode": "oracle",
+  "tracks": {
+    "Cameron Winter - Drinking Age": {
+      "metrics": {
+        "word_count": 78,
+        "median_ae_ms": 20.0,
+        "onset_mae_ms": 612.8,
+        "onset_p90_ms": 1930.0,
+        "offset_mae_ms": 817.5,
+        "pco_100ms": 66.7,
+        "pco_200ms": 71.8,
+        "pco_300ms": 74.4,
+        "interpolated_words": 1,
+        "mismatched_words": 0,
+        "extra_words": 0,
+        "provenance_counts": {
+          "legacy_unknown": 77,
+          "interpolated": 1
+        },
+        "passed_integrity": false,
+        "structural_passed": false,
+        "structural_anchors": "9/19",
+        "structural_issues": [
+          "L17:runaway_word(error)",
+          "L18:uncovered_vocals(error)",
+          "L13:silence_canyon_bridge(error)"
+        ],
+        "lrc_offset": 0.0,
+        "stem": "vocals.wav",
+        "strategy": "islands"
+      },
+      "lines": [
+        {
+          "anchor": 0.1,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 0.06,
+              "end": 0.24,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "don't",
+              "start": 0.24,
+              "end": 0.48,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "know",
+              "start": 0.48,
+              "end": 0.64,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 0.64,
+              "end": 0.86,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "I'm",
+              "start": 0.86,
+              "end": 2.32,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 11.7,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Ever",
+              "start": 11.7,
+              "end": 11.96,
+              "confidence": 0.612,
+              "provenance": null
+            },
+            {
+              "text": "gonna",
+              "start": 11.96,
+              "end": 12.34,
+              "confidence": 0.618,
+              "provenance": null
+            },
+            {
+              "text": "stop",
+              "start": 12.34,
+              "end": 13.76,
+              "confidence": 0.889,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 22.44,
+          "singer": null,
+          "stanza": 2,
+          "words": [
+            {
+              "text": "Reminding",
+              "start": 22.44,
+              "end": 23.22,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "myself",
+              "start": 23.22,
+              "end": 24.66,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 34.92,
+          "singer": null,
+          "stanza": 3,
+          "words": [
+            {
+              "text": "Everything",
+              "start": 34.92,
+              "end": 35.86,
+              "confidence": 0.634,
+              "provenance": null
+            },
+            {
+              "text": "is",
+              "start": 35.86,
+              "end": 36.16,
+              "confidence": 0.92,
+              "provenance": null
+            },
+            {
+              "text": "lying,",
+              "start": 36.16,
+              "end": 38.38,
+              "confidence": 0.932,
+              "provenance": null
+            },
+            {
+              "text": "yeah",
+              "start": 42.2,
+              "end": 42.76,
+              "confidence": 0.901,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 46.94,
+          "singer": null,
+          "stanza": 4,
+          "words": [
+            {
+              "text": "Today",
+              "start": 46.94,
+              "end": 51.14,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 51.7,
+          "singer": null,
+          "stanza": 4,
+          "words": [
+            {
+              "text": "I",
+              "start": 51.18,
+              "end": 52.2,
+              "confidence": 0.7,
+              "provenance": null
+            },
+            {
+              "text": "met",
+              "start": 52.2,
+              "end": 53.04,
+              "confidence": 0.843,
+              "provenance": null
+            },
+            {
+              "text": "who",
+              "start": 53.04,
+              "end": 53.44,
+              "confidence": 0.695,
+              "provenance": null
+            },
+            {
+              "text": "I'm",
+              "start": 53.44,
+              "end": 53.62,
+              "confidence": 0.245,
+              "provenance": null
+            },
+            {
+              "text": "gonna",
+              "start": 53.62,
+              "end": 54.08,
+              "confidence": 0.597,
+              "provenance": null
+            },
+            {
+              "text": "be",
+              "start": 54.08,
+              "end": 59.96,
+              "confidence": 0.799,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 60.84,
+          "singer": null,
+          "stanza": 4,
+          "words": [
+            {
+              "text": "From",
+              "start": 60.92,
+              "end": 61.39,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "now",
+              "start": 61.39,
+              "end": 61.8,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 61.8,
+              "end": 67.22,
+              "confidence": 0.6,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 67.26,
+          "singer": null,
+          "stanza": 4,
+          "words": [
+            {
+              "text": "And",
+              "start": 67.26,
+              "end": 67.48,
+              "confidence": 0.598,
+              "provenance": null
+            },
+            {
+              "text": "he's",
+              "start": 67.48,
+              "end": 68.0,
+              "confidence": 0.53,
+              "provenance": null
+            },
+            {
+              "text": "a",
+              "start": 68.0,
+              "end": 68.12,
+              "confidence": 0.821,
+              "provenance": null
+            },
+            {
+              "text": "piece",
+              "start": 68.12,
+              "end": 68.58,
+              "confidence": 0.721,
+              "provenance": null
+            },
+            {
+              "text": "of",
+              "start": 68.58,
+              "end": 68.76,
+              "confidence": 0.3,
+              "provenance": null
+            },
+            {
+              "text": "shit,",
+              "start": 68.76,
+              "end": 68.9,
+              "confidence": 0.262,
+              "provenance": null
+            },
+            {
+              "text": "yeah",
+              "start": 68.9,
+              "end": 73.62,
+              "confidence": 0.918,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 74.95,
+          "singer": null,
+          "stanza": 4,
+          "words": [
+            {
+              "text": "Ohh,",
+              "start": 74.84,
+              "end": 80.42,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "hm",
+              "start": 80.92,
+              "end": 82.44,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 83.86,
+          "singer": null,
+          "stanza": 4,
+          "words": [
+            {
+              "text": "Table",
+              "start": 83.86,
+              "end": 84.44,
+              "confidence": 0.799,
+              "provenance": null
+            },
+            {
+              "text": "by",
+              "start": 84.44,
+              "end": 84.64,
+              "confidence": 0.58,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 84.64,
+              "end": 84.82,
+              "confidence": 0.453,
+              "provenance": null
+            },
+            {
+              "text": "door",
+              "start": 84.82,
+              "end": 86.2,
+              "confidence": 0.844,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 96.52,
+          "singer": null,
+          "stanza": 5,
+          "words": [
+            {
+              "text": "Wallet",
+              "start": 96.52,
+              "end": 97.08,
+              "confidence": 0.811,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 97.08,
+              "end": 97.24,
+              "confidence": 0.913,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 97.24,
+              "end": 97.42,
+              "confidence": 0.608,
+              "provenance": null
+            },
+            {
+              "text": "ground",
+              "start": 97.42,
+              "end": 98.22,
+              "confidence": 0.874,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 108.14,
+          "singer": null,
+          "stanza": 6,
+          "words": [
+            {
+              "text": "Bag",
+              "start": 108.14,
+              "end": 108.46,
+              "confidence": 0.811,
+              "provenance": null
+            },
+            {
+              "text": "of",
+              "start": 108.46,
+              "end": 108.62,
+              "confidence": 0.536,
+              "provenance": null
+            },
+            {
+              "text": "rubber",
+              "start": 108.62,
+              "end": 109.04,
+              "confidence": 0.711,
+              "provenance": null
+            },
+            {
+              "text": "bands",
+              "start": 109.04,
+              "end": 109.7,
+              "confidence": 0.886,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 120.6,
+          "singer": null,
+          "stanza": 7,
+          "words": [
+            {
+              "text": "Everything",
+              "start": 120.42,
+              "end": 121.32,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "is",
+              "start": 121.32,
+              "end": 121.72,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "lying",
+              "start": 121.72,
+              "end": 130.84,
+              "confidence": 0.552,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 133.28,
+          "singer": null,
+          "stanza": 8,
+          "words": [
+            {
+              "text": "From",
+              "start": 133.26,
+              "end": 133.54,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "now",
+              "start": 133.54,
+              "end": 134.18,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 134.18,
+              "end": 137.82,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 138.92,
+          "singer": null,
+          "stanza": 8,
+          "words": [
+            {
+              "text": "This",
+              "start": 137.86,
+              "end": 139.56,
+              "confidence": 0.7,
+              "provenance": null
+            },
+            {
+              "text": "is",
+              "start": 139.56,
+              "end": 140.16,
+              "confidence": 0.802,
+              "provenance": null
+            },
+            {
+              "text": "who",
+              "start": 140.16,
+              "end": 140.5,
+              "confidence": 0.607,
+              "provenance": null
+            },
+            {
+              "text": "I'm",
+              "start": 140.5,
+              "end": 140.7,
+              "confidence": 0.352,
+              "provenance": null
+            },
+            {
+              "text": "gonna",
+              "start": 140.7,
+              "end": 141.1,
+              "confidence": 0.475,
+              "provenance": null
+            },
+            {
+              "text": "be",
+              "start": 141.1,
+              "end": 147.04,
+              "confidence": 0.871,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 147.72,
+          "singer": null,
+          "stanza": 8,
+          "words": [
+            {
+              "text": "This",
+              "start": 147.72,
+              "end": 148.8,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "way",
+              "start": 148.8,
+              "end": 152.58,
+              "confidence": 0.088,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 153.62,
+          "singer": null,
+          "stanza": 8,
+          "words": [
+            {
+              "text": "A,",
+              "start": 152.62,
+              "end": 154.04,
+              "confidence": 0.925,
+              "provenance": null
+            },
+            {
+              "text": "a",
+              "start": 154.04,
+              "end": 154.46,
+              "confidence": 0.959,
+              "provenance": null
+            },
+            {
+              "text": "piece",
+              "start": 154.46,
+              "end": 155.02,
+              "confidence": 0.604,
+              "provenance": null
+            },
+            {
+              "text": "of",
+              "start": 155.02,
+              "end": 155.16,
+              "confidence": 0.137,
+              "provenance": null
+            },
+            {
+              "text": "meat,",
+              "start": 155.16,
+              "end": 161.24,
+              "confidence": 0.946,
+              "provenance": null
+            },
+            {
+              "text": "yeah",
+              "start": 161.24,
+              "end": 161.64,
+              "confidence": 0.451,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 161.84,
+          "singer": null,
+          "stanza": 8,
+          "words": [
+            {
+              "text": "Ohh,",
+              "start": 161.68,
+              "end": 161.92,
+              "confidence": 0.185,
+              "provenance": null
+            },
+            {
+              "text": "ohh,",
+              "start": 161.92,
+              "end": 162.2,
+              "confidence": 0.323,
+              "provenance": null
+            },
+            {
+              "text": "mblmhmddhlblehbleh",
+              "start": 162.2,
+              "end": 168.14,
+              "confidence": 0.442,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 176.24,
+          "singer": null,
+          "stanza": 9,
+          "words": [
+            {
+              "text": "Ohh,",
+              "start": 176.22,
+              "end": 177.727,
+              "confidence": 0.75,
+              "provenance": null
+            },
+            {
+              "text": "mah,",
+              "start": 177.727,
+              "end": 179.235,
+              "confidence": 0.75,
+              "provenance": null
+            },
+            {
+              "text": "mah,",
+              "start": 179.235,
+              "end": 180.742,
+              "confidence": 0.75,
+              "provenance": null
+            },
+            {
+              "text": "mah,",
+              "start": 180.742,
+              "end": 182.25,
+              "confidence": 0.75,
+              "provenance": null
+            },
+            {
+              "text": "mah,",
+              "start": 182.25,
+              "end": 183.44,
+              "confidence": 0.75,
+              "provenance": null
+            },
+            {
+              "text": "mah,",
+              "start": 183.44,
+              "end": 184.947,
+              "confidence": 0.75,
+              "provenance": null
+            },
+            {
+              "text": "mah,",
+              "start": 184.947,
+              "end": 186.455,
+              "confidence": 0.75,
+              "provenance": null
+            },
+            {
+              "text": "oh\u2026",
+              "start": 186.455,
+              "end": 188.56,
+              "confidence": 0.75,
+              "provenance": null
+            },
+            {
+              "text": "hm,",
+              "start": 189.48,
+              "end": 190.55,
+              "confidence": 0.731,
+              "provenance": null
+            },
+            {
+              "text": "hm",
+              "start": 190.55,
+              "end": 191.56,
+              "confidence": 0.0,
+              "provenance": null
+            }
+          ]
+        }
+      ]
+    },
+    "Faye Wong - Eyes On Me": {
+      "metrics": {
+        "word_count": 281,
+        "median_ae_ms": 0.0,
+        "onset_mae_ms": 30.6,
+        "onset_p90_ms": 100.0,
+        "offset_mae_ms": 32.0,
+        "pco_100ms": 90.7,
+        "pco_200ms": 95.7,
+        "pco_300ms": 97.5,
+        "interpolated_words": 0,
+        "mismatched_words": 0,
+        "extra_words": 0,
+        "provenance_counts": {
+          "legacy_unknown": 281
+        },
+        "passed_integrity": true,
+        "structural_passed": false,
+        "structural_anchors": "44/48",
+        "structural_issues": [
+          "L9:lead_in_backing(warn)",
+          "L11:lead_in_backing(warn)",
+          "L20:lead_in_backing(warn)",
+          "L22:lead_in_backing(warn)",
+          "L27:lead_in_backing(warn)",
+          "L32:lead_in_backing(warn)",
+          "L34:lead_in_backing(warn)",
+          "L35:lead_in_backing(warn)",
+          "L36:lead_in_backing(warn)",
+          "L37:lead_in_backing(warn)",
+          "L38:lead_in_backing(warn)",
+          "L41:lead_in_backing(warn)",
+          "L42:lead_in_backing(warn)",
+          "L44:lead_in_backing(warn)",
+          "L45:lead_in_backing(warn)"
+        ],
+        "lrc_offset": -0.2,
+        "stem": "vocals.wav",
+        "strategy": "islands"
+      },
+      "lines": [
+        {
+          "anchor": 28.18,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Whenever",
+              "start": 28.18,
+              "end": 29.64,
+              "confidence": 0.742,
+              "provenance": null
+            },
+            {
+              "text": "sang",
+              "start": 29.64,
+              "end": 30.4,
+              "confidence": 0.776,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 30.4,
+              "end": 30.76,
+              "confidence": 0.928,
+              "provenance": null
+            },
+            {
+              "text": "songs",
+              "start": 30.76,
+              "end": 32.32,
+              "confidence": 0.857,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 33.84,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "On",
+              "start": 33.84,
+              "end": 34.14,
+              "confidence": 0.863,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 34.14,
+              "end": 34.36,
+              "confidence": 0.763,
+              "provenance": null
+            },
+            {
+              "text": "stage,",
+              "start": 34.36,
+              "end": 35.58,
+              "confidence": 0.848,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 35.78,
+              "end": 36.16,
+              "confidence": 0.903,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 36.16,
+              "end": 36.92,
+              "confidence": 0.916,
+              "provenance": null
+            },
+            {
+              "text": "own",
+              "start": 36.92,
+              "end": 38.18,
+              "confidence": 0.848,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 38.86,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Whenever",
+              "start": 38.86,
+              "end": 40.24,
+              "confidence": 0.84,
+              "provenance": null
+            },
+            {
+              "text": "said",
+              "start": 40.24,
+              "end": 40.98,
+              "confidence": 0.886,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 40.98,
+              "end": 41.44,
+              "confidence": 0.955,
+              "provenance": null
+            },
+            {
+              "text": "words",
+              "start": 41.44,
+              "end": 42.44,
+              "confidence": 0.026,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 44.48,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Wishing",
+              "start": 44.48,
+              "end": 45.12,
+              "confidence": 0.864,
+              "provenance": null
+            },
+            {
+              "text": "they",
+              "start": 45.12,
+              "end": 45.86,
+              "confidence": 0.765,
+              "provenance": null
+            },
+            {
+              "text": "would",
+              "start": 45.86,
+              "end": 46.46,
+              "confidence": 0.865,
+              "provenance": null
+            },
+            {
+              "text": "be",
+              "start": 46.46,
+              "end": 46.64,
+              "confidence": 0.946,
+              "provenance": null
+            },
+            {
+              "text": "heard",
+              "start": 46.64,
+              "end": 47.84,
+              "confidence": 0.53,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 49.52,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 49.52,
+              "end": 49.7,
+              "confidence": 0.499,
+              "provenance": null
+            },
+            {
+              "text": "saw",
+              "start": 49.7,
+              "end": 50.78,
+              "confidence": 0.9,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 50.78,
+              "end": 51.06,
+              "confidence": 0.482,
+              "provenance": null
+            },
+            {
+              "text": "smiling",
+              "start": 51.06,
+              "end": 52.32,
+              "confidence": 0.802,
+              "provenance": null
+            },
+            {
+              "text": "at",
+              "start": 52.32,
+              "end": 52.76,
+              "confidence": 0.921,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 52.76,
+              "end": 53.98,
+              "confidence": 0.959,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 54.58,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Was",
+              "start": 54.58,
+              "end": 54.92,
+              "confidence": 0.854,
+              "provenance": null
+            },
+            {
+              "text": "it",
+              "start": 54.92,
+              "end": 55.12,
+              "confidence": 0.401,
+              "provenance": null
+            },
+            {
+              "text": "real",
+              "start": 55.12,
+              "end": 56.22,
+              "confidence": 0.844,
+              "provenance": null
+            },
+            {
+              "text": "or",
+              "start": 56.22,
+              "end": 56.46,
+              "confidence": 0.389,
+              "provenance": null
+            },
+            {
+              "text": "just",
+              "start": 56.46,
+              "end": 57.1,
+              "confidence": 0.888,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 57.1,
+              "end": 57.74,
+              "confidence": 0.978,
+              "provenance": null
+            },
+            {
+              "text": "fantasy",
+              "start": 57.74,
+              "end": 59.16,
+              "confidence": 0.959,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 60.26,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "You'd",
+              "start": 60.26,
+              "end": 60.6,
+              "confidence": 0.521,
+              "provenance": null
+            },
+            {
+              "text": "always",
+              "start": 60.6,
+              "end": 61.52,
+              "confidence": 0.836,
+              "provenance": null
+            },
+            {
+              "text": "be",
+              "start": 61.52,
+              "end": 61.8,
+              "confidence": 0.955,
+              "provenance": null
+            },
+            {
+              "text": "there",
+              "start": 61.8,
+              "end": 62.76,
+              "confidence": 0.832,
+              "provenance": null
+            },
+            {
+              "text": "in",
+              "start": 62.76,
+              "end": 62.88,
+              "confidence": 0.408,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 62.88,
+              "end": 63.08,
+              "confidence": 0.405,
+              "provenance": null
+            },
+            {
+              "text": "corner",
+              "start": 63.08,
+              "end": 64.18,
+              "confidence": 0.684,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 65.18,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Of",
+              "start": 65.22,
+              "end": 65.5,
+              "confidence": 0.916,
+              "provenance": null
+            },
+            {
+              "text": "this",
+              "start": 65.5,
+              "end": 65.92,
+              "confidence": 0.796,
+              "provenance": null
+            },
+            {
+              "text": "tiny",
+              "start": 65.92,
+              "end": 67.84,
+              "confidence": 0.831,
+              "provenance": null
+            },
+            {
+              "text": "little",
+              "start": 67.84,
+              "end": 68.54,
+              "confidence": 0.783,
+              "provenance": null
+            },
+            {
+              "text": "bar",
+              "start": 68.54,
+              "end": 69.92,
+              "confidence": 0.852,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 70.8,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "My",
+              "start": 70.8,
+              "end": 71.11,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "last",
+              "start": 71.11,
+              "end": 71.83,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "night",
+              "start": 71.83,
+              "end": 72.47,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "here",
+              "start": 72.47,
+              "end": 72.95,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "for",
+              "start": 72.95,
+              "end": 73.35,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 73.35,
+              "end": 75.18,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 76.54,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Same",
+              "start": 76.54,
+              "end": 76.92,
+              "confidence": 0.745,
+              "provenance": null
+            },
+            {
+              "text": "old",
+              "start": 76.92,
+              "end": 77.2,
+              "confidence": 0.586,
+              "provenance": null
+            },
+            {
+              "text": "songs,",
+              "start": 77.2,
+              "end": 78.22,
+              "confidence": 0.939,
+              "provenance": null
+            },
+            {
+              "text": "just",
+              "start": 78.22,
+              "end": 78.94,
+              "confidence": 0.817,
+              "provenance": null
+            },
+            {
+              "text": "once",
+              "start": 78.94,
+              "end": 79.34,
+              "confidence": 0.498,
+              "provenance": null
+            },
+            {
+              "text": "more",
+              "start": 79.34,
+              "end": 80.76,
+              "confidence": 0.212,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 81.5,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "My",
+              "start": 81.5,
+              "end": 81.84,
+              "confidence": 0.892,
+              "provenance": null
+            },
+            {
+              "text": "last",
+              "start": 81.84,
+              "end": 82.48,
+              "confidence": 0.844,
+              "provenance": null
+            },
+            {
+              "text": "night",
+              "start": 82.48,
+              "end": 83.24,
+              "confidence": 0.774,
+              "provenance": null
+            },
+            {
+              "text": "here",
+              "start": 83.24,
+              "end": 83.7,
+              "confidence": 0.622,
+              "provenance": null
+            },
+            {
+              "text": "with",
+              "start": 83.7,
+              "end": 84.16,
+              "confidence": 0.959,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 84.16,
+              "end": 85.46,
+              "confidence": 0.051,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 87.18,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Maybe",
+              "start": 87.18,
+              "end": 87.76,
+              "confidence": 0.671,
+              "provenance": null
+            },
+            {
+              "text": "yes,",
+              "start": 87.76,
+              "end": 88.6,
+              "confidence": 0.858,
+              "provenance": null
+            },
+            {
+              "text": "maybe",
+              "start": 88.6,
+              "end": 89.5,
+              "confidence": 0.726,
+              "provenance": null
+            },
+            {
+              "text": "no",
+              "start": 89.5,
+              "end": 91.1,
+              "confidence": 0.734,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 92.26,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 92.18,
+              "end": 92.52,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "kind",
+              "start": 92.52,
+              "end": 93.64,
+              "confidence": 0.807,
+              "provenance": null
+            },
+            {
+              "text": "of",
+              "start": 93.64,
+              "end": 93.86,
+              "confidence": 0.416,
+              "provenance": null
+            },
+            {
+              "text": "liked",
+              "start": 93.86,
+              "end": 94.48,
+              "confidence": 0.745,
+              "provenance": null
+            },
+            {
+              "text": "it",
+              "start": 94.48,
+              "end": 94.92,
+              "confidence": 0.813,
+              "provenance": null
+            },
+            {
+              "text": "your",
+              "start": 94.92,
+              "end": 95.42,
+              "confidence": 0.622,
+              "provenance": null
+            },
+            {
+              "text": "way",
+              "start": 95.42,
+              "end": 96.26,
+              "confidence": 0.89,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 97.16,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "How",
+              "start": 97.16,
+              "end": 97.56,
+              "confidence": 0.951,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 97.56,
+              "end": 97.82,
+              "confidence": 0.857,
+              "provenance": null
+            },
+            {
+              "text": "shyly",
+              "start": 97.82,
+              "end": 99.1,
+              "confidence": 0.856,
+              "provenance": null
+            },
+            {
+              "text": "placed",
+              "start": 99.1,
+              "end": 99.62,
+              "confidence": 0.802,
+              "provenance": null
+            },
+            {
+              "text": "your",
+              "start": 99.62,
+              "end": 100.04,
+              "confidence": 0.679,
+              "provenance": null
+            },
+            {
+              "text": "eyes",
+              "start": 100.04,
+              "end": 100.42,
+              "confidence": 0.49,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 100.42,
+              "end": 101.0,
+              "confidence": 0.824,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 101.0,
+              "end": 101.92,
+              "confidence": 0.921,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 103.0,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Oh,",
+              "start": 103.0,
+              "end": 103.26,
+              "confidence": 0.334,
+              "provenance": null
+            },
+            {
+              "text": "did",
+              "start": 103.26,
+              "end": 103.96,
+              "confidence": 0.934,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 103.96,
+              "end": 104.66,
+              "confidence": 0.896,
+              "provenance": null
+            },
+            {
+              "text": "ever",
+              "start": 104.66,
+              "end": 105.48,
+              "confidence": 0.861,
+              "provenance": null
+            },
+            {
+              "text": "know",
+              "start": 105.48,
+              "end": 107.12,
+              "confidence": 0.82,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 107.62,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "That",
+              "start": 107.62,
+              "end": 108.02,
+              "confidence": 0.661,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 108.02,
+              "end": 108.18,
+              "confidence": 0.826,
+              "provenance": null
+            },
+            {
+              "text": "had",
+              "start": 108.18,
+              "end": 108.56,
+              "confidence": 0.906,
+              "provenance": null
+            },
+            {
+              "text": "mine",
+              "start": 108.56,
+              "end": 110.7,
+              "confidence": 0.914,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 110.7,
+              "end": 111.28,
+              "confidence": 0.91,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 111.28,
+              "end": 112.92,
+              "confidence": 0.609,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 115.24,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Darling,",
+              "start": 115.1,
+              "end": 115.94,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "so",
+              "start": 115.94,
+              "end": 116.58,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "there",
+              "start": 116.58,
+              "end": 117.58,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 117.58,
+              "end": 117.86,
+              "confidence": 0.52,
+              "provenance": null
+            },
+            {
+              "text": "are",
+              "start": 117.86,
+              "end": 119.38,
+              "confidence": 0.65,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 120.58,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "With",
+              "start": 120.58,
+              "end": 120.96,
+              "confidence": 0.747,
+              "provenance": null
+            },
+            {
+              "text": "that",
+              "start": 120.96,
+              "end": 121.44,
+              "confidence": 0.713,
+              "provenance": null
+            },
+            {
+              "text": "look",
+              "start": 121.44,
+              "end": 121.96,
+              "confidence": 0.915,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 121.96,
+              "end": 122.56,
+              "confidence": 0.959,
+              "provenance": null
+            },
+            {
+              "text": "your",
+              "start": 122.56,
+              "end": 122.98,
+              "confidence": 0.598,
+              "provenance": null
+            },
+            {
+              "text": "face",
+              "start": 122.98,
+              "end": 124.8,
+              "confidence": 0.929,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 126.34,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "As",
+              "start": 126.34,
+              "end": 126.66,
+              "confidence": 0.704,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 126.66,
+              "end": 126.9,
+              "confidence": 0.99,
+              "provenance": null
+            },
+            {
+              "text": "you're",
+              "start": 126.9,
+              "end": 127.2,
+              "confidence": 0.167,
+              "provenance": null
+            },
+            {
+              "text": "never",
+              "start": 127.2,
+              "end": 128.42,
+              "confidence": 0.824,
+              "provenance": null
+            },
+            {
+              "text": "hurt",
+              "start": 128.42,
+              "end": 130.24,
+              "confidence": 0.853,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 131.34,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "As",
+              "start": 131.34,
+              "end": 131.88,
+              "confidence": 0.87,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 131.88,
+              "end": 132.24,
+              "confidence": 0.995,
+              "provenance": null
+            },
+            {
+              "text": "you're",
+              "start": 132.24,
+              "end": 132.52,
+              "confidence": 0.161,
+              "provenance": null
+            },
+            {
+              "text": "never",
+              "start": 132.52,
+              "end": 133.5,
+              "confidence": 0.789,
+              "provenance": null
+            },
+            {
+              "text": "down",
+              "start": 133.5,
+              "end": 135.28,
+              "confidence": 0.933,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 136.16,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Shall",
+              "start": 136.12,
+              "end": 136.61,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 136.61,
+              "end": 137.1,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "be",
+              "start": 137.1,
+              "end": 137.4,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 137.4,
+              "end": 137.88,
+              "confidence": 0.645,
+              "provenance": null
+            },
+            {
+              "text": "one",
+              "start": 137.88,
+              "end": 138.76,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "for",
+              "start": 138.76,
+              "end": 139.18,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 139.18,
+              "end": 140.6,
+              "confidence": 0.65,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 141.58,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Who",
+              "start": 141.58,
+              "end": 141.76,
+              "confidence": 0.618,
+              "provenance": null
+            },
+            {
+              "text": "pinches",
+              "start": 141.76,
+              "end": 142.9,
+              "confidence": 0.928,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 142.9,
+              "end": 143.14,
+              "confidence": 0.442,
+              "provenance": null
+            },
+            {
+              "text": "softly",
+              "start": 143.14,
+              "end": 144.68,
+              "confidence": 0.962,
+              "provenance": null
+            },
+            {
+              "text": "but",
+              "start": 144.68,
+              "end": 145.56,
+              "confidence": 0.799,
+              "provenance": null
+            },
+            {
+              "text": "sure",
+              "start": 145.56,
+              "end": 146.9,
+              "confidence": 0.083,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 148.24,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "If",
+              "start": 148.24,
+              "end": 148.44,
+              "confidence": 0.642,
+              "provenance": null
+            },
+            {
+              "text": "frown",
+              "start": 148.44,
+              "end": 148.98,
+              "confidence": 0.733,
+              "provenance": null
+            },
+            {
+              "text": "is",
+              "start": 148.98,
+              "end": 149.18,
+              "confidence": 0.83,
+              "provenance": null
+            },
+            {
+              "text": "shown",
+              "start": 149.18,
+              "end": 149.62,
+              "confidence": 0.615,
+              "provenance": null
+            },
+            {
+              "text": "then",
+              "start": 149.62,
+              "end": 150.3,
+              "confidence": 0.406,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 150.94,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 150.94,
+              "end": 151.09,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "will",
+              "start": 151.09,
+              "end": 151.25,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "know",
+              "start": 151.25,
+              "end": 152.29,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "that",
+              "start": 152.29,
+              "end": 153.01,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 153.01,
+              "end": 153.25,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "are",
+              "start": 153.25,
+              "end": 153.57,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "no",
+              "start": 153.57,
+              "end": 153.89,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "dreamer",
+              "start": 153.89,
+              "end": 158.68,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 185.58,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "So",
+              "start": 185.58,
+              "end": 185.84,
+              "confidence": 0.951,
+              "provenance": null
+            },
+            {
+              "text": "let",
+              "start": 185.84,
+              "end": 186.58,
+              "confidence": 0.995,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 186.58,
+              "end": 186.98,
+              "confidence": 0.966,
+              "provenance": null
+            },
+            {
+              "text": "come",
+              "start": 186.98,
+              "end": 187.78,
+              "confidence": 0.869,
+              "provenance": null
+            },
+            {
+              "text": "to",
+              "start": 187.78,
+              "end": 188.18,
+              "confidence": 0.994,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 188.18,
+              "end": 189.56,
+              "confidence": 0.845,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 191.12,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Closest",
+              "start": 191.12,
+              "end": 192.34,
+              "confidence": 0.758,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 192.34,
+              "end": 192.88,
+              "confidence": 0.973,
+              "provenance": null
+            },
+            {
+              "text": "wanna",
+              "start": 193.16,
+              "end": 193.9,
+              "confidence": 0.779,
+              "provenance": null
+            },
+            {
+              "text": "be",
+              "start": 193.9,
+              "end": 195.24,
+              "confidence": 0.716,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 196.68,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Close",
+              "start": 196.68,
+              "end": 197.4,
+              "confidence": 0.679,
+              "provenance": null
+            },
+            {
+              "text": "enough",
+              "start": 197.4,
+              "end": 198.36,
+              "confidence": 0.599,
+              "provenance": null
+            },
+            {
+              "text": "for",
+              "start": 198.36,
+              "end": 198.92,
+              "confidence": 0.685,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 198.92,
+              "end": 199.88,
+              "confidence": 0.822,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 201.6,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "To",
+              "start": 201.6,
+              "end": 201.86,
+              "confidence": 0.945,
+              "provenance": null
+            },
+            {
+              "text": "feel",
+              "start": 201.86,
+              "end": 202.38,
+              "confidence": 0.787,
+              "provenance": null
+            },
+            {
+              "text": "your",
+              "start": 202.38,
+              "end": 202.88,
+              "confidence": 0.526,
+              "provenance": null
+            },
+            {
+              "text": "heart",
+              "start": 202.88,
+              "end": 203.72,
+              "confidence": 0.434,
+              "provenance": null
+            },
+            {
+              "text": "beating",
+              "start": 203.72,
+              "end": 204.26,
+              "confidence": 0.708,
+              "provenance": null
+            },
+            {
+              "text": "fast",
+              "start": 204.26,
+              "end": 206.0,
+              "confidence": 0.914,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 207.0,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "And",
+              "start": 207.0,
+              "end": 207.24,
+              "confidence": 0.217,
+              "provenance": null
+            },
+            {
+              "text": "stay",
+              "start": 207.24,
+              "end": 208.14,
+              "confidence": 0.745,
+              "provenance": null
+            },
+            {
+              "text": "there",
+              "start": 208.14,
+              "end": 208.76,
+              "confidence": 0.671,
+              "provenance": null
+            },
+            {
+              "text": "as",
+              "start": 208.76,
+              "end": 209.34,
+              "confidence": 0.92,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 209.34,
+              "end": 209.56,
+              "confidence": 0.685,
+              "provenance": null
+            },
+            {
+              "text": "whisper",
+              "start": 209.56,
+              "end": 211.2,
+              "confidence": 0.666,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 211.98,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "How",
+              "start": 211.98,
+              "end": 212.54,
+              "confidence": 0.712,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 212.54,
+              "end": 212.7,
+              "confidence": 0.629,
+              "provenance": null
+            },
+            {
+              "text": "love",
+              "start": 212.7,
+              "end": 213.72,
+              "confidence": 0.799,
+              "provenance": null
+            },
+            {
+              "text": "your",
+              "start": 213.72,
+              "end": 213.96,
+              "confidence": 0.259,
+              "provenance": null
+            },
+            {
+              "text": "peaceful",
+              "start": 213.96,
+              "end": 214.62,
+              "confidence": 0.552,
+              "provenance": null
+            },
+            {
+              "text": "eyes",
+              "start": 214.62,
+              "end": 215.14,
+              "confidence": 0.473,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 215.14,
+              "end": 215.72,
+              "confidence": 0.955,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 215.72,
+              "end": 216.74,
+              "confidence": 0.814,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 218.06,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Did",
+              "start": 218.06,
+              "end": 218.72,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 218.72,
+              "end": 219.02,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "ever",
+              "start": 219.02,
+              "end": 219.64,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "know",
+              "start": 219.64,
+              "end": 221.98,
+              "confidence": 0.6,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 222.4,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "That",
+              "start": 222.4,
+              "end": 222.7,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 222.7,
+              "end": 223.06,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "had",
+              "start": 223.06,
+              "end": 223.28,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "mine",
+              "start": 223.28,
+              "end": 225.42,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 225.42,
+              "end": 225.8,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 225.8,
+              "end": 227.34,
+              "confidence": 0.6,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 230.02,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Darling,",
+              "start": 229.9,
+              "end": 230.79,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "so",
+              "start": 230.79,
+              "end": 231.32,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "share",
+              "start": 231.32,
+              "end": 231.92,
+              "confidence": 0.633,
+              "provenance": null
+            },
+            {
+              "text": "with",
+              "start": 231.92,
+              "end": 232.66,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 232.66,
+              "end": 234.02,
+              "confidence": 0.65,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 234.98,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Your",
+              "start": 234.98,
+              "end": 235.28,
+              "confidence": 0.356,
+              "provenance": null
+            },
+            {
+              "text": "love",
+              "start": 235.28,
+              "end": 236.02,
+              "confidence": 0.927,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 236.02,
+              "end": 236.3,
+              "confidence": 0.657,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 236.3,
+              "end": 236.56,
+              "confidence": 0.539,
+              "provenance": null
+            },
+            {
+              "text": "have",
+              "start": 236.56,
+              "end": 237.48,
+              "confidence": 0.917,
+              "provenance": null
+            },
+            {
+              "text": "enough",
+              "start": 237.48,
+              "end": 239.48,
+              "confidence": 0.441,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 240.4,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Your",
+              "start": 240.4,
+              "end": 240.64,
+              "confidence": 0.367,
+              "provenance": null
+            },
+            {
+              "text": "tears",
+              "start": 240.64,
+              "end": 241.28,
+              "confidence": 0.895,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 241.28,
+              "end": 241.58,
+              "confidence": 0.993,
+              "provenance": null
+            },
+            {
+              "text": "you're",
+              "start": 241.58,
+              "end": 241.94,
+              "confidence": 0.448,
+              "provenance": null
+            },
+            {
+              "text": "holding",
+              "start": 241.94,
+              "end": 243.32,
+              "confidence": 0.949,
+              "provenance": null
+            },
+            {
+              "text": "back",
+              "start": 243.32,
+              "end": 244.72,
+              "confidence": 0.764,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 245.7,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Or",
+              "start": 245.7,
+              "end": 245.98,
+              "confidence": 0.453,
+              "provenance": null
+            },
+            {
+              "text": "pain",
+              "start": 245.98,
+              "end": 246.62,
+              "confidence": 0.933,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 246.62,
+              "end": 246.94,
+              "confidence": 0.922,
+              "provenance": null
+            },
+            {
+              "text": "that's",
+              "start": 246.94,
+              "end": 247.36,
+              "confidence": 0.459,
+              "provenance": null
+            },
+            {
+              "text": "what",
+              "start": 247.36,
+              "end": 248.36,
+              "confidence": 0.802,
+              "provenance": null
+            },
+            {
+              "text": "it",
+              "start": 248.36,
+              "end": 248.66,
+              "confidence": 0.992,
+              "provenance": null
+            },
+            {
+              "text": "is",
+              "start": 248.66,
+              "end": 250.16,
+              "confidence": 0.991,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 251.3,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "How",
+              "start": 251.3,
+              "end": 251.72,
+              "confidence": 0.987,
+              "provenance": null
+            },
+            {
+              "text": "can",
+              "start": 251.72,
+              "end": 252.42,
+              "confidence": 0.955,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 252.42,
+              "end": 252.66,
+              "confidence": 0.971,
+              "provenance": null
+            },
+            {
+              "text": "let",
+              "start": 252.66,
+              "end": 253.64,
+              "confidence": 0.893,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 253.64,
+              "end": 253.98,
+              "confidence": 0.733,
+              "provenance": null
+            },
+            {
+              "text": "know",
+              "start": 253.98,
+              "end": 255.68,
+              "confidence": 0.675,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 256.38,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "I'm",
+              "start": 256.38,
+              "end": 256.58,
+              "confidence": 0.166,
+              "provenance": null
+            },
+            {
+              "text": "more",
+              "start": 256.58,
+              "end": 257.24,
+              "confidence": 0.757,
+              "provenance": null
+            },
+            {
+              "text": "than",
+              "start": 257.24,
+              "end": 257.78,
+              "confidence": 0.769,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 257.78,
+              "end": 257.96,
+              "confidence": 0.512,
+              "provenance": null
+            },
+            {
+              "text": "dress",
+              "start": 257.96,
+              "end": 258.98,
+              "confidence": 0.847,
+              "provenance": null
+            },
+            {
+              "text": "and",
+              "start": 258.98,
+              "end": 259.88,
+              "confidence": 0.86,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 259.88,
+              "end": 260.42,
+              "confidence": 0.684,
+              "provenance": null
+            },
+            {
+              "text": "voice",
+              "start": 260.42,
+              "end": 263.14,
+              "confidence": 0.86,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 263.0,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Just",
+              "start": 263.18,
+              "end": 263.32,
+              "confidence": 0.008,
+              "provenance": null
+            },
+            {
+              "text": "reach",
+              "start": 263.32,
+              "end": 263.72,
+              "confidence": 0.727,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 263.72,
+              "end": 263.98,
+              "confidence": 0.993,
+              "provenance": null
+            },
+            {
+              "text": "out",
+              "start": 263.98,
+              "end": 264.68,
+              "confidence": 0.718,
+              "provenance": null
+            },
+            {
+              "text": "then",
+              "start": 264.68,
+              "end": 265.22,
+              "confidence": 0.633,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 265.68,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "You",
+              "start": 265.68,
+              "end": 265.87,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "will",
+              "start": 265.87,
+              "end": 266.03,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "know",
+              "start": 266.03,
+              "end": 267.07,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "that",
+              "start": 267.07,
+              "end": 267.74,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 267.74,
+              "end": 268.11,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "are",
+              "start": 268.11,
+              "end": 268.35,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "not",
+              "start": 268.35,
+              "end": 268.75,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "dreaming",
+              "start": 268.75,
+              "end": 272.54,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 272.7,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Darling,",
+              "start": 272.62,
+              "end": 273.64,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "so",
+              "start": 273.64,
+              "end": 273.94,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "there",
+              "start": 273.94,
+              "end": 275.18,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 275.18,
+              "end": 275.46,
+              "confidence": 0.388,
+              "provenance": null
+            },
+            {
+              "text": "are",
+              "start": 275.46,
+              "end": 277.14,
+              "confidence": 0.65,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 278.02,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "With",
+              "start": 278.02,
+              "end": 278.46,
+              "confidence": 0.783,
+              "provenance": null
+            },
+            {
+              "text": "that",
+              "start": 278.46,
+              "end": 278.96,
+              "confidence": 0.615,
+              "provenance": null
+            },
+            {
+              "text": "look",
+              "start": 278.96,
+              "end": 279.44,
+              "confidence": 0.664,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 279.44,
+              "end": 280.14,
+              "confidence": 0.946,
+              "provenance": null
+            },
+            {
+              "text": "your",
+              "start": 280.14,
+              "end": 280.56,
+              "confidence": 0.684,
+              "provenance": null
+            },
+            {
+              "text": "face",
+              "start": 280.56,
+              "end": 282.3,
+              "confidence": 0.89,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 283.72,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "As",
+              "start": 283.72,
+              "end": 284.1,
+              "confidence": 0.781,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 284.1,
+              "end": 284.36,
+              "confidence": 0.97,
+              "provenance": null
+            },
+            {
+              "text": "you're",
+              "start": 284.36,
+              "end": 285.16,
+              "confidence": 0.668,
+              "provenance": null
+            },
+            {
+              "text": "never",
+              "start": 285.16,
+              "end": 285.98,
+              "confidence": 0.531,
+              "provenance": null
+            },
+            {
+              "text": "hurt",
+              "start": 285.98,
+              "end": 287.7,
+              "confidence": 0.818,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 288.8,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "As",
+              "start": 288.8,
+              "end": 289.34,
+              "confidence": 0.901,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 289.34,
+              "end": 289.72,
+              "confidence": 0.99,
+              "provenance": null
+            },
+            {
+              "text": "you're",
+              "start": 289.72,
+              "end": 290.04,
+              "confidence": 0.227,
+              "provenance": null
+            },
+            {
+              "text": "never",
+              "start": 290.04,
+              "end": 291.32,
+              "confidence": 0.764,
+              "provenance": null
+            },
+            {
+              "text": "down",
+              "start": 291.32,
+              "end": 292.78,
+              "confidence": 0.923,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 293.68,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Shall",
+              "start": 293.68,
+              "end": 294.08,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 294.08,
+              "end": 294.54,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "be",
+              "start": 294.54,
+              "end": 295.08,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 295.08,
+              "end": 295.38,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "one",
+              "start": 295.38,
+              "end": 296.44,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "for",
+              "start": 296.44,
+              "end": 296.62,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 296.62,
+              "end": 298.14,
+              "confidence": 0.6,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 299.12,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Who",
+              "start": 299.12,
+              "end": 299.3,
+              "confidence": 0.419,
+              "provenance": null
+            },
+            {
+              "text": "pinches",
+              "start": 299.3,
+              "end": 300.4,
+              "confidence": 0.895,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 300.4,
+              "end": 300.64,
+              "confidence": 0.364,
+              "provenance": null
+            },
+            {
+              "text": "softly",
+              "start": 300.64,
+              "end": 302.16,
+              "confidence": 0.752,
+              "provenance": null
+            },
+            {
+              "text": "but",
+              "start": 302.16,
+              "end": 303.12,
+              "confidence": 0.784,
+              "provenance": null
+            },
+            {
+              "text": "sure",
+              "start": 303.12,
+              "end": 304.74,
+              "confidence": 0.287,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 305.72,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "If",
+              "start": 305.72,
+              "end": 305.9,
+              "confidence": 0.938,
+              "provenance": null
+            },
+            {
+              "text": "frown",
+              "start": 305.9,
+              "end": 306.44,
+              "confidence": 0.679,
+              "provenance": null
+            },
+            {
+              "text": "is",
+              "start": 306.44,
+              "end": 306.66,
+              "confidence": 0.833,
+              "provenance": null
+            },
+            {
+              "text": "shown",
+              "start": 306.66,
+              "end": 307.34,
+              "confidence": 0.674,
+              "provenance": null
+            },
+            {
+              "text": "then",
+              "start": 307.34,
+              "end": 307.9,
+              "confidence": 0.546,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 307.9,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "I",
+              "start": 307.9,
+              "end": 308.58,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "will",
+              "start": 308.58,
+              "end": 308.8,
+              "confidence": 0.417,
+              "provenance": null
+            },
+            {
+              "text": "know",
+              "start": 308.8,
+              "end": 309.6,
+              "confidence": 0.762,
+              "provenance": null
+            },
+            {
+              "text": "that",
+              "start": 309.6,
+              "end": 310.28,
+              "confidence": 0.739,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 310.28,
+              "end": 310.78,
+              "confidence": 0.851,
+              "provenance": null
+            },
+            {
+              "text": "are",
+              "start": 310.78,
+              "end": 311.1,
+              "confidence": 0.469,
+              "provenance": null
+            },
+            {
+              "text": "no",
+              "start": 311.1,
+              "end": 311.34,
+              "confidence": 0.809,
+              "provenance": null
+            },
+            {
+              "text": "dreamer",
+              "start": 311.34,
+              "end": 317.28,
+              "confidence": 0.837,
+              "provenance": null
+            }
+          ]
+        }
+      ]
+    },
+    "ear - Real Life": {
+      "metrics": {
+        "word_count": 62,
+        "median_ae_ms": 0.0,
+        "onset_mae_ms": 87.3,
+        "onset_p90_ms": 220.0,
+        "offset_mae_ms": 81.3,
+        "pco_100ms": 75.8,
+        "pco_200ms": 88.7,
+        "pco_300ms": 91.9,
+        "interpolated_words": 0,
+        "mismatched_words": 0,
+        "extra_words": 0,
+        "provenance_counts": {
+          "legacy_unknown": 62
+        },
+        "passed_integrity": true,
+        "structural_passed": false,
+        "structural_anchors": "13/17",
+        "structural_issues": [
+          "L8:parallel_bar_mismatch(warn)",
+          "L4:lead_in_backing(warn)",
+          "L5:lead_in_backing(warn)",
+          "L6:lead_in_backing(warn)",
+          "L7:lead_in_backing(warn)",
+          "L8:lead_in_backing(warn)",
+          "L9:lead_in_backing(warn)",
+          "L10:lead_in_backing(warn)",
+          "L11:lead_in_backing(warn)",
+          "L12:lead_in_backing(warn)",
+          "L13:lead_in_backing(warn)",
+          "L14:lead_in_backing(warn)",
+          "L15:lead_in_backing(warn)",
+          "L16:lead_in_backing(warn)",
+          "L17:lead_in_backing(warn)",
+          "L13:melisma_steal(warn)",
+          "L13:silent_word_onset(error)"
+        ],
+        "lrc_offset": 0.0,
+        "stem": "vocals.wav",
+        "strategy": "islands"
+      },
+      "lines": [
+        {
+          "anchor": 28.18,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "If",
+              "start": 28.18,
+              "end": 28.54,
+              "confidence": 0.614,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 28.54,
+              "end": 28.8,
+              "confidence": 0.703,
+              "provenance": null
+            },
+            {
+              "text": "let",
+              "start": 28.8,
+              "end": 29.38,
+              "confidence": 0.657,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 29.38,
+              "end": 29.66,
+              "confidence": 0.404,
+              "provenance": null
+            },
+            {
+              "text": "in",
+              "start": 29.66,
+              "end": 30.04,
+              "confidence": 0.599,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 34.7,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Will",
+              "start": 34.82,
+              "end": 35.08,
+              "confidence": 0.227,
+              "provenance": null
+            },
+            {
+              "text": "we",
+              "start": 35.08,
+              "end": 35.4,
+              "confidence": 0.787,
+              "provenance": null
+            },
+            {
+              "text": "start",
+              "start": 35.4,
+              "end": 35.66,
+              "confidence": 0.346,
+              "provenance": null
+            },
+            {
+              "text": "again?",
+              "start": 35.66,
+              "end": 36.6,
+              "confidence": 0.773,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 41.28,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 41.28,
+              "end": 41.72,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "just",
+              "start": 41.72,
+              "end": 42.18,
+              "confidence": 0.648,
+              "provenance": null
+            },
+            {
+              "text": "can't",
+              "start": 42.18,
+              "end": 42.52,
+              "confidence": 0.299,
+              "provenance": null
+            },
+            {
+              "text": "believe",
+              "start": 42.52,
+              "end": 43.28,
+              "confidence": 0.568,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 47.96,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "You'd",
+              "start": 47.98,
+              "end": 48.68,
+              "confidence": 0.604,
+              "provenance": null
+            },
+            {
+              "text": "be",
+              "start": 48.68,
+              "end": 49.2,
+              "confidence": 0.833,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 49.2,
+              "end": 49.3,
+              "confidence": 0.161,
+              "provenance": null
+            },
+            {
+              "text": "friend",
+              "start": 49.3,
+              "end": 49.84,
+              "confidence": 0.344,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 54.68,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I'll",
+              "start": 54.68,
+              "end": 54.94,
+              "confidence": 0.17,
+              "provenance": null
+            },
+            {
+              "text": "bite",
+              "start": 54.94,
+              "end": 55.8,
+              "confidence": 0.707,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 55.8,
+              "end": 55.94,
+              "confidence": 0.115,
+              "provenance": null
+            },
+            {
+              "text": "tongue",
+              "start": 55.94,
+              "end": 56.58,
+              "confidence": 0.401,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 57.86,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Waited",
+              "start": 57.86,
+              "end": 59.02,
+              "confidence": 0.708,
+              "provenance": null
+            },
+            {
+              "text": "a",
+              "start": 59.02,
+              "end": 59.26,
+              "confidence": 0.901,
+              "provenance": null
+            },
+            {
+              "text": "ton",
+              "start": 59.26,
+              "end": 59.88,
+              "confidence": 0.789,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 61.14,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Control",
+              "start": 61.14,
+              "end": 62.14,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "myself",
+              "start": 62.14,
+              "end": 63.1,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 64.78,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "And",
+              "start": 64.72,
+              "end": 64.9,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "return",
+              "start": 64.9,
+              "end": 65.24,
+              "confidence": 0.197,
+              "provenance": null
+            },
+            {
+              "text": "to",
+              "start": 65.24,
+              "end": 65.54,
+              "confidence": 0.773,
+              "provenance": null
+            },
+            {
+              "text": "one",
+              "start": 65.54,
+              "end": 66.42,
+              "confidence": 0.633,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 67.8,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Say",
+              "start": 67.8,
+              "end": 68.26,
+              "confidence": 0.776,
+              "provenance": null
+            },
+            {
+              "text": "all",
+              "start": 68.26,
+              "end": 68.76,
+              "confidence": 0.556,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 68.76,
+              "end": 69.1,
+              "confidence": 0.617,
+              "provenance": null
+            },
+            {
+              "text": "time",
+              "start": 69.1,
+              "end": 69.86,
+              "confidence": 0.577,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 71.14,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Hate",
+              "start": 71.14,
+              "end": 72.0,
+              "confidence": 0.78,
+              "provenance": null
+            },
+            {
+              "text": "it",
+              "start": 72.0,
+              "end": 72.34,
+              "confidence": 0.661,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 72.34,
+              "end": 72.6,
+              "confidence": 0.734,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 72.6,
+              "end": 73.08,
+              "confidence": 0.649,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 74.38,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Controlled",
+              "start": 74.38,
+              "end": 75.38,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "myself",
+              "start": 75.38,
+              "end": 76.6,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 77.92,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "In",
+              "start": 77.92,
+              "end": 78.04,
+              "confidence": 0.212,
+              "provenance": null
+            },
+            {
+              "text": "a",
+              "start": 78.04,
+              "end": 78.34,
+              "confidence": 0.83,
+              "provenance": null
+            },
+            {
+              "text": "real",
+              "start": 78.34,
+              "end": 78.98,
+              "confidence": 0.684,
+              "provenance": null
+            },
+            {
+              "text": "life",
+              "start": 78.98,
+              "end": 79.44,
+              "confidence": 0.408,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 97.92,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "And",
+              "start": 96.42,
+              "end": 98.12,
+              "confidence": 0.62,
+              "provenance": null
+            },
+            {
+              "text": "return",
+              "start": 98.12,
+              "end": 98.82,
+              "confidence": 0.492,
+              "provenance": null
+            },
+            {
+              "text": "to",
+              "start": 98.82,
+              "end": 99.1,
+              "confidence": 0.586,
+              "provenance": null
+            },
+            {
+              "text": "one",
+              "start": 99.1,
+              "end": 99.7,
+              "confidence": 0.515,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 101.02,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Say",
+              "start": 100.9,
+              "end": 101.36,
+              "confidence": 0.801,
+              "provenance": null
+            },
+            {
+              "text": "all",
+              "start": 101.36,
+              "end": 101.94,
+              "confidence": 0.609,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 101.94,
+              "end": 102.22,
+              "confidence": 0.448,
+              "provenance": null
+            },
+            {
+              "text": "time",
+              "start": 102.22,
+              "end": 102.76,
+              "confidence": 0.5,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 104.25,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Hate",
+              "start": 104.28,
+              "end": 104.86,
+              "confidence": 0.662,
+              "provenance": null
+            },
+            {
+              "text": "it",
+              "start": 104.86,
+              "end": 105.36,
+              "confidence": 0.732,
+              "provenance": null
+            },
+            {
+              "text": "if",
+              "start": 105.36,
+              "end": 105.72,
+              "confidence": 0.911,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 105.72,
+              "end": 106.0,
+              "confidence": 0.349,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 107.7,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "Controlled",
+              "start": 107.5,
+              "end": 108.57,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "myself",
+              "start": 108.57,
+              "end": 109.6,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 111.08,
+          "singer": null,
+          "stanza": 1,
+          "words": [
+            {
+              "text": "In",
+              "start": 111.18,
+              "end": 111.5,
+              "confidence": 0.53,
+              "provenance": null
+            },
+            {
+              "text": "a",
+              "start": 111.5,
+              "end": 111.72,
+              "confidence": 0.547,
+              "provenance": null
+            },
+            {
+              "text": "real",
+              "start": 111.72,
+              "end": 112.04,
+              "confidence": 0.53,
+              "provenance": null
+            },
+            {
+              "text": "life",
+              "start": 112.04,
+              "end": 112.56,
+              "confidence": 0.569,
+              "provenance": null
+            }
+          ]
+        }
+      ]
+    },
+    "ear - The Most Dear and The Future": {
+      "metrics": {
+        "word_count": 61,
+        "median_ae_ms": 20.0,
+        "onset_mae_ms": 239.7,
+        "onset_p90_ms": 820.0,
+        "offset_mae_ms": 241.8,
+        "pco_100ms": 65.6,
+        "pco_200ms": 73.8,
+        "pco_300ms": 75.4,
+        "interpolated_words": 0,
+        "mismatched_words": 0,
+        "extra_words": 0,
+        "provenance_counts": {
+          "legacy_unknown": 61
+        },
+        "passed_integrity": true,
+        "structural_passed": false,
+        "structural_anchors": "7/16",
+        "structural_issues": [
+          "L14:orphan_lead_word(error)",
+          "L1:lead_in_backing(warn)",
+          "L2:lead_in_backing(warn)",
+          "L5:lead_in_backing(warn)",
+          "L6:lead_in_backing(warn)",
+          "L7:lead_in_backing(warn)",
+          "L12:lead_in_backing(warn)",
+          "L6:late_line_onset(warn)",
+          "L13:silent_word_onset(error)"
+        ],
+        "lrc_offset": 0.6,
+        "stem": "vocals.wav",
+        "strategy": "islands"
+      },
+      "lines": [
+        {
+          "anchor": 24.72,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 24.84,
+              "end": 24.92,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "wanted",
+              "start": 24.92,
+              "end": 25.48,
+              "confidence": 0.53,
+              "provenance": null
+            },
+            {
+              "text": "to",
+              "start": 25.48,
+              "end": 25.66,
+              "confidence": 0.901,
+              "provenance": null
+            },
+            {
+              "text": "say",
+              "start": 25.66,
+              "end": 26.9,
+              "confidence": 0.881,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 27.76,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 27.62,
+              "end": 27.84,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "missed",
+              "start": 27.84,
+              "end": 28.52,
+              "confidence": 0.66,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 28.52,
+              "end": 28.76,
+              "confidence": 0.383,
+              "provenance": null
+            },
+            {
+              "text": "when",
+              "start": 28.76,
+              "end": 29.2,
+              "confidence": 0.536,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 29.2,
+              "end": 29.6,
+              "confidence": 0.666,
+              "provenance": null
+            },
+            {
+              "text": "walked",
+              "start": 29.6,
+              "end": 30.28,
+              "confidence": 0.637,
+              "provenance": null
+            },
+            {
+              "text": "away",
+              "start": 30.28,
+              "end": 31.62,
+              "confidence": 0.94,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 32.62,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "But",
+              "start": 32.72,
+              "end": 32.9,
+              "confidence": 0.92,
+              "provenance": null
+            },
+            {
+              "text": "now",
+              "start": 32.9,
+              "end": 33.14,
+              "confidence": 0.393,
+              "provenance": null
+            },
+            {
+              "text": "that",
+              "start": 33.14,
+              "end": 33.48,
+              "confidence": 0.661,
+              "provenance": null
+            },
+            {
+              "text": "it's",
+              "start": 33.48,
+              "end": 33.7,
+              "confidence": 0.551,
+              "provenance": null
+            },
+            {
+              "text": "fall",
+              "start": 33.7,
+              "end": 34.4,
+              "confidence": 0.861,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 35.98,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "You",
+              "start": 35.5,
+              "end": 36.2,
+              "confidence": 0.674,
+              "provenance": null
+            },
+            {
+              "text": "don't",
+              "start": 36.2,
+              "end": 36.7,
+              "confidence": 0.649,
+              "provenance": null
+            },
+            {
+              "text": "cross",
+              "start": 36.7,
+              "end": 37.18,
+              "confidence": 0.653,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 37.18,
+              "end": 37.62,
+              "confidence": 0.935,
+              "provenance": null
+            },
+            {
+              "text": "mind",
+              "start": 37.62,
+              "end": 38.32,
+              "confidence": 0.945,
+              "provenance": null
+            },
+            {
+              "text": "at",
+              "start": 38.32,
+              "end": 38.7,
+              "confidence": 0.732,
+              "provenance": null
+            },
+            {
+              "text": "all",
+              "start": 38.7,
+              "end": 39.28,
+              "confidence": 0.577,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 39.76,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Turn",
+              "start": 39.5,
+              "end": 40.28,
+              "confidence": 0.7,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 40.28,
+              "end": 40.68,
+              "confidence": 0.923,
+              "provenance": null
+            },
+            {
+              "text": "head",
+              "start": 40.68,
+              "end": 41.48,
+              "confidence": 0.914,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 41.82,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Coming",
+              "start": 42.44,
+              "end": 42.7,
+              "confidence": 0.031,
+              "provenance": null
+            },
+            {
+              "text": "down",
+              "start": 42.7,
+              "end": 43.38,
+              "confidence": 0.723,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 43.82,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "River",
+              "start": 44.14,
+              "end": 44.62,
+              "confidence": 0.565,
+              "provenance": null
+            },
+            {
+              "text": "bed",
+              "start": 44.62,
+              "end": 45.26,
+              "confidence": 0.666,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 45.92,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Open",
+              "start": 47.9,
+              "end": 48.56,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "mouth",
+              "start": 48.56,
+              "end": 48.82,
+              "confidence": 0.6,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 47.9,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 48.86,
+              "end": 49.02,
+              "confidence": 0.769,
+              "provenance": null
+            },
+            {
+              "text": "won't",
+              "start": 49.02,
+              "end": 49.84,
+              "confidence": 0.554,
+              "provenance": null
+            },
+            {
+              "text": "claim",
+              "start": 49.84,
+              "end": 50.6,
+              "confidence": 0.322,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 49.48,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "To",
+              "start": 50.64,
+              "end": 50.78,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "recognize",
+              "start": 50.78,
+              "end": 51.98,
+              "confidence": 0.587,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 52.0,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Endlessness",
+              "start": 51.98,
+              "end": 53.5,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 53.7,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Sleep",
+              "start": 53.84,
+              "end": 54.34,
+              "confidence": 0.775,
+              "provenance": null
+            },
+            {
+              "text": "alone",
+              "start": 54.34,
+              "end": 55.24,
+              "confidence": 0.846,
+              "provenance": null
+            },
+            {
+              "text": "at",
+              "start": 55.24,
+              "end": 55.7,
+              "confidence": 0.937,
+              "provenance": null
+            },
+            {
+              "text": "night",
+              "start": 55.7,
+              "end": 59.16,
+              "confidence": 0.849,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 60.0,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Waste",
+              "start": 59.5,
+              "end": 60.46,
+              "confidence": 0.838,
+              "provenance": null
+            },
+            {
+              "text": "your",
+              "start": 60.46,
+              "end": 60.74,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "breath",
+              "start": 60.74,
+              "end": 61.84,
+              "confidence": 0.81,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 61.98,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Learn",
+              "start": 61.9,
+              "end": 63.24,
+              "confidence": 0.571,
+              "provenance": null
+            },
+            {
+              "text": "to",
+              "start": 63.24,
+              "end": 63.42,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "tread",
+              "start": 63.42,
+              "end": 63.76,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 63.76,
+              "end": 64.0,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "line",
+              "start": 64.0,
+              "end": 64.5,
+              "confidence": 0.413,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 64.74,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 64.76,
+              "end": 64.94,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "wanted",
+              "start": 64.94,
+              "end": 65.48,
+              "confidence": 0.465,
+              "provenance": null
+            },
+            {
+              "text": "to",
+              "start": 65.48,
+              "end": 65.66,
+              "confidence": 0.98,
+              "provenance": null
+            },
+            {
+              "text": "say",
+              "start": 65.66,
+              "end": 66.78,
+              "confidence": 0.755,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 67.78,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 67.72,
+              "end": 67.94,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "missed",
+              "start": 67.94,
+              "end": 68.52,
+              "confidence": 0.473,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 68.52,
+              "end": 68.7,
+              "confidence": 0.29,
+              "provenance": null
+            },
+            {
+              "text": "when",
+              "start": 68.7,
+              "end": 69.28,
+              "confidence": 0.601,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 69.28,
+              "end": 69.56,
+              "confidence": 0.466,
+              "provenance": null
+            },
+            {
+              "text": "walked",
+              "start": 69.56,
+              "end": 70.28,
+              "confidence": 0.589,
+              "provenance": null
+            },
+            {
+              "text": "away",
+              "start": 70.28,
+              "end": 70.8,
+              "confidence": 0.42,
+              "provenance": null
+            }
+          ]
+        }
+      ]
+    },
+    "Cameron Winter - The Rolling Stones": {
+      "metrics": {
+        "word_count": 199,
+        "median_ae_ms": 0.0,
+        "onset_mae_ms": 66.1,
+        "onset_p90_ms": 200.0,
+        "offset_mae_ms": 60.7,
+        "pco_100ms": 87.9,
+        "pco_200ms": 91.5,
+        "pco_300ms": 93.5,
+        "interpolated_words": 0,
+        "mismatched_words": 0,
+        "extra_words": 0,
+        "provenance_counts": {
+          "legacy_unknown": 199
+        },
+        "passed_integrity": true,
+        "structural_passed": false,
+        "structural_anchors": "18/32",
+        "structural_issues": [
+          "L14:orphan_lead_word(error)",
+          "L29:late_line_onset(warn)",
+          "L14:melisma_steal(warn)",
+          "L24:silence_canyon_bridge(warn)",
+          "L32:silence_canyon_bridge(error)"
+        ],
+        "lrc_offset": -0.1,
+        "stem": "vocals.wav",
+        "strategy": "islands"
+      },
+      "lines": [
+        {
+          "anchor": 13.96,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 13.96,
+              "end": 14.3,
+              "confidence": 0.732,
+              "provenance": null
+            },
+            {
+              "text": "will",
+              "start": 14.3,
+              "end": 14.6,
+              "confidence": 0.946,
+              "provenance": null
+            },
+            {
+              "text": "keep",
+              "start": 14.6,
+              "end": 14.98,
+              "confidence": 0.997,
+              "provenance": null
+            },
+            {
+              "text": "breaking",
+              "start": 14.98,
+              "end": 15.64,
+              "confidence": 0.695,
+              "provenance": null
+            },
+            {
+              "text": "cups",
+              "start": 15.64,
+              "end": 16.22,
+              "confidence": 0.986,
+              "provenance": null
+            },
+            {
+              "text": "until",
+              "start": 16.22,
+              "end": 16.7,
+              "confidence": 0.99,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 16.7,
+              "end": 17.08,
+              "confidence": 0.978,
+              "provenance": null
+            },
+            {
+              "text": "left",
+              "start": 17.08,
+              "end": 17.5,
+              "confidence": 0.97,
+              "provenance": null
+            },
+            {
+              "text": "hand",
+              "start": 17.5,
+              "end": 17.92,
+              "confidence": 0.959,
+              "provenance": null
+            },
+            {
+              "text": "looks",
+              "start": 17.92,
+              "end": 18.26,
+              "confidence": 0.959,
+              "provenance": null
+            },
+            {
+              "text": "wrong",
+              "start": 18.26,
+              "end": 19.16,
+              "confidence": 0.935,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 20.24,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Until",
+              "start": 20.24,
+              "end": 20.7,
+              "confidence": 0.98,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 20.7,
+              "end": 21.06,
+              "confidence": 0.99,
+              "provenance": null
+            },
+            {
+              "text": "miracle",
+              "start": 21.06,
+              "end": 21.92,
+              "confidence": 0.983,
+              "provenance": null
+            },
+            {
+              "text": "drugs",
+              "start": 21.92,
+              "end": 22.76,
+              "confidence": 0.972,
+              "provenance": null
+            },
+            {
+              "text": "write",
+              "start": 22.76,
+              "end": 23.36,
+              "confidence": 0.871,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 23.36,
+              "end": 23.58,
+              "confidence": 0.873,
+              "provenance": null
+            },
+            {
+              "text": "miracle",
+              "start": 23.58,
+              "end": 24.48,
+              "confidence": 0.964,
+              "provenance": null
+            },
+            {
+              "text": "song",
+              "start": 24.48,
+              "end": 26.22,
+              "confidence": 0.928,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 26.96,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "I",
+              "start": 26.96,
+              "end": 27.44,
+              "confidence": 0.846,
+              "provenance": null
+            },
+            {
+              "text": "will",
+              "start": 27.44,
+              "end": 27.76,
+              "confidence": 0.95,
+              "provenance": null
+            },
+            {
+              "text": "keep",
+              "start": 27.76,
+              "end": 28.22,
+              "confidence": 0.995,
+              "provenance": null
+            },
+            {
+              "text": "rolling",
+              "start": 28.22,
+              "end": 29.22,
+              "confidence": 0.812,
+              "provenance": null
+            },
+            {
+              "text": "down",
+              "start": 29.22,
+              "end": 29.82,
+              "confidence": 0.992,
+              "provenance": null
+            },
+            {
+              "text": "until",
+              "start": 29.82,
+              "end": 30.36,
+              "confidence": 0.959,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 30.36,
+              "end": 30.72,
+              "confidence": 0.99,
+              "provenance": null
+            },
+            {
+              "text": "best",
+              "start": 30.72,
+              "end": 31.08,
+              "confidence": 0.913,
+              "provenance": null
+            },
+            {
+              "text": "shirt",
+              "start": 31.08,
+              "end": 31.58,
+              "confidence": 0.803,
+              "provenance": null
+            },
+            {
+              "text": "rolls",
+              "start": 31.58,
+              "end": 32.24,
+              "confidence": 0.89,
+              "provenance": null
+            },
+            {
+              "text": "off",
+              "start": 32.24,
+              "end": 32.78,
+              "confidence": 0.933,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 33.22,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Until",
+              "start": 33.22,
+              "end": 33.8,
+              "confidence": 0.953,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 33.8,
+              "end": 33.98,
+              "confidence": 0.505,
+              "provenance": null
+            },
+            {
+              "text": "conga",
+              "start": 33.98,
+              "end": 34.58,
+              "confidence": 0.928,
+              "provenance": null
+            },
+            {
+              "text": "line",
+              "start": 34.58,
+              "end": 35.1,
+              "confidence": 0.527,
+              "provenance": null
+            },
+            {
+              "text": "behind",
+              "start": 35.1,
+              "end": 35.88,
+              "confidence": 0.946,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 35.88,
+              "end": 36.02,
+              "confidence": 0.977,
+              "provenance": null
+            },
+            {
+              "text": "is",
+              "start": 36.02,
+              "end": 36.18,
+              "confidence": 0.919,
+              "provenance": null
+            },
+            {
+              "text": "a",
+              "start": 36.18,
+              "end": 36.32,
+              "confidence": 0.968,
+              "provenance": null
+            },
+            {
+              "text": "thousand",
+              "start": 36.32,
+              "end": 37.5,
+              "confidence": 0.884,
+              "provenance": null
+            },
+            {
+              "text": "chickens",
+              "start": 37.5,
+              "end": 38.44,
+              "confidence": 0.932,
+              "provenance": null
+            },
+            {
+              "text": "long",
+              "start": 38.44,
+              "end": 39.58,
+              "confidence": 0.936,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 40.08,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Like",
+              "start": 40.08,
+              "end": 40.5,
+              "confidence": 0.882,
+              "provenance": null
+            },
+            {
+              "text": "Brian",
+              "start": 40.5,
+              "end": 41.56,
+              "confidence": 0.932,
+              "provenance": null
+            },
+            {
+              "text": "Jones,",
+              "start": 41.56,
+              "end": 42.98,
+              "confidence": 0.913,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 42.98,
+              "end": 43.3,
+              "confidence": 0.975,
+              "provenance": null
+            },
+            {
+              "text": "was",
+              "start": 43.3,
+              "end": 43.76,
+              "confidence": 0.961,
+              "provenance": null
+            },
+            {
+              "text": "born",
+              "start": 43.76,
+              "end": 44.54,
+              "confidence": 0.958,
+              "provenance": null
+            },
+            {
+              "text": "to",
+              "start": 44.54,
+              "end": 44.78,
+              "confidence": 0.837,
+              "provenance": null
+            },
+            {
+              "text": "swim",
+              "start": 44.78,
+              "end": 46.1,
+              "confidence": 0.962,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 46.16,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Towards",
+              "start": 46.16,
+              "end": 46.8,
+              "confidence": 0.619,
+              "provenance": null
+            },
+            {
+              "text": "a",
+              "start": 46.8,
+              "end": 47.02,
+              "confidence": 0.957,
+              "provenance": null
+            },
+            {
+              "text": "month",
+              "start": 47.02,
+              "end": 47.62,
+              "confidence": 0.907,
+              "provenance": null
+            },
+            {
+              "text": "ago,",
+              "start": 47.62,
+              "end": 48.78,
+              "confidence": 0.951,
+              "provenance": null
+            },
+            {
+              "text": "towards",
+              "start": 48.78,
+              "end": 50.1,
+              "confidence": 0.723,
+              "provenance": null
+            },
+            {
+              "text": "The",
+              "start": 50.1,
+              "end": 50.34,
+              "confidence": 0.53,
+              "provenance": null
+            },
+            {
+              "text": "Rolling",
+              "start": 50.34,
+              "end": 51.48,
+              "confidence": 0.893,
+              "provenance": null
+            },
+            {
+              "text": "Stones",
+              "start": 51.48,
+              "end": 53.06,
+              "confidence": 0.911,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 53.12,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Towards",
+              "start": 53.14,
+              "end": 53.74,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 53.74,
+              "end": 54.06,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "and",
+              "start": 54.06,
+              "end": 54.78,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 54.78,
+              "end": 56.14,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 56.78,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Swimming",
+              "start": 56.7,
+              "end": 57.78,
+              "confidence": 0.696,
+              "provenance": null
+            },
+            {
+              "text": "alone",
+              "start": 57.78,
+              "end": 59.3,
+              "confidence": 0.478,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 59.8,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "And",
+              "start": 59.34,
+              "end": 60.16,
+              "confidence": 0.867,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 60.16,
+              "end": 60.46,
+              "confidence": 0.982,
+              "provenance": null
+            },
+            {
+              "text": "will",
+              "start": 60.46,
+              "end": 60.72,
+              "confidence": 0.96,
+              "provenance": null
+            },
+            {
+              "text": "keep",
+              "start": 60.72,
+              "end": 61.1,
+              "confidence": 0.997,
+              "provenance": null
+            },
+            {
+              "text": "burning",
+              "start": 61.1,
+              "end": 61.86,
+              "confidence": 0.806,
+              "provenance": null
+            },
+            {
+              "text": "trash",
+              "start": 61.86,
+              "end": 62.66,
+              "confidence": 0.953,
+              "provenance": null
+            },
+            {
+              "text": "until",
+              "start": 62.66,
+              "end": 63.08,
+              "confidence": 0.974,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 63.08,
+              "end": 63.24,
+              "confidence": 0.897,
+              "provenance": null
+            },
+            {
+              "text": "master",
+              "start": 63.24,
+              "end": 64.04,
+              "confidence": 0.95,
+              "provenance": null
+            },
+            {
+              "text": "comes",
+              "start": 64.04,
+              "end": 64.48,
+              "confidence": 0.994,
+              "provenance": null
+            },
+            {
+              "text": "around",
+              "start": 64.48,
+              "end": 65.62,
+              "confidence": 0.765,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 66.54,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "And",
+              "start": 66.54,
+              "end": 66.76,
+              "confidence": 0.889,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 66.76,
+              "end": 66.88,
+              "confidence": 0.992,
+              "provenance": null
+            },
+            {
+              "text": "would",
+              "start": 66.88,
+              "end": 67.14,
+              "confidence": 0.827,
+              "provenance": null
+            },
+            {
+              "text": "pound",
+              "start": 67.14,
+              "end": 67.74,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 67.74,
+              "end": 68.06,
+              "confidence": 0.824,
+              "provenance": null
+            },
+            {
+              "text": "masterpiece",
+              "start": 68.06,
+              "end": 69.44,
+              "confidence": 0.764,
+              "provenance": null
+            },
+            {
+              "text": "down",
+              "start": 69.44,
+              "end": 69.86,
+              "confidence": 0.952,
+              "provenance": null
+            },
+            {
+              "text": "flat",
+              "start": 69.86,
+              "end": 70.46,
+              "confidence": 0.859,
+              "provenance": null
+            },
+            {
+              "text": "between",
+              "start": 70.46,
+              "end": 71.12,
+              "confidence": 0.993,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 71.12,
+              "end": 71.44,
+              "confidence": 0.991,
+              "provenance": null
+            },
+            {
+              "text": "hands",
+              "start": 71.44,
+              "end": 72.14,
+              "confidence": 0.97,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 72.18,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "If",
+              "start": 72.18,
+              "end": 72.32,
+              "confidence": 0.994,
+              "provenance": null
+            },
+            {
+              "text": "it",
+              "start": 72.32,
+              "end": 72.48,
+              "confidence": 0.676,
+              "provenance": null
+            },
+            {
+              "text": "meant",
+              "start": 72.48,
+              "end": 72.98,
+              "confidence": 0.765,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 72.98,
+              "end": 73.24,
+              "confidence": 0.959,
+              "provenance": null
+            },
+            {
+              "text": "could",
+              "start": 73.24,
+              "end": 73.64,
+              "confidence": 0.853,
+              "provenance": null
+            },
+            {
+              "text": "only",
+              "start": 73.64,
+              "end": 74.18,
+              "confidence": 0.951,
+              "provenance": null
+            },
+            {
+              "text": "roll",
+              "start": 74.18,
+              "end": 74.68,
+              "confidence": 0.899,
+              "provenance": null
+            },
+            {
+              "text": "again",
+              "start": 74.68,
+              "end": 75.86,
+              "confidence": 0.922,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 76.26,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "You",
+              "start": 76.26,
+              "end": 76.44,
+              "confidence": 0.836,
+              "provenance": null
+            },
+            {
+              "text": "gotta",
+              "start": 76.44,
+              "end": 76.94,
+              "confidence": 0.503,
+              "provenance": null
+            },
+            {
+              "text": "let",
+              "start": 76.94,
+              "end": 77.24,
+              "confidence": 0.94,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 77.24,
+              "end": 77.44,
+              "confidence": 0.99,
+              "provenance": null
+            },
+            {
+              "text": "roll",
+              "start": 77.44,
+              "end": 78.2,
+              "confidence": 0.929,
+              "provenance": null
+            },
+            {
+              "text": "down",
+              "start": 78.2,
+              "end": 79.82,
+              "confidence": 0.977,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 80.2,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Like",
+              "start": 79.86,
+              "end": 80.08,
+              "confidence": 0.329,
+              "provenance": null
+            },
+            {
+              "text": "Hinckley's",
+              "start": 80.08,
+              "end": 81.02,
+              "confidence": 0.394,
+              "provenance": null
+            },
+            {
+              "text": "son,",
+              "start": 81.02,
+              "end": 82.22,
+              "confidence": 0.942,
+              "provenance": null
+            },
+            {
+              "text": "I",
+              "start": 82.22,
+              "end": 82.82,
+              "confidence": 0.911,
+              "provenance": null
+            },
+            {
+              "text": "was",
+              "start": 82.82,
+              "end": 83.18,
+              "confidence": 0.931,
+              "provenance": null
+            },
+            {
+              "text": "born",
+              "start": 83.18,
+              "end": 83.8,
+              "confidence": 0.882,
+              "provenance": null
+            },
+            {
+              "text": "to",
+              "start": 83.8,
+              "end": 83.88,
+              "confidence": 0.001,
+              "provenance": null
+            },
+            {
+              "text": "dance",
+              "start": 83.88,
+              "end": 84.24,
+              "confidence": 0.335,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 85.46,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "With",
+              "start": 84.28,
+              "end": 85.64,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "a",
+              "start": 85.64,
+              "end": 85.8,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "candy",
+              "start": 85.8,
+              "end": 86.92,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "gun",
+              "start": 86.92,
+              "end": 88.94,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "towards",
+              "start": 88.94,
+              "end": 89.56,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 89.56,
+              "end": 89.88,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "president's",
+              "start": 89.88,
+              "end": 90.92,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "ass",
+              "start": 90.92,
+              "end": 92.12,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 92.02,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Towards",
+              "start": 92.12,
+              "end": 92.86,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 92.86,
+              "end": 93.32,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "and",
+              "start": 93.32,
+              "end": 94.04,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 94.04,
+              "end": 95.48,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 96.34,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Me",
+              "start": 96.34,
+              "end": 96.76,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "and",
+              "start": 96.76,
+              "end": 97.64,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 97.64,
+              "end": 99.32,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 99.6,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Me",
+              "start": 99.6,
+              "end": 99.98,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "and",
+              "start": 99.98,
+              "end": 101.08,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 101.08,
+              "end": 102.88,
+              "confidence": 0.65,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 102.9,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Swimming",
+              "start": 102.94,
+              "end": 104.08,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "alone",
+              "start": 104.08,
+              "end": 105.74,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 118.91,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Send",
+              "start": 118.9,
+              "end": 119.38,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 119.38,
+              "end": 119.54,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 119.54,
+              "end": 119.62,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "basslines",
+              "start": 119.62,
+              "end": 120.42,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "of",
+              "start": 120.42,
+              "end": 120.58,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 120.58,
+              "end": 120.66,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "future",
+              "start": 120.66,
+              "end": 121.3,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 121.32,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "My",
+              "start": 121.32,
+              "end": 121.62,
+              "confidence": 0.962,
+              "provenance": null
+            },
+            {
+              "text": "good",
+              "start": 121.62,
+              "end": 121.92,
+              "confidence": 0.952,
+              "provenance": null
+            },
+            {
+              "text": "sense",
+              "start": 121.92,
+              "end": 122.4,
+              "confidence": 0.916,
+              "provenance": null
+            },
+            {
+              "text": "doesn't",
+              "start": 122.4,
+              "end": 122.8,
+              "confidence": 0.824,
+              "provenance": null
+            },
+            {
+              "text": "win",
+              "start": 122.8,
+              "end": 123.2,
+              "confidence": 0.921,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 123.2,
+              "end": 123.38,
+              "confidence": 0.948,
+              "provenance": null
+            },
+            {
+              "text": "any",
+              "start": 123.38,
+              "end": 123.76,
+              "confidence": 0.954,
+              "provenance": null
+            },
+            {
+              "text": "wars",
+              "start": 123.76,
+              "end": 125.06,
+              "confidence": 0.932,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 125.32,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "And",
+              "start": 125.32,
+              "end": 125.56,
+              "confidence": 0.733,
+              "provenance": null
+            },
+            {
+              "text": "crazy",
+              "start": 125.56,
+              "end": 126.5,
+              "confidence": 0.887,
+              "provenance": null
+            },
+            {
+              "text": "only",
+              "start": 126.5,
+              "end": 127.02,
+              "confidence": 0.943,
+              "provenance": null
+            },
+            {
+              "text": "let",
+              "start": 127.02,
+              "end": 127.32,
+              "confidence": 0.829,
+              "provenance": null
+            },
+            {
+              "text": "my",
+              "start": 127.32,
+              "end": 127.68,
+              "confidence": 0.956,
+              "provenance": null
+            },
+            {
+              "text": "brown",
+              "start": 127.68,
+              "end": 128.4,
+              "confidence": 0.852,
+              "provenance": null
+            },
+            {
+              "text": "hair",
+              "start": 128.4,
+              "end": 128.92,
+              "confidence": 0.784,
+              "provenance": null
+            },
+            {
+              "text": "all",
+              "start": 128.92,
+              "end": 129.3,
+              "confidence": 0.914,
+              "provenance": null
+            },
+            {
+              "text": "over",
+              "start": 129.3,
+              "end": 129.74,
+              "confidence": 0.923,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 129.74,
+              "end": 129.9,
+              "confidence": 0.318,
+              "provenance": null
+            },
+            {
+              "text": "goddamn",
+              "start": 129.9,
+              "end": 131.02,
+              "confidence": 0.874,
+              "provenance": null
+            },
+            {
+              "text": "floor",
+              "start": 131.02,
+              "end": 131.78,
+              "confidence": 0.789,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 132.12,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Lean",
+              "start": 132.12,
+              "end": 132.7,
+              "confidence": 0.735,
+              "provenance": null
+            },
+            {
+              "text": "over",
+              "start": 132.7,
+              "end": 133.96,
+              "confidence": 0.832,
+              "provenance": null
+            },
+            {
+              "text": "to",
+              "start": 133.96,
+              "end": 134.48,
+              "confidence": 0.629,
+              "provenance": null
+            },
+            {
+              "text": "me,",
+              "start": 134.48,
+              "end": 134.8,
+              "confidence": 0.953,
+              "provenance": null
+            },
+            {
+              "text": "baby",
+              "start": 134.8,
+              "end": 135.34,
+              "confidence": 0.606,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 135.38,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Look",
+              "start": 135.38,
+              "end": 136.32,
+              "confidence": 0.7,
+              "provenance": null
+            },
+            {
+              "text": "over",
+              "start": 136.32,
+              "end": 137.3,
+              "confidence": 0.746,
+              "provenance": null
+            },
+            {
+              "text": "a",
+              "start": 137.3,
+              "end": 137.38,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "little",
+              "start": 137.38,
+              "end": 137.86,
+              "confidence": 0.368,
+              "provenance": null
+            },
+            {
+              "text": "more",
+              "start": 137.86,
+              "end": 139.36,
+              "confidence": 0.806,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 139.7,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Look",
+              "start": 139.4,
+              "end": 139.68,
+              "confidence": 0.312,
+              "provenance": null
+            },
+            {
+              "text": "over",
+              "start": 139.68,
+              "end": 140.14,
+              "confidence": 0.551,
+              "provenance": null
+            },
+            {
+              "text": "there",
+              "start": 140.14,
+              "end": 143.2,
+              "confidence": 0.849,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 142.6,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Where",
+              "start": 143.24,
+              "end": 143.72,
+              "confidence": 0.397,
+              "provenance": null
+            },
+            {
+              "text": "I'm",
+              "start": 143.72,
+              "end": 144.08,
+              "confidence": 0.495,
+              "provenance": null
+            },
+            {
+              "text": "standing",
+              "start": 144.08,
+              "end": 145.68,
+              "confidence": 0.771,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 145.7,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Where",
+              "start": 145.7,
+              "end": 145.96,
+              "confidence": 0.177,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 145.96,
+              "end": 146.2,
+              "confidence": 0.256,
+              "provenance": null
+            },
+            {
+              "text": "police",
+              "start": 146.2,
+              "end": 147.42,
+              "confidence": 0.702,
+              "provenance": null
+            },
+            {
+              "text": "can",
+              "start": 147.42,
+              "end": 147.72,
+              "confidence": 0.818,
+              "provenance": null
+            },
+            {
+              "text": "see",
+              "start": 147.72,
+              "end": 148.12,
+              "confidence": 0.827,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 148.12,
+              "end": 149.56,
+              "confidence": 0.613,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 149.54,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "And",
+              "start": 149.6,
+              "end": 149.88,
+              "confidence": 0.525,
+              "provenance": null
+            },
+            {
+              "text": "the",
+              "start": 149.88,
+              "end": 150.08,
+              "confidence": 0.243,
+              "provenance": null
+            },
+            {
+              "text": "pianos",
+              "start": 150.08,
+              "end": 150.46,
+              "confidence": 0.248,
+              "provenance": null
+            },
+            {
+              "text": "are",
+              "start": 150.46,
+              "end": 150.9,
+              "confidence": 0.673,
+              "provenance": null
+            },
+            {
+              "text": "landing",
+              "start": 150.9,
+              "end": 151.92,
+              "confidence": 0.628,
+              "provenance": null
+            },
+            {
+              "text": "on",
+              "start": 151.92,
+              "end": 152.24,
+              "confidence": 0.59,
+              "provenance": null
+            },
+            {
+              "text": "me",
+              "start": 152.24,
+              "end": 153.08,
+              "confidence": 0.904,
+              "provenance": null
+            },
+            {
+              "text": "and",
+              "start": 153.08,
+              "end": 153.78,
+              "confidence": 0.83,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 153.78,
+              "end": 154.4,
+              "confidence": 0.396,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 155.42,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Me",
+              "start": 155.42,
+              "end": 156.12,
+              "confidence": 0.863,
+              "provenance": null
+            },
+            {
+              "text": "and",
+              "start": 156.12,
+              "end": 157.0,
+              "confidence": 0.794,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 157.0,
+              "end": 158.8,
+              "confidence": 0.762,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 158.82,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Me",
+              "start": 159.65,
+              "end": 159.86,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "and",
+              "start": 159.86,
+              "end": 160.13,
+              "confidence": 0.6,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 160.13,
+              "end": 160.76,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 161.95,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Brian",
+              "start": 160.8,
+              "end": 164.0,
+              "confidence": 0.819,
+              "provenance": null
+            },
+            {
+              "text": "Jones",
+              "start": 164.0,
+              "end": 167.62,
+              "confidence": 0.85,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 168.17,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Me",
+              "start": 167.66,
+              "end": 169.34,
+              "confidence": 0.87,
+              "provenance": null
+            },
+            {
+              "text": "and",
+              "start": 169.34,
+              "end": 169.94,
+              "confidence": 0.856,
+              "provenance": null
+            },
+            {
+              "text": "you",
+              "start": 169.94,
+              "end": 170.82,
+              "confidence": 0.618,
+              "provenance": null
+            }
+          ]
+        },
+        {
+          "anchor": 172.75,
+          "singer": null,
+          "stanza": 0,
+          "words": [
+            {
+              "text": "Mm,",
+              "start": 172.84,
+              "end": 174.66,
+              "confidence": 0.85,
+              "provenance": null
+            },
+            {
+              "text": "mm,",
+              "start": 175.24,
+              "end": 176.78,
+              "confidence": 0.65,
+              "provenance": null
+            },
+            {
+              "text": "mm",
+              "start": 176.78,
+              "end": 180.12,
+              "confidence": 0.518,
+              "provenance": null
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "dev_avg": {
+    "track_count": 5,
+    "word_count": 681,
+    "median_ae_ms": 8.0,
+    "onset_mae_ms": 207.3,
+    "onset_p90_ms": 654.0,
+    "offset_mae_ms": 246.7,
+    "pco_100ms": 77.3,
+    "pco_200ms": 84.3,
+    "pco_300ms": 86.5,
+    "interpolated_words": 1,
+    "passed_integrity": false,
+    "structural_tracks_passed": "0/5",
+    "provenance_counts": {
+      "legacy_unknown": 680,
+      "interpolated": 1
+    }
+  }
+}

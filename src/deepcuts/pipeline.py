@@ -41,6 +41,8 @@ class Pipeline:
         self.console = console or Console(stderr=True)
 
     def forced(self, stage: str) -> bool:
+        if stage == "ear_verified":
+            return "ear_verified" in self.force
         return "all" in self.force or stage in self.force
 
     def _step(self, msg: str):

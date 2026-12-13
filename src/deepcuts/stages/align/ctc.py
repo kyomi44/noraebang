@@ -376,4 +376,5 @@ class CtcAligner:
             w.start = offset + float(r["start"])
             w.end = offset + float(r["end"])
             w.confidence = confidence(r.get("score"))
+            w.provenance = "ctc"
         return True

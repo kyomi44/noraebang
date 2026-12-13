@@ -437,18 +437,29 @@ def strip_to_cold_lyrics(
     *,
     keep_line_anchors: bool = False,
     lrc_anchors: list[float | None] | None = None,
+    anchor_mode: Literal["none", "machine", "oracle"] | None = None,
 ) -> Lyrics:
-    """Build a read-only untimed `Lyrics` input from golden `lines` for `--cold` alignment evals.
-    By default strips all word timestamps AND line anchors (`anchor=None`) so zero timing hints leak.
+    """Build a read-only untimed `Lyrics` input from golden `lines` for cold alignment benchmarks:
+    - `anchor_mode="none"` (`DEV-COLD`): strips 100% of word & line timestamps (`anchor=None`).
+    - `anchor_mode="machine"` (`DEV-ANCHORED`): uses strictly pre-audit `lrc_anchors` (never falls back to `ln.anchor`).
+    - `anchor_mode="oracle"` (`DEV-ORACLE`): uses verified human first-word line starts (`ln.words[0].start`).
     """
+    mode = anchor_mode
+    if mode is None:
+        mode = "machine" if (keep_line_anchors and lrc_anchors is not None) else ("oracle" if keep_line_anchors else "none")
+    if mode == "machine" and (lrc_anchors is None or len(lrc_anchors) != len(lines)):
+        raise ValueError(
+            f"DEV-ANCHORED requires exact pre-audit lrc_anchors (got {None if lrc_anchors is None else len(lrc_anchors)} for {len(lines)} lines)"
+        )
     cold_lines: list[Line] = []
     for idx, ln in enumerate(lines):
         anc: float | None = None
-        if keep_line_anchors:
-            if lrc_anchors is not None and idx < len(lrc_anchors):
-                anc = lrc_anchors[idx]
-            else:
-                anc = ln.anchor
+        if mode == "machine":
+            assert lrc_anchors is not None
+            anc = lrc_anchors[idx]
+        elif mode == "oracle":
+            first_timed = next((w.start for w in ln.words if w.start is not None), ln.anchor)
+            anc = round(float(first_timed), 3) if first_timed is not None else None
         cold_lines.append(
             Line(
                 words=[Word(text=w.text) for w in ln.words],
@@ -457,7 +468,7 @@ def strip_to_cold_lyrics(
                 stanza=ln.stanza,
             )
         )
-    return Lyrics(lines=cold_lines, source="cold_eval")
+    return Lyrics(lines=cold_lines, source=f"cold_eval:{mode}")
 
 
 def evaluate_song(
@@ -1068,7 +1079,9 @@ def score_mirex_onsets(
     pairs = list(zip(pred_onsets_s, gt_onsets_s, strict=True))
     if not pairs:
         return MirexAlignmentMetrics(0.0, 0.0, 100.0, 100.0, 100.0, 0)
-    errs_ms = [abs(float(p) - float(g)) * 1000.0 for p, g in pairs]
+    # Round to 0.001 ms before threshold comparison so exact 20ms-grid multiples (e.g. 5*20ms = 100ms
+    # where IEEE-754 float64 produces 100.00000000000071) are never mis-bucketed above 100.0 ms.
+    errs_ms = [round(abs(float(p) - float(g)) * 1000.0, 3) for p, g in pairs]
     n = len(errs_ms)
     return MirexAlignmentMetrics(
         median_ae_ms=round(float(statistics.median(errs_ms)), 1),
@@ -1401,3 +1414,131 @@ def check_silence_canyons(
                         )
                     )
     return issues
+
+
+def _norm_eval_token(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+
+@dataclass
+class StrictWordClipReport:
+    """Tamper-proof word-level MIREX report that never drops failed/malformed tracks or words."""
+
+    song: str
+    word_count: int
+    median_ae_ms: float
+    onset_mae_ms: float
+    onset_p90_ms: float
+    offset_mae_ms: float
+    pco_100ms: float
+    pco_200ms: float
+    pco_300ms: float
+    interpolated_words: int
+    mismatched_words: int
+    extra_words: int
+    provenance_counts: dict[str, int] = field(default_factory=dict)
+    integrity_errors: list[str] = field(default_factory=list)
+
+    @property
+    def passed_integrity(self) -> bool:
+        return (
+            self.mismatched_words == 0
+            and self.extra_words == 0
+            and self.interpolated_words == 0
+            and not self.integrity_errors
+        )
+
+
+def score_word_clip_strict(
+    pred_lines: list[Line] | None,
+    clip_spec: dict,
+    *,
+    penalty_ms: float = 30000.0,
+) -> StrictWordClipReport:
+    """Score `pred_lines` against `clip_spec` without ever dropping missing/mismatched words.
+
+    - Missing predictions, missing lines, untimed words, or text-mismatched words receive
+      `penalty_ms` error (0% PCO credit) and increment `mismatched_words`.
+    - Words produced by synthetic `fill_missing()` (`provenance == "interpolated"` or
+      `provenance is None and confidence == 0.0`) increment `interpolated_words`.
+    """
+    song = str(clip_spec.get("song", ""))
+    clip_end = float(clip_spec.get("clip_end", 0.0) or 0.0)
+    eff_pen = max(penalty_ms, round(clip_end * 1000.0, 1))
+    onset_errs: list[float] = []
+    offset_errs: list[float] = []
+    prov_counts: dict[str, int] = {}
+    interp = 0
+    mismatched = 0
+    extra = 0
+    errs_notes: list[str] = []
+
+    if pred_lines is None:
+        errs_notes.append("missing alignment prediction")
+
+    for entry in clip_spec.get("lines", []):
+        li = int(entry["line"]) - 1
+        gt_words = entry["words"]
+        p_words = (
+            pred_lines[li].words
+            if (pred_lines is not None and 0 <= li < len(pred_lines))
+            else []
+        )
+        if len(p_words) > len(gt_words):
+            extra += len(p_words) - len(gt_words)
+            errs_notes.append(f"L{li+1}: {len(p_words)} predicted words vs {len(gt_words)} gold")
+        elif len(p_words) < len(gt_words) and pred_lines is not None:
+            errs_notes.append(f"L{li+1}: {len(p_words)} predicted words vs {len(gt_words)} gold")
+
+        for wi, (gt_txt, gs, ge) in enumerate(gt_words):
+            if wi >= len(p_words):
+                mismatched += 1
+                prov_counts["missing"] = prov_counts.get("missing", 0) + 1
+                onset_errs.append(eff_pen)
+                offset_errs.append(eff_pen)
+                continue
+            pw = p_words[wi]
+            if (
+                pw.start is None
+                or pw.end is None
+                or _norm_eval_token(pw.text) != _norm_eval_token(str(gt_txt))
+            ):
+                mismatched += 1
+                prov_counts["mismatch"] = prov_counts.get("mismatch", 0) + 1
+                if _norm_eval_token(pw.text) != _norm_eval_token(str(gt_txt)):
+                    errs_notes.append(f"L{li+1}W{wi+1}: text {pw.text!r} != {gt_txt!r}")
+                onset_errs.append(eff_pen)
+                offset_errs.append(eff_pen)
+                continue
+
+            prov = pw.provenance
+            if prov is None:
+                prov = "interpolated" if (pw.confidence is not None and pw.confidence == 0.0) else "legacy_unknown"
+            prov_counts[prov] = prov_counts.get(prov, 0) + 1
+            if prov == "interpolated":
+                interp += 1
+
+            onset_errs.append(round(abs(float(pw.start) - float(gs)) * 1000.0, 3))
+            offset_errs.append(round(abs(float(pw.end) - float(ge)) * 1000.0, 3))
+
+    n = len(onset_errs)
+    if n == 0:
+        return StrictWordClipReport(song, 0, 0.0, 0.0, 0.0, 0.0, 100.0, 100.0, 100.0, 0, 0, 0)
+    sorted_on = sorted(onset_errs)
+    p90 = sorted_on[min(n - 1, int(0.90 * n))]
+    return StrictWordClipReport(
+        song=song,
+        word_count=n,
+        median_ae_ms=round(float(statistics.median(onset_errs)), 1),
+        onset_mae_ms=round(sum(onset_errs) / n, 1),
+        onset_p90_ms=round(p90, 1),
+        offset_mae_ms=round(sum(offset_errs) / n, 1),
+        pco_100ms=round(100.0 * sum(1 for e in onset_errs if e <= 100.0) / n, 1),
+        pco_200ms=round(100.0 * sum(1 for e in onset_errs if e <= 200.0) / n, 1),
+        pco_300ms=round(100.0 * sum(1 for e in onset_errs if e <= 300.0) / n, 1),
+        interpolated_words=interp,
+        mismatched_words=mismatched,
+        extra_words=extra,
+        provenance_counts=prov_counts,
+        integrity_errors=errs_notes,
+    )
