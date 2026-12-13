@@ -34,6 +34,7 @@ from deepcuts.stages.align.matching import (
 )
 from deepcuts.stages.align.polish import (
     calibrate_confidence,
+    clamp_silence_canyons,
     close_legato_gaps,
     fit_to_voicing,
     snap_to_onsets,
@@ -899,6 +900,7 @@ class Qwen3Aligner:
         ratchet_bar_edits(
             snap_paren, out, singing_active, feats.levels_db, feats.frame_s, "acoustic_invariants"
         )
+        clamp_silence_canyons(out, feats.levels_db, feats.frame_s)
         calibrate_confidence(
             out, matches, singing_active, feats.f0_voiced, feats.frame_s, has_f0=feats.has_f0
         )

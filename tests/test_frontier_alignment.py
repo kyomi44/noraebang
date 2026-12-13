@@ -593,3 +593,29 @@ def test_find_pure_backing_choir_spans_gates_healthy_choir_and_skips_gutted_lead
     gutted_back = [-20.0] * n
     assert find_pure_backing_choir_spans(gutted_lead, gutted_back, fs) == []
 
+
+def test_clamp_silence_canyons_trims_pause_onsets_and_recovers_stolen_next_line():
+    from deepcuts.stages.align.polish import clamp_silence_canyons
+
+    fs = 0.02
+    n = int(12.0 / fs)
+    levels = [-14.0] * n
+    # 1) Mid-line 0.48s pause at 2.00..2.48s (-34 dB reverb tail), 'but' placed early at 2.00..2.90s
+    for f in range(int(2.00 / fs), int(2.48 / fs)):
+        levels[f] = -34.0
+    # 2) Inter-line 0.62s deep silence canyon at 6.36..6.98s (-68 dB), 'voice' stretched to 7.14s
+    #    stealing 'Just' (compressed to 7.18..7.32s, actual entrance at 7.00s)
+    for f in range(int(6.36 / fs), int(6.98 / fs)):
+        levels[f] = -68.0
+
+    lines = [
+        Line(words=[W("softly", 1.10, 2.00), W("but", 2.00, 2.90), W("sure", 2.92, 3.80)]),
+        Line(words=[W("the", 5.50, 5.80), W("voice", 5.80, 7.14)]),
+        Line(words=[W("Just", 7.18, 7.32), W("reach", 7.34, 7.90)]),
+    ]
+    n_fixed = clamp_silence_canyons(lines, levels, fs)
+    assert n_fixed >= 2
+    assert 2.44 <= lines[0].words[1].start <= 2.50
+    assert 6.34 <= lines[1].words[1].end <= 6.42
+    assert 6.96 <= lines[2].words[0].start <= 7.04
+

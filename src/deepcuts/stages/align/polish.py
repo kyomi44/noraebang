@@ -283,3 +283,102 @@ def calibrate_confidence(
             cov_factor = 0.35 + 0.65 * cov
             asr_factor = (0.5 + 0.5 * asr_sim) if asr_sim is not None else 1.0
             w.confidence = round(max(0.0, min(1.0, base * cov_factor * asr_factor)), 3)
+
+
+def clamp_silence_canyons(
+    lines: list[Line],
+    levels_db: list[float] | None,
+    frame_s: float,
+) -> int:
+    """In place: trim leading pause/reverb tails on word onsets and truncate phrase-ending words
+    before internal deep silence canyons (recovering stolen next-line openings across canyons).
+    """
+    if not levels_db or frame_s <= 0:
+        return 0
+    n = len(levels_db)
+    min_lead_f = max(2, int(round(0.24 / frame_s)))
+    min_rem_f = max(2, int(round(0.18 / frame_s)))
+    min_canyon_f = max(2, int(round(0.28 / frame_s)))
+    touched = 0
+
+    for li, ln in enumerate(lines):
+        timed = [w for w in ln.words if w.start is not None and w.end is not None]
+        for wi, w in enumerate(timed):
+            if is_nonlexical_word(w.text):
+                continue
+            s0 = float(w.start)  # type: ignore[arg-type]
+            e0 = float(w.end)  # type: ignore[arg-type]
+            dur = e0 - s0
+            f0 = max(0, int(s0 / frame_s))
+            f1 = min(n, int(round(e0 / frame_s)))
+            if f1 - f0 < min_lead_f + min_rem_f:
+                continue
+            w_peak = max(levels_db[f0:f1])
+            if w_peak < -30.5:
+                continue
+
+            # Pass A: Leading quiet/pause onset clamp (e.g. mid-bar comma pauses before 'but'/'just')
+            lead_ceil = min(-40.5 if wi == 0 else -28.5, w_peak - (21.0 if wi == 0 else 16.0))
+            k = 0
+            while f0 + k < f1 and levels_db[f0 + k] <= lead_ceil:
+                k += 1
+            if k >= min_lead_f and (f1 - (f0 + k)) >= min_rem_f:
+                new_s = round(max(s0, (f0 + k) * frame_s - 0.03), 3)
+                if new_s - s0 >= 0.08:
+                    w.start = new_s
+                    s0 = new_s
+                    f0 = max(0, int(s0 / frame_s))
+                    dur = e0 - s0
+                    touched += 1
+
+            # Pass B: Internal deep silence-canyon offset clamp on phrase/clause-final words
+            is_clause_end = (
+                wi == len(timed) - 1
+                or w.text.rstrip().endswith((",", ";", ":", "—", "?", "!"))
+                or (wi + 1 < len(timed) and float(timed[wi + 1].start) - e0 >= 0.15)  # type: ignore[arg-type]
+            )
+            if not is_clause_end or dur < 0.85:
+                continue
+            sung_count = 0
+            f_ready: int | None = None
+            need_sung = max(2, int(round(0.20 / frame_s)))
+            for f in range(f0, f1):
+                if levels_db[f] >= w_peak - 12.0:
+                    sung_count += 1
+                    if sung_count >= need_sung and (f - f0 + 1) * frame_s >= 0.24:
+                        f_ready = f + 1
+                        break
+            if f_ready is None:
+                continue
+            canyon_ceil = min(-42.0, w_peak - 22.0)
+            f = f_ready
+            while f < f1:
+                if levels_db[f] > canyon_ceil:
+                    f += 1
+                    continue
+                c0 = f
+                while f < f1 and levels_db[f] <= canyon_ceil:
+                    f += 1
+                if f - c0 >= min_canyon_f:
+                    new_e = round(max(s0 + 0.24, c0 * frame_s + 0.02), 3)
+                    if e0 - new_e >= 0.15:
+                        w.end = new_e
+                        touched += 1
+                        # Recover next line's opening word when this overhang stole its attack
+                        if wi == len(timed) - 1 and li + 1 < len(lines):
+                            nxt_timed = [nw for nw in lines[li + 1].words if nw.timed]
+                            if nxt_timed:
+                                wn = nxt_timed[0]
+                                ns0 = float(wn.start)  # type: ignore[arg-type]
+                                ne0 = float(wn.end)  # type: ignore[arg-type]
+                                if abs(ns0 - e0) <= 0.15 and (ne0 - ns0) <= 0.26:
+                                    sf0 = max(f, int((ns0 - 0.32) / frame_s))
+                                    sf1 = min(n, int(round(ns0 / frame_s)))
+                                    for sf in range(sf0, sf1):
+                                        if levels_db[sf] >= max(-28.0, w_peak - 12.0):
+                                            rec_s = round(max(new_e + 0.15, sf * frame_s - 0.02), 3)
+                                            if ns0 - rec_s >= 0.06:
+                                                wn.start = rec_s
+                                            break
+                    break
+    return touched
