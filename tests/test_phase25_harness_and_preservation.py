@@ -845,3 +845,55 @@ def test_p2_global_offset_confidence_preserves_zero_and_recovers_real_intro_shif
     eom_mach = [float(x) for x in eom_clip["machine_anchors"]]
     eom_shift = estimate_lrc_island_offset(eom_mach, eom_islands)
     assert 1.0 <= eom_shift <= 1.8
+
+
+def test_post_bridge_late_anchor_walks_back_to_silence_without_bleed_pull(
+    real_golden_stem_features,
+) -> None:
+    """Post-bridge re-entry must walk back when a machine LRC anchor lags mid-phrase (The Rolling
+    Stones L19 119.80s vs 118.91s attack) while preserving Real Life L13's 97.48s silence boundary.
+    """
+    from deepcuts.stages.align import _build_choir_gated_wav, find_pure_backing_choir_spans
+
+    # 1) Recovery: The Rolling Stones machine LRC L19 (119.80s) must start <= 118.91s on gated stem
+    rs_sd, rs_clip, rs_gold, _ = real_golden_stem_features["Cameron Winter - The Rolling Stones"]
+    st = rs_sd.load_stems()
+    lf = extract_vocal_features(st.lead, use_vad=False, use_f0=False)
+    bf = extract_vocal_features(st.backing, use_vad=False, use_f0=False)
+    spans = find_pure_backing_choir_spans(lf.levels_db, bf.levels_db, lf.frame_s)
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        gated = _build_choir_gated_wav(st.vocals, st.lead, spans, Path(td) / "gated.wav")
+        g_feats = extract_vocal_features(gated, use_vad=False, use_f0=False)
+    rs_mach_lines = [
+        Line(words=[Word(text=w.text) for w in gl.words], anchor=float(a))
+        for a, gl in zip(rs_clip["machine_anchors"], rs_gold, strict=True)
+    ]
+    rs_chunks, _ = build_silent_stanza_chunks(
+        rs_mach_lines,
+        0.0,
+        g_feats.active,
+        g_feats.levels_db,
+        g_feats.frame_s,
+        g_feats.duration,
+    )
+    ch19 = next(c for c in rs_chunks if 18 in c.line_indices)
+    assert 118.50 <= ch19.start <= 118.91
+
+    # 2) Preservation: Real Life L13 (97.92s) keeps its 97.48s pre-entrance valley (no 93.12s bleed!)
+    _rl_sd, rl_clip, rl_gold, rl_feats = real_golden_stem_features["ear - Real Life"]
+    rl_mach_lines = [
+        Line(words=[Word(text=w.text) for w in gl.words], anchor=float(a))
+        for a, gl in zip(rl_clip["machine_anchors"], rl_gold, strict=True)
+    ]
+    rl_chunks, _ = build_silent_stanza_chunks(
+        rl_mach_lines,
+        0.0,
+        rl_feats.active,
+        rl_feats.levels_db,
+        rl_feats.frame_s,
+        rl_feats.duration,
+    )
+    ch13 = next(c for c in rl_chunks if 12 in c.line_indices)
+    assert ch13.start >= 97.40

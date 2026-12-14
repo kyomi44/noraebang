@@ -886,7 +886,18 @@ def build_silent_stanza_chunks(
                 )
                 reentry_lo = max(prev_end_cut + 0.10, cur_s - 0.65)
                 reentry_hi = min(duration - 0.1, max(reentry_lo + 0.08, cur_s + 0.08))
-                cur_start = _find_quietest_valley(reentry_lo, reentry_hi, cur_s - 0.22)
+                if n_frames > 0 and levels_db and frame_s > 0:
+                    f_rl = max(0, int(reentry_lo / frame_s))
+                    f_rh = min(n_frames, max(f_rl + 1, int(round(reentry_hi / frame_s))))
+                    if min(levels_db[f_rl:f_rh], default=-80.0) >= breath_floor:
+                        # Anchor `cur_s` lags the post-bridge vocal attack and sits mid-phrase;
+                        # walk back up to 1.6s to locate the true pre-entrance silence valley.
+                        early_lo = max(prev_end_cut + 0.10, cur_s - 1.60)
+                        cur_start = _find_quietest_valley(early_lo, reentry_hi, cur_s - 0.90)
+                    else:
+                        cur_start = _find_quietest_valley(reentry_lo, reentry_hi, cur_s - 0.22)
+                else:
+                    cur_start = _find_quietest_valley(reentry_lo, reentry_hi, cur_s - 0.22)
                 cur_indices = [i]
                 continue
             if n_frames == 0:
