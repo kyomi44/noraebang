@@ -805,6 +805,32 @@ def build_silent_stanza_chunks(
             if sil0 is not None:
                 first_ws = sil0
 
+    # Precompute breath floor for verifying true >=2.2s instrumental bridge silences.
+    breath_floor = -36.0
+    if n_frames > 0 and levels_db:
+        from deepcuts.stages.align.prosody import vocal_floors as _vfloors
+
+        _, breath_floor = _vfloors(levels_db[:n_frames])
+
+    def _find_bridge_silence_run(t_lo: float, t_hi: float, min_bridge_s: float = 2.2) -> tuple[float, float] | None:
+        if n_frames == 0 or frame_s <= 0 or t_hi - t_lo < min_bridge_s:
+            return None
+        f0 = max(0, int(t_lo / frame_s))
+        f1 = min(n_frames, int(round(t_hi / frame_s)))
+        min_f = max(1, int(round(min_bridge_s / frame_s)))
+        f = f0
+        while f < f1:
+            is_quiet = (not active[f]) and (not levels_db or levels_db[f] < breath_floor)
+            if not is_quiet:
+                f += 1
+                continue
+            r0 = f
+            while f < f1 and (not active[f]) and (not levels_db or levels_db[f] < breath_floor):
+                f += 1
+            if f - r0 >= min_f:
+                return (round(r0 * frame_s, 3), round(f * frame_s, 3))
+        return None
+
     chunks: list[AlignmentChunk] = []
     cur_start = first_ws
     cur_indices: list[int] = [0]
@@ -813,22 +839,64 @@ def build_silent_stanza_chunks(
     for i in range(1, n_lines):
         prev_s = shifted[i - 1]
         cur_s = shifted[i]
-        # Long >=12s instrumental interlude/bridge: excise the bridge after >=8s of line singing
-        # allowance (so 6-7s pre-solo ballad belts & delayed codas are never chopped mid-line).
+        # Long >=12s gap between line starts: only excise an instrumental bridge when acoustic
+        # evidence confirms a real >=2.2s quiet/unvoiced bridge span (so 14s continuous singing +
+        # mumbling lines like Drinking Age L18 are never chopped mid-vocal).
         if cur_s - prev_s >= 12.0:
             prev_lo = max(cur_start + 0.5, prev_s + 8.0)
-            prev_hi = min(cur_s - 0.70, max(prev_lo + 0.2, prev_s + 14.0))
-            prev_end_cut = _find_silent_midpoint(prev_lo, prev_hi, prev_s + 9.5)
-            if prev_end_cut is None:
-                prev_end_cut = _find_quietest_valley(prev_lo, prev_hi, prev_s + 9.5)
-            chunks.append(
-                AlignmentChunk(start=cur_start, end=prev_end_cut, line_indices=cur_indices)
-            )
-            reentry_lo = max(prev_end_cut + 0.10, cur_s - 0.65)
-            reentry_hi = min(duration - 0.1, max(reentry_lo + 0.08, cur_s + 0.08))
-            cur_start = _find_quietest_valley(reentry_lo, reentry_hi, cur_s - 0.22)
-            cur_indices = [i]
-            continue
+            bridge_run = _find_bridge_silence_run(prev_lo, max(prev_lo + 0.5, cur_s - 0.50))
+            # Also handle synth-bleed bridges (>=16s gap after a short lexical line) when an
+            # explicit >=0.55s deep vocal-release canyon (<=-42 dB) separates the line from bleed.
+            bleed_release_cut: float | None = None
+            if (
+                bridge_run is None
+                and n_frames > 0
+                and levels_db
+                and (cur_s - prev_s) >= 16.0
+                and not is_nonlex[i - 1]
+                and len(lines[i - 1].words) <= 6
+            ):
+                rel_lo = max(cur_start + 0.5, prev_s + 2.0)
+                rel_hi = min(cur_s - 2.0, prev_s + 10.5)
+                f_r0 = max(0, int(rel_lo / frame_s))
+                f_r1 = min(n_frames, int(round(rel_hi / frame_s)))
+                min_canyon_f = max(1, int(round(0.55 / frame_s)))
+                deep_floor = min(breath_floor - 6.0, -42.0)
+                rf = f_r0
+                while rf < f_r1:
+                    if levels_db[rf] <= deep_floor:
+                        rc0 = rf
+                        while rf < f_r1 and levels_db[rf] <= deep_floor:
+                            rf += 1
+                        if rf - rc0 >= min_canyon_f:
+                            prev_hi = min(cur_s - 0.70, max(prev_lo + 0.2, prev_s + 14.0))
+                            bleed_release_cut = _find_quietest_valley(prev_lo, prev_hi, prev_s + 9.5)
+                            break
+                    else:
+                        rf += 1
+
+            if bridge_run is not None or bleed_release_cut is not None:
+                prev_end_cut = (
+                    round(min(bridge_run[1], bridge_run[0] + 0.35), 3)
+                    if bridge_run is not None
+                    else float(bleed_release_cut)  # type: ignore[arg-type]
+                )
+                chunks.append(
+                    AlignmentChunk(start=cur_start, end=prev_end_cut, line_indices=cur_indices)
+                )
+                reentry_lo = max(prev_end_cut + 0.10, cur_s - 0.65)
+                reentry_hi = min(duration - 0.1, max(reentry_lo + 0.08, cur_s + 0.08))
+                cur_start = _find_quietest_valley(reentry_lo, reentry_hi, cur_s - 0.22)
+                cur_indices = [i]
+                continue
+            if n_frames == 0:
+                prev_end_cut = round(min(cur_s - 0.70, max(cur_start + 0.5, prev_s + 9.5)), 3)
+                chunks.append(
+                    AlignmentChunk(start=cur_start, end=prev_end_cut, line_indices=cur_indices)
+                )
+                cur_start = round(max(prev_end_cut + 0.10, cur_s - 0.22), 3)
+                cur_indices = [i]
+                continue
 
         search_lo = max(cur_start + 0.35, prev_s + 0.30, cur_s - 2.2)
         search_hi = min(duration - 0.1, cur_s + 1.4)

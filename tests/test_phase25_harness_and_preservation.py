@@ -555,19 +555,20 @@ def test_preservation_sibilant_repairs_do_not_displace_golden_timings_beyond_60m
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Phase 3.5 target (Astra Finding #1): Drinking Age L19 formant sequence ranker "
-        "penalizes sequences starting >0.25s after sp_s, picking 178.70s (450ms error) over "
-        "the already-detected 179.18s candidate (40ms median error, 100% PCO@200ms)."
-    ),
-)
 def test_regression_drinking_age_l19_mah_sequence_ranking(real_golden_stem_features) -> None:
+    """P3: Must recover Drinking Age L19 `mah x 6` from piled-up/untimed state AND preserve gold."""
     _sd, _clip, da_gold, da_feats = real_golden_stem_features["Cameron Winter - Drinking Age"]
-    cand = [ln.model_copy(deep=True) for ln in da_gold]
+    gold_mah = [float(w.start) for w in da_gold[18].words[1:7]]  # type: ignore[arg-type]
+
+    # 1) Recovery test: collapse all L19 words into [176.24..176.50s] so a no-op stub gets >3000ms error!
+    piled = [ln.model_copy(deep=True) for ln in da_gold]
+    for k, w in enumerate(piled[18].words):
+        w.start = round(176.24 + 0.02 * k, 3)
+        w.end = round(176.26 + 0.02 * k, 3)
+    assert score_mirex_onsets([float(w.start) for w in piled[18].words[1:7]], gold_mah).pco_200ms == 0.0  # type: ignore[arg-type]
+
     align_nonlexical_lines_to_breaths(
-        cand,
+        piled,
         da_feats.active,
         da_feats.levels_db,
         [],
@@ -575,23 +576,32 @@ def test_regression_drinking_age_l19_mah_sequence_ranking(real_golden_stem_featu
         duration=da_feats.duration,
         open_db=da_feats.open_db,
     )
-    gold_mah = [float(w.start) for w in da_gold[18].words[1:7]]  # type: ignore[arg-type]
-    pred_mah = [float(w.start) for w in cand[18].words[1:7]]  # type: ignore[arg-type]
-    m = score_mirex_onsets(pred_mah, gold_mah)
-    assert m.median_ae_ms <= 80.0 and m.pco_200ms >= 83.0
+    rec_mah = [float(w.start) for w in piled[18].words[1:7]]  # type: ignore[arg-type]
+    m_rec = score_mirex_onsets(rec_mah, gold_mah)
+    assert m_rec.median_ae_ms <= 80.0 and m_rec.pco_100ms >= 80.0 and m_rec.pco_200ms == 100.0
+
+    # 2) Preservation test: feeding verified gold L19 words stays within <=80ms / 100% PCO@200ms
+    pres = [ln.model_copy(deep=True) for ln in da_gold]
+    align_nonlexical_lines_to_breaths(
+        pres,
+        da_feats.active,
+        da_feats.levels_db,
+        [],
+        da_feats.frame_s,
+        duration=da_feats.duration,
+        open_db=da_feats.open_db,
+    )
+    m_pres = score_mirex_onsets(
+        [float(w.start) for w in pres[18].words[1:7]], gold_mah  # type: ignore[arg-type]
+    )
+    assert m_pres.median_ae_ms <= 80.0 and m_pres.pco_200ms == 100.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Phase 3.5 target (Astra Finding #2): build_silent_stanza_chunks treats any >=12s gap "
-        "between line starts as an instrumental bridge without checking acoustic silence, "
-        "cutting Drinking Age L18 at 170.42s and excising 5.56s of active mumbling (170.42-175.98s)."
-    ),
-)
 def test_regression_drinking_age_l18_bridge_detector_preserves_active_mumbling(
     real_golden_stem_features,
 ) -> None:
+    """P3: Must preserve Drinking Age L18 active mumbling AND still excise Eyes On Me's guitar solo."""
+    # 1) Preservation: Drinking Age L18 (14.4s continuous vocal) is NOT chopped at 170.42s
     _sd, _clip, da_gold, da_feats = real_golden_stem_features["Cameron Winter - Drinking Age"]
     oracle_lyr = strip_to_cold_lyrics(da_gold, anchor_mode="oracle")
     chunks, _bounds = build_silent_stanza_chunks(
@@ -604,6 +614,22 @@ def test_regression_drinking_age_l18_bridge_detector_preserves_active_mumbling(
     )
     ch_l18 = next(ch for ch in chunks if 17 in ch.line_indices)
     assert ch_l18.end >= 175.50
+
+    # 2) Bridge excision recovery: Eyes On Me L24->L25 (26.8s silent guitar solo 158.8..185.6s) MUST be excised!
+    _sde, _clipe, eom_gold, eom_feats = real_golden_stem_features["Faye Wong - Eyes On Me"]
+    eom_oracle = strip_to_cold_lyrics(eom_gold, anchor_mode="oracle")
+    eom_chunks, _ = build_silent_stanza_chunks(
+        eom_oracle.lines,
+        0.0,
+        eom_feats.active,
+        eom_feats.levels_db,
+        eom_feats.frame_s,
+        eom_feats.duration,
+    )
+    ch_l24 = next(ch for ch in eom_chunks if 23 in ch.line_indices)
+    ch_l25 = next(ch for ch in eom_chunks if 24 in ch.line_indices)
+    assert ch_l24 is not ch_l25
+    assert ch_l24.end <= 161.0 and ch_l25.start >= 184.5
 
 
 @pytest.mark.xfail(

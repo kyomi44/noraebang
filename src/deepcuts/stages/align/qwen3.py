@@ -519,53 +519,83 @@ def align_nonlexical_lines_to_breaths(
             post_n = len(main_words) - r1_i
             if len(main_sps) >= pre_n + 1 + post_n:
                 tgt_sps = main_sps[pre_n : len(main_sps) - post_n if post_n else len(main_sps)]
+                shared_pre = False
+                shared_post = False
+            elif post_n > 0 and len(main_sps) > post_n:
+                # Trailing vocable(s) (e.g. 'oh…' after a breath pause) own the trailing sub-phrase(s),
+                # while leading vowel(s) (e.g. 'Ohh,') share `tgt_sps` with the repeated vocable run.
+                tgt_sps = main_sps[:-post_n]
+                shared_pre = pre_n > 0
+                shared_post = False
+            elif pre_n > 0 and len(main_sps) > pre_n:
+                tgt_sps = main_sps[pre_n:]
+                shared_pre = False
+                shared_post = post_n > 0
             else:
                 tgt_sps = main_sps
+                shared_pre = pre_n > 0
+                shared_post = post_n > 0
             sp_s, sp_e = tgt_sps[0][0], tgt_sps[-1][1]
             fs_a = max(0, int(round(sp_s / frame_s)))
             fs_b = min(n, int(round(sp_e / frame_s)))
             rad_f = max(3, int(round(0.20 / frame_s)))
             loc_f = max(2, int(round(0.12 / frame_s)))
-            valleys: list[float] = []
+            valleys: list[tuple[float, float, float]] = []
             for fv in range(fs_a + loc_f, fs_b - rad_f):
                 ov = open_db[fv]  # type: ignore[index]
                 if ov == min(open_db[fv - loc_f : fv + loc_f + 1]):  # type: ignore[index]
                     pre_pk = max(open_db[max(fs_a, fv - rad_f) : fv])  # type: ignore[index]
                     post_pk = max(open_db[fv + 1 : min(fs_b, fv + rad_f + 1)])  # type: ignore[index]
+                    dip_db = min(pre_pk - ov, post_pk - ov)
                     if (
-                        min(pre_pk - ov, post_pk - ov) >= 3.0
+                        dip_db >= 3.0
                         and max(levels_db[fv : fv + rad_f]) >= sung_floor + 3.5
                     ):
                         tv = round(fv * frame_s, 3)
-                        if tv - sp_s >= 0.24 and (not valleys or tv - valleys[-1] >= 0.24):
-                            valleys.append(tv)
+                        if tv - sp_s >= 0.24 and (not valleys or tv - valleys[-1][0] >= 0.24):
+                            closure_db = max(0.0, float(levels_db[fv]) - float(ov))
+                            valleys.append((tv, float(dip_db), closure_db))
             if len(valleys) >= k_beats - 1:
                 best_seq: list[float] | None = None
                 best_sc = 1e9
                 need_v = k_beats - 1
                 for kv in range(len(valleys) - need_v + 1):
-                    trials: list[list[float]] = []
-                    if kv == 0:
-                        trials.append([round(sp_s, 3)] + valleys[:need_v])
+                    trials: list[list[tuple[float, float, float]]] = []
+                    if kv == 0 and pre_n == 0:
+                        trials.append([(round(sp_s, 3), 4.0, 4.0)] + valleys[:need_v])
                     if kv + k_beats <= len(valleys):
                         trials.append(valleys[kv : kv + k_beats])
-                    for seq in trials:
+                    for seq_items in trials:
+                        seq = [x[0] for x in seq_items]
                         dts = [b - a for a, b in zip(seq, seq[1:], strict=False)]
                         if any(dt < 0.24 or dt > 0.78 for dt in dts):
                             continue
                         mdt = sum(dts) / len(dts)
                         var = sum((dt - mdt) ** 2 for dt in dts) / len(dts)
-                        sc = var + 0.08 * abs(mdt - 0.45) + 0.04 * max(0.0, seq[0] - sp_s - 0.25)
+                        mean_dip = sum(x[1] for x in seq_items) / len(seq_items)
+                        mean_clos = sum(x[2] for x in seq_items) / len(seq_items)
+                        # Only penalize delayed starts when no preceding vocables share [sp_s, sp_e];
+                        # when `shared_pre` is True (e.g. 'Ohh,' before 'mah x 6'), require room for
+                        # the preceding vowel and rank by consonant-to-vowel modulation strength.
+                        if shared_pre:
+                            min_pre_room = 0.65 * pre_n
+                            start_pen = 0.06 * max(0.0, (sp_s + min_pre_room) - seq[0])
+                        else:
+                            start_pen = 0.03 * max(0.0, seq[0] - sp_s - 0.25)
+                        trans_bonus = 0.012 * min(10.0, mean_dip) + 0.008 * min(8.0, mean_clos)
+                        sc = var + 0.08 * abs(mdt - 0.45) + start_pen - trans_bonus
                         if sc < best_sc:
                             best_sc = sc
                             best_seq = seq
                 if best_seq is not None:
+                    mdt_best = (best_seq[-1] - best_seq[0]) / max(1, k_beats - 1)
+                    tail_hold = min(2.5, max(0.9, 3.05 * mdt_best)) if shared_post else 2.5
                     for jb, wb in enumerate(main_words[r0_i:r1_i]):
                         wb.start = round(best_seq[jb], 3)
                         wb.end = round(
                             best_seq[jb + 1]
                             if jb + 1 < k_beats
-                            else min(sp_e, best_seq[jb] + 2.5),
+                            else min(sp_e - (0.25 if shared_post else 0.0), best_seq[jb] + tail_hold),
                             3,
                         )
                         wb.confidence = 0.80
