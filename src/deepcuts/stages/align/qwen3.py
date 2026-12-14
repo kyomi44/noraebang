@@ -710,6 +710,198 @@ def _tag_stage_provenance(
                 wa.provenance = label
 
 
+def detect_skipped_stanza_blocks(
+    lines: list[Line],
+    active: list[bool],
+    levels_db: list[float],
+    frame_s: float,
+    *,
+    sbr_weights: list[float] | None = None,
+    min_uncovered_s: float = 2.8,
+) -> list[tuple[int, int, float, float]]:
+    """Detect inter-line uncovered active-singing deserts (`>= min_uncovered_s`) immediately
+    followed by a compressed/collapsed lyric stanza (`lines[i0..i1]`), returning
+    `(i0, i1, win_lo, win_hi)` windows spanning from the uncovered vocal entrance through the
+    compressed block end.
+    """
+    import statistics as _stats
+
+    from deepcuts.stages.align.prosody import vocal_floors as _vfloors
+
+    n = min(len(active), len(levels_db))
+    if n == 0 or frame_s <= 0 or not lines:
+        return []
+    lf, _ = _vfloors(levels_db[:n])
+    has_sbr = sbr_weights is not None and len(sbr_weights) >= n
+
+    rates: list[float] = []
+    for ln in lines:
+        tw = [w for w in ln.words if w.timed]
+        if len(tw) >= 3:
+            dur = float(tw[-1].end) - float(tw[0].start)  # type: ignore[arg-type]
+            if dur >= 0.8:
+                rates.append(len(tw) / dur)
+    med_wps = float(_stats.median(rates)) if rates else 1.8
+
+    blocks: list[tuple[int, int, float, float]] = []
+    prev_e = 0.0
+    i = 0
+    while i < len(lines):
+        al_i = [w for w in lines[i].words if is_alignable(w.text)]
+        tw = [w for w in al_i if w.timed]
+        if not tw:
+            i += 1
+            continue
+        s0 = float(tw[0].start)  # type: ignore[arg-type]
+        e_cur = float(tw[-1].end)  # type: ignore[arg-type]
+        if i > 0 and s0 - prev_e >= 3.2:
+            f0 = max(0, int((prev_e + 0.25) / frame_s))
+            f1 = min(n, int((s0 - 0.15) / frame_s))
+            loud_frames = [
+                f
+                for f in range(f0, max(f0, f1))
+                if active[f]
+                and levels_db[f] >= lf
+                and (not has_sbr or sbr_weights[f] >= 0.35)  # type: ignore[index]
+            ]
+            uncovered_s = len(loud_frames) * frame_s
+            if uncovered_s >= min_uncovered_s:
+                j = i
+                while j + 1 < len(lines) and (j + 1 - i) < 7:
+                    nxt_tw = [w for w in lines[j + 1].words if w.timed]
+                    cur_tw = [w for w in lines[j].words if w.timed]
+                    if not nxt_tw or not cur_tw:
+                        j += 1
+                        continue
+                    if float(nxt_tw[0].start) - float(cur_tw[-1].end) >= 1.15:  # type: ignore[arg-type]
+                        break
+                    j += 1
+
+                blk_words = [
+                    w for k in range(i, j + 1) for w in lines[k].words if is_alignable(w.text)
+                ]
+                blk_timed = [w for w in blk_words if w.timed]
+                has_untimed = len(blk_timed) < len(blk_words)
+                blk_dur = (
+                    max(0.05, float(blk_timed[-1].end) - float(blk_timed[0].start))  # type: ignore[arg-type]
+                    if blk_timed
+                    else 0.05
+                )
+                blk_wps = len(blk_words) / blk_dur
+                crushed = sum(
+                    1
+                    for w in blk_timed
+                    if (float(w.end) - float(w.start)) <= 0.095  # type: ignore[arg-type]
+                )
+                line0_wps = len(tw) / max(0.05, e_cur - s0)
+                is_compressed = (
+                    has_untimed
+                    or crushed >= max(2, len(blk_words) // 4)
+                    or (j > i and blk_wps >= max(2.4, med_wps * 1.75))
+                    or (len(tw) >= 4 and line0_wps >= max(2.8, med_wps * 2.0))
+                )
+                if is_compressed:
+                    win_lo = max(prev_e + 0.12, loud_frames[0] * frame_s - 0.25)
+                    nxt_after = [
+                        float(w.start)  # type: ignore[arg-type]
+                        for nx in lines[j + 1 :]
+                        for w in nx.words
+                        if w.start is not None
+                    ]
+                    raw_hi = (
+                        float(blk_timed[-1].end) + 0.15  # type: ignore[arg-type]
+                        if blk_timed
+                        else min(n * frame_s, s0 + 8.0)
+                    )
+                    if nxt_after:
+                        raw_hi = min(raw_hi, nxt_after[0] - 0.08)
+                    win_hi = max(win_lo + 1.0, raw_hi)
+                    blocks.append((i, j, round(win_lo, 3), round(win_hi, 3)))
+                    prev_e = win_hi
+                    i = j + 1
+                    continue
+        prev_e = max(prev_e, e_cur)
+        i += 1
+    return blocks
+
+
+def partition_stanza_window_at_breaths(
+    sub_lines: list[Line],
+    win_lo: float,
+    win_hi: float,
+    levels_db: list[float],
+    frame_s: float,
+) -> list[tuple[float, float]]:
+    """Partition `[win_lo, win_hi]` across `sub_lines` by snapping proportional cuts to quiet breath valleys."""
+    if not sub_lines:
+        return []
+    if len(sub_lines) == 1 or not levels_db or frame_s <= 0:
+        step = (win_hi - win_lo) / max(1, len(sub_lines))
+        return [
+            (round(win_lo + k * step, 3), round(win_lo + (k + 1) * step, 3))
+            for k in range(len(sub_lines))
+        ]
+    n_f = len(levels_db)
+    weights = [
+        max(1, sum(max(1, len(w.text)) for w in ln.words if is_alignable(w.text)))
+        for ln in sub_lines
+    ]
+    tot_w = sum(weights)
+    cuts = [win_lo]
+    acc_w = 0
+    for k in range(len(sub_lines) - 1):
+        acc_w += weights[k]
+        target = win_lo + (win_hi - win_lo) * (acc_w / tot_w)
+        rem = len(sub_lines) - 1 - k
+        lo_t = max(cuts[-1] + 1.2, target - 2.8)
+        hi_t = min(win_hi - 1.2 * rem, max(lo_t + 0.2, target + 2.8))
+        f_a = max(0, int(lo_t / frame_s))
+        f_b = min(n_f, max(f_a + 1, int(round(hi_t / frame_s))))
+        best_f = min(
+            range(f_a, f_b),
+            key=lambda f: (
+                sum(levels_db[f : min(n_f, f + 8)]) / max(1, min(n_f, f + 8) - f)
+            )
+            + 1.2 * abs(f * frame_s - target),
+        )
+        cut_t = round(min(win_hi - 0.4 * rem, max(cuts[-1] + 0.5, (best_f + 4) * frame_s)), 3)
+        cuts.append(cut_t)
+    cuts.append(win_hi)
+    return [(cuts[k], cuts[k + 1]) for k in range(len(sub_lines))]
+
+
+def realign_skipped_stanza_by_breaths(
+    lines: list[Line],
+    active: list[bool],
+    levels_db: list[float],
+    onset_strength: list[float],
+    frame_s: float,
+    *,
+    sbr_weights: list[float] | None = None,
+) -> int:
+    """Pure-Python breath-valley + syllable-prosody recovery for skipped/compressed stanzas."""
+    from deepcuts.stages.align.prosody import realign_words_with_prosody
+
+    blocks = detect_skipped_stanza_blocks(
+        lines, active, levels_db, frame_s, sbr_weights=sbr_weights
+    )
+    recovered = 0
+    for i0, i1, win_lo, win_hi in blocks:
+        sub_lines = lines[i0 : i1 + 1]
+        spans = partition_stanza_window_at_breaths(sub_lines, win_lo, win_hi, levels_db, frame_s)
+        for ln, (s_k, e_k) in zip(sub_lines, spans, strict=True):
+            al_w = [w for w in ln.words if is_alignable(w.text)]
+            if not al_w:
+                continue
+            realign_words_with_prosody(
+                al_w, s_k, e_k, active, levels_db, onset_strength, frame_s
+            )
+            for w in al_w:
+                w.provenance = "stanza_recovery"
+            recovered += 1
+    return recovered
+
+
 class Qwen3Aligner:
     """Four-stage frontier aligner: vocal islands -> coarse ASR match -> Qwen3 -> F0 polish."""
 
@@ -779,6 +971,8 @@ class Qwen3Aligner:
                 self.device,
                 model_name=self.cfg.coarse_asr_model,
                 aligner_model=self.model,
+                levels_db=feats.levels_db,
+                frame_s=feats.frame_s,
             )
             if (self.cfg.coarse_asr and islands and not use_anchored)
             else []
@@ -910,6 +1104,19 @@ class Qwen3Aligner:
                 except Exception as exc:
                     log.debug("single-bar Qwen3 rescue failed on line %d: %s", li + 1, exc)
 
+            # Stage 3c: Recover skipped/compressed stanzas where an uncovered active-singing desert
+            # precedes a collapsed or high-rate multi-line block (e.g. Eyes On Me L28-32).
+            self._recover_skipped_stanzas(
+                audio,
+                out,
+                feats.active,
+                feats.levels_db,
+                feats.onset_strength,
+                feats.frame_s,
+                lang_name=lang_name,
+                tmp_dir=tmp_dir,
+            )
+
         # Free VRAM before loading 20ms CTC refinement (crucial on 8GB cards like RTX 2080).
         if self.device.startswith("cuda"):
             self._torch.cuda.empty_cache()
@@ -991,6 +1198,26 @@ class Qwen3Aligner:
             snap, out, feats.active, feats.levels_db, feats.frame_s, "repair_pileups"
         )
         _tag_stage_provenance(_pre_repair_pileups, out, "singability_repair")
+
+        # Defense-in-depth post-pileup stanza-skip check: if `repair_pileups` expanded a multi-line
+        # attention collapse strictly inside the tail half of an island, leaving >=2.8s of loud
+        # singing uncovered immediately before a compressed block, re-align across the full span.
+        if not per_line_chunks and detect_skipped_stanza_blocks(
+            out, singing_active, feats.levels_db, feats.frame_s
+        ):
+            with tempfile.TemporaryDirectory() as td_post:
+                self._recover_skipped_stanzas(
+                    audio,
+                    out,
+                    singing_active,
+                    feats.levels_db,
+                    feats.onset_strength,
+                    feats.frame_s,
+                    lang_name=lang_name,
+                    tmp_dir=Path(td_post),
+                    ctc_repair=ctc_repair,
+                )
+            snap = [ln.model_copy(deep=True) for ln in out]
 
         # Recover post-silence line entrances where Qwen3 skipped a soft opening consonant/syllable
         # (e.g. breathy "Wishing they..." or "Maybe yes..." after a clean silent pause).
@@ -1528,3 +1755,112 @@ class Qwen3Aligner:
             return bool(ctc._align_words(emissions, words, t0, t1, language, "edges"))  # type: ignore[attr-defined]
 
         return repair
+
+    def _recover_skipped_stanzas(
+        self,
+        audio: Path,
+        lines: list[Line],
+        active: list[bool],
+        levels_db: list[float],
+        onset_strength: list[float],
+        frame_s: float,
+        *,
+        lang_name: str,
+        tmp_dir: Path,
+        ctc_repair=None,
+        sbr_weights: list[float] | None = None,
+    ) -> int:
+        """Re-align skipped/compressed stanzas across their preceding uncovered vocal spans."""
+        from deepcuts.stages.align.prosody import line_prosody_penalty, realign_words_with_prosody
+
+        blocks = detect_skipped_stanza_blocks(
+            lines, active, levels_db, frame_s, sbr_weights=sbr_weights
+        )
+        if not blocks:
+            return 0
+        recovered = 0
+        for b_idx, (i0, i1, win_lo, win_hi) in enumerate(blocks):
+            backup = [ln.model_copy(deep=True) for ln in lines[i0 : i1 + 1]]
+            sub_lines = lines[i0 : i1 + 1]
+            spans = partition_stanza_window_at_breaths(
+                sub_lines, win_lo, win_hi, levels_db, frame_s
+            )
+            prev_bound = win_lo
+            ok_block = True
+            for k, (ln, (s_k, e_k)) in enumerate(zip(sub_lines, spans, strict=True)):
+                al_w = [w for w in ln.words if is_alignable(w.text)]
+                if not al_w:
+                    continue
+                eff_lo = max(prev_bound, s_k - 0.12)
+                eff_hi = max(eff_lo + 0.4, e_k + 0.12)
+                for w in al_w:
+                    w.start = w.end = w.confidence = None
+                qwen_ok = False
+                try:
+                    sub_wav = _slice_chunk(
+                        audio, eff_lo, eff_hi, tmp_dir / f"stanza_rec_{b_idx}_{k}.wav"
+                    )
+                    txt = " ".join(
+                        part for w in al_w for part in expand_rhythmic_word(w.text)
+                    )
+                    with self._torch.inference_mode():
+                        res_s = self.model.align(
+                            audio=str(sub_wav), text=txt, language=lang_name
+                        )
+                    s_items = [
+                        (str(it.text), float(it.start_time), float(it.end_time))
+                        for it in (res_s[0] if res_s else [])
+                    ]
+                    map_qwen_tokens(
+                        ln.words, s_items, offset=eff_lo, provenance="stanza_recovery"
+                    )
+                    qwen_ok = all(w.timed for w in al_w)
+                except Exception as exc:
+                    log.debug("stanza Qwen3 rescue failed on L%d: %s", i0 + k + 1, exc)
+
+                if qwen_ok and ctc_repair is not None:
+                    q_s = float(al_w[0].start)  # type: ignore[arg-type]
+                    q_e = float(al_w[-1].end)  # type: ignore[arg-type]
+                    trial = [w.model_copy(deep=True) for w in al_w]
+                    for tw in trial:
+                        tw.start = tw.end = tw.confidence = None
+                    if (
+                        (q_e - q_s) / max(1, len(al_w)) <= 0.85
+                        and ctc_repair(trial, max(prev_bound, q_s - 0.12), min(eff_hi, q_e + 0.15))
+                        and all(tw.timed for tw in trial)
+                        and line_prosody_penalty(trial, active, levels_db, frame_s)
+                        <= line_prosody_penalty(al_w, active, levels_db, frame_s)
+                    ):
+                        for dst, src in zip(al_w, trial, strict=True):
+                            dst.start, dst.end, dst.confidence = src.start, src.end, src.confidence
+                            dst.provenance = "stanza_recovery"
+
+                if not all(w.timed for w in al_w):
+                    realign_words_with_prosody(
+                        al_w,
+                        max(prev_bound, s_k),
+                        max(prev_bound + 0.35, e_k),
+                        active,
+                        levels_db,
+                        onset_strength,
+                        frame_s,
+                    )
+                    for w in al_w:
+                        w.provenance = "stanza_recovery"
+                if not all(w.timed for w in al_w):
+                    ok_block = False
+                    break
+                prev_bound = float(al_w[-1].end) + 0.02  # type: ignore[arg-type]
+
+            if ok_block:
+                recovered += len(sub_lines)
+                log.info(
+                    "recovered skipped/compressed stanza L%d..L%d across %.2f-%.2fs",
+                    i0 + 1,
+                    i1 + 1,
+                    win_lo,
+                    win_hi,
+                )
+            else:
+                lines[i0 : i1 + 1] = backup
+        return recovered

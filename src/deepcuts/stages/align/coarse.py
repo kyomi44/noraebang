@@ -363,44 +363,126 @@ def _match_with_asr(
             if abs((m.start + pad_before) - est) > 2.0:
                 matches[li] = None
 
-    # Fill any unmatched lines monotonically between their matched neighbours.
-    resolved: list[LineMatch] = []
+    # Prune isolated 1-word partial ASR jumps (e.g. a stray function word matching 16s ahead on a
+    # later stanza when ASR missed an entire verse) so unmatched-stanza subdivision can cover the gap.
     for li, m in enumerate(matches):
-        if m is not None:
-            resolved.append(m)
+        if m is None or m.matched_words != 1 or m.total_words < 4 or (m.text_sim or 0.0) >= 0.30:
             continue
         prev_m = next((x for x in reversed(matches[:li]) if x is not None), None)
-        next_m = next((x for x in matches[li + 1 :] if x is not None), None)
-        lo = prev_m.end if prev_m is not None else (islands[0].start if islands else 0.0)
-        hi = next_m.start if next_m is not None else (islands[-1].end if islands else duration)
-        if hi <= lo:
-            lo = max(0.0, lo - 0.5)
-            hi = min(duration, lo + 4.0)
-        # If this line has an LRC anchor and it falls inside [lo, hi] after offset, narrow to it.
-        if lines[li].anchor is not None and lrc_offset is not None:
-            est = lines[li].anchor + lrc_offset  # type: ignore[operator]
-            if lo - 1.0 <= est <= hi + 1.0:
-                s = max(lo, est - pad_before)
-                e = min(hi, est + 6.0)
-                if e > s + 0.2:
-                    lo, hi = s, e
-        # Prefer active islands inside [lo, hi].
-        overlapping = [idx for idx, isl in enumerate(islands) if isl.end > lo and isl.start < hi]
-        if overlapping:
-            lo = max(lo, islands[overlapping[0]].start)
-            hi = min(hi, islands[overlapping[-1]].end)
-        resolved.append(
-            LineMatch(
-                line_idx=li,
-                start=round(lo, 3),
-                end=round(max(hi, lo + 0.5), 3),
-                island_indices=overlapping,
-                text_sim=0.0,
-                matched_words=0,
-                total_words=line_word_counts[li],
-            )
+        has_unmatched_neighbor = (li > 0 and matches[li - 1] is None) or (
+            li + 1 < len(matches) and matches[li + 1] is None
         )
-    return resolved, lrc_offset
+        gap_before = (m.start - prev_m.end) if prev_m is not None else 0.0
+        if has_unmatched_neighbor and gap_before >= 4.0:
+            matches[li] = None
+
+    # Fill any unmatched lines monotonically between their matched neighbours.
+    resolved: list[LineMatch | None] = list(matches)
+    li = 0
+    while li < len(matches):
+        if resolved[li] is not None:
+            li += 1
+            continue
+        run_end = li
+        while run_end + 1 < len(matches) and resolved[run_end + 1] is None:
+            run_end += 1
+
+        prev_m = next((x for x in reversed(matches[:li]) if x is not None), None)
+        next_m = next((x for x in matches[run_end + 1 :] if x is not None), None)
+        lo_raw = prev_m.end if prev_m is not None else (islands[0].start if islands else 0.0)
+        hi_raw = next_m.start if next_m is not None else (islands[-1].end if islands else duration)
+        if hi_raw <= lo_raw:
+            lo_raw = max(0.0, lo_raw - 0.5)
+            hi_raw = min(duration, lo_raw + 4.0)
+
+        overlapping_all = [
+            idx for idx, isl in enumerate(islands) if isl.end > lo_raw and isl.start < hi_raw
+        ]
+        span_lo = max(lo_raw, islands[overlapping_all[0]].start) if overlapping_all else lo_raw
+        span_hi = min(hi_raw, islands[overlapping_all[-1]].end) if overlapping_all else hi_raw
+        if span_hi <= span_lo:
+            span_lo, span_hi = lo_raw, max(hi_raw, lo_raw + 0.5)
+
+        run_indices = list(range(li, run_end + 1))
+        has_anchored_sub = lrc_offset is not None and any(
+            lines[k].anchor is not None for k in run_indices
+        )
+        if len(run_indices) == 1 or has_anchored_sub:
+            for k in run_indices:
+                lo, hi = span_lo, span_hi
+                if lines[k].anchor is not None and lrc_offset is not None:
+                    est = float(lines[k].anchor) + lrc_offset
+                    if lo - 1.0 <= est <= hi + 1.0:
+                        s = max(lo, est - pad_before)
+                        e = min(hi, est + 6.0)
+                        if e > s + 0.2:
+                            lo, hi = s, e
+                ov_k = [idx for idx, isl in enumerate(islands) if isl.end > lo and isl.start < hi]
+                resolved[k] = LineMatch(
+                    line_idx=k,
+                    start=round(lo, 3),
+                    end=round(max(hi, lo + 0.5), 3),
+                    island_indices=ov_k,
+                    text_sim=0.0,
+                    matched_words=0,
+                    total_words=line_word_counts[k],
+                )
+        else:
+            # Subdivide multi-line unmatched stanza proportionally across active island segments
+            active_segs: list[tuple[float, float, int]] = []
+            for idx in overlapping_all:
+                s_seg = max(span_lo, islands[idx].start)
+                e_seg = min(span_hi, islands[idx].end)
+                if e_seg > s_seg:
+                    active_segs.append((s_seg, e_seg, idx))
+            if not active_segs:
+                active_segs = [(span_lo, max(span_hi, span_lo + 0.5), -1)]
+            tot_act = sum(e - s for s, e, _ in active_segs)
+            cum_segs: list[tuple[float, float, float, int]] = []
+            acc_t = 0.0
+            for s_seg, e_seg, idx in active_segs:
+                d_seg = e_seg - s_seg
+                cum_segs.append((acc_t, acc_t + d_seg, s_seg, idx))
+                acc_t += d_seg
+
+            def _map_comp(
+                ct: float,
+                segs: list[tuple[float, float, float, int]] = cum_segs,
+                end_t: float = active_segs[-1][1],
+            ) -> float:
+                for c0, c1, s_seg, _ in segs:
+                    if ct <= c1 + 1e-9:
+                        return s_seg + max(0.0, ct - c0)
+                return end_t
+
+            weights = [
+                max(1, sum(max(1, len(w.text)) for w in lines[k].words if is_alignable(w.text)))
+                for k in run_indices
+            ]
+            tot_w = sum(weights)
+            cur_c = 0.0
+            for k, wt in zip(run_indices, weights, strict=True):
+                d_c = tot_act * (wt / tot_w)
+                raw_s = _map_comp(cur_c)
+                raw_e = _map_comp(cur_c + d_c)
+                cur_c += d_c
+                s_pad = max(span_lo, raw_s - 0.65)
+                e_pad = min(max(span_hi, span_lo + 0.5), max(raw_e + 0.65, s_pad + 0.5))
+                ov_k = [
+                    idx for idx, isl in enumerate(islands) if isl.end > s_pad and isl.start < e_pad
+                ]
+                resolved[k] = LineMatch(
+                    line_idx=k,
+                    start=round(s_pad, 3),
+                    end=round(e_pad, 3),
+                    island_indices=ov_k,
+                    text_sim=0.0,
+                    matched_words=0,
+                    total_words=line_word_counts[k],
+                )
+        li = run_end + 1
+
+    return [m for m in resolved if m is not None], lrc_offset
 
 
 def _match_without_asr(
@@ -524,8 +606,8 @@ def group_into_chunks(
     matches: list[LineMatch],
     *,
     max_gap: float = 2.0,
-    max_chunk_dur: float = 35.0,
-    max_lines: int = 8,
+    max_chunk_dur: float = 24.0,
+    max_lines: int = 5,
     grounded: bool = True,
     max_single_pass_dur: float = 270.0,
 ) -> list[AlignmentChunk]:
@@ -779,6 +861,45 @@ def _slice_wav(audio_path: Path, start: float, end: float, dst: Path) -> Path:
     return dst
 
 
+def split_islands_for_asr(
+    islands: list[Island],
+    levels_db: list[float] | None = None,
+    frame_s: float = 0.02,
+    *,
+    max_dur: float = 22.0,
+    target_dur: float = 16.0,
+) -> list[tuple[int, Island]]:
+    """Split >22s vocal islands at their deepest breath valleys before coarse ASR transcription.
+
+    Prevents 30s audio-encoder window truncation / middle-stanza dropout on long 35-45s legato
+    islands while preserving each sub-window's original `island_idx`.
+    """
+    out: list[tuple[int, Island]] = []
+    n = len(levels_db) if levels_db else 0
+    for idx, isl in enumerate(islands):
+        cur_s = isl.start
+        while isl.end - cur_s > max_dur:
+            if n > 0 and frame_s > 0:
+                lo_t = cur_s + 8.0
+                hi_t = min(isl.end - 5.0, cur_s + max_dur)
+                f0 = max(0, int(lo_t / frame_s))
+                f1 = min(n, max(f0 + 1, int(round(hi_t / frame_s))))
+                target_t = cur_s + target_dur
+                best_f = min(
+                    range(f0, f1),
+                    key=lambda f: levels_db[f] + 0.8 * abs(f * frame_s - target_t),  # type: ignore[index]
+                )
+                cut_t = round(best_f * frame_s, 3)
+                if cut_t <= cur_s + 2.0 or cut_t >= isl.end - 2.0:
+                    cut_t = round(cur_s + target_dur, 3)
+            else:
+                cut_t = round(cur_s + target_dur, 3)
+            out.append((idx, Island(start=round(cur_s, 3), end=cut_t)))
+            cur_s = cut_t
+        out.append((idx, Island(start=round(cur_s, 3), end=round(isl.end, 3))))
+    return out
+
+
 def _transcribe_islands_qwen3(
     audio_path: Path,
     islands: list[Island],
@@ -786,6 +907,9 @@ def _transcribe_islands_qwen3(
     device: str,
     model_name: str = DEFAULT_QWEN3_ASR_MODEL,
     aligner_model=None,
+    *,
+    levels_db: list[float] | None = None,
+    frame_s: float = 0.02,
 ) -> list[TimedToken] | None:
     """Singing-grade PyTorch-native coarse ASR on vocal islands via Qwen3-ASR.
 
@@ -814,15 +938,16 @@ def _transcribe_islands_qwen3(
         log.warning("Qwen3-ASR %r failed to load (%s); trying fallback", model_name, exc)
         return None
 
+    sub_islands = split_islands_for_asr(islands, levels_db, frame_s)
     tokens: list[TimedToken] = []
     with tempfile.TemporaryDirectory() as td:
         tmp_dir = Path(td)
         valid: list[tuple[int, Island, Path]] = []
-        for idx, isl in enumerate(islands):
+        for sub_i, (orig_idx, isl) in enumerate(sub_islands):
             if isl.duration < 0.15:
                 continue
-            wav = _slice_wav(audio_path, isl.start, isl.end, tmp_dir / f"isl_{idx}.wav")
-            valid.append((idx, isl, wav))
+            wav = _slice_wav(audio_path, isl.start, isl.end, tmp_dir / f"isl_{sub_i}.wav")
+            valid.append((orig_idx, isl, wav))
 
         if not valid:
             return []
@@ -898,6 +1023,8 @@ def transcribe_islands(
     model_name: str = "large-v3-turbo",
     *,
     aligner_model=None,
+    levels_db: list[float] | None = None,
+    frame_s: float = 0.02,
 ) -> list[TimedToken]:
     """Run fast ASR *only* on the vocal islands and return real-timeline TimedTokens.
 
@@ -910,7 +1037,14 @@ def transcribe_islands(
     # 1. Prefer Qwen3-ASR when installed (singing-capable + PyTorch-native).
     qwen_model = model_name if "qwen" in model_name.lower() else DEFAULT_QWEN3_ASR_MODEL
     qwen_tokens = _transcribe_islands_qwen3(
-        audio_path, islands, language, device, model_name=qwen_model, aligner_model=aligner_model
+        audio_path,
+        islands,
+        language,
+        device,
+        model_name=qwen_model,
+        aligner_model=aligner_model,
+        levels_db=levels_db,
+        frame_s=frame_s,
     )
     if qwen_tokens is not None:
         return qwen_tokens
@@ -926,6 +1060,7 @@ def transcribe_islands(
 
     lang2 = to_iso1(language)
     fw_attempts = [("cuda", "float16"), ("cpu", "int8")] if device == "cuda" else [("cpu", "int8")]
+    sub_islands = split_islands_for_asr(islands, levels_db, frame_s)
 
     for fw_device, compute_type in fw_attempts:
         try:
@@ -938,10 +1073,10 @@ def transcribe_islands(
         failed = False
         with tempfile.TemporaryDirectory() as td:
             tmp_dir = Path(td)
-            for idx, isl in enumerate(islands):
+            for sub_i, (idx, isl) in enumerate(sub_islands):
                 if isl.duration < 0.15:
                     continue
-                chunk_wav = _slice_wav(audio_path, isl.start, isl.end, tmp_dir / f"isl_{idx}.wav")
+                chunk_wav = _slice_wav(audio_path, isl.start, isl.end, tmp_dir / f"isl_{sub_i}.wav")
                 try:
                     segments, _ = model.transcribe(
                         str(chunk_wav),

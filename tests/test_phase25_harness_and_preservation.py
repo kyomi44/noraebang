@@ -629,3 +629,88 @@ def test_regression_real_life_l13_near_truth_onset_not_pulled_into_synth_bleed(
         snap, cand, rl_feats.active, rl_feats.levels_db, rl_feats.frame_s, "acoustic_invariants"
     )
     assert float(cand[12].words[0].start) >= 97.40  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# 4. Phase 3.5 P1: Skipped & Compressed Stanza Preservation + Recovery Tests
+# ---------------------------------------------------------------------------
+
+
+def test_p1_skipped_stanza_preservation_and_eyes_on_me_recovery(
+    real_golden_stem_features,
+) -> None:
+    """P1: Must leave all 681 golden words untouched AND recover Eyes On Me L28-32 from 16.46s skip."""
+    from deepcuts.stages.align.qwen3 import realign_skipped_stanza_by_breaths
+
+    # 1) Preservation across all 5 golden tracks (681 words -> 0.0ms drift)
+    for sname, (_sd, _clip, gold_lines, feats) in real_golden_stem_features.items():
+        cand = [ln.model_copy(deep=True) for ln in gold_lines]
+        touched = realign_skipped_stanza_by_breaths(
+            cand, feats.active, feats.levels_db, feats.onset_strength, feats.frame_s
+        )
+        assert touched == 0, f"{sname} unexpectedly triggered skipped-stanza recovery"
+        assert _max_onset_and_offset_drift_ms(gold_lines, cand) == (0, 0.0, 0, 0.0)
+
+    # 2) Recovery on saved f48d351_dev_cold Eyes On Me prediction (cannot pass with a no-op stub!)
+    _sd, eom_clip, _gold, eom_feats = real_golden_stem_features["Faye Wong - Eyes On Me"]
+    cold_doc = json.loads(
+        (REPO_ROOT / "evals" / "runs" / "phase25_replay" / "f48d351_dev_cold.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    broken_lines = [
+        Line(words=[Word.model_validate(w) for w in ld["words"]])
+        for ld in cold_doc["tracks"]["Faye Wong - Eyes On Me"]["lines"]
+    ]
+    before_rep = score_word_clip_strict(broken_lines, eom_clip)
+    assert before_rep.onset_mae_ms > 950.0
+
+    recovered_n = realign_skipped_stanza_by_breaths(
+        broken_lines,
+        eom_feats.active,
+        eom_feats.levels_db,
+        eom_feats.onset_strength,
+        eom_feats.frame_s,
+    )
+    assert recovered_n == 5
+    # L28 ('To feel your heart beating fast', verified 201.60s) recovered from 218.06s to ~201.4s
+    assert 200.8 <= float(broken_lines[27].words[0].start) <= 202.4  # type: ignore[arg-type]
+    after_rep = score_word_clip_strict(broken_lines, eom_clip)
+    assert after_rep.onset_mae_ms < 200.0
+
+
+def test_p1_coarse_asr_prunes_weak_1word_jump_and_subdivides_unmatched_stanza() -> None:
+    """P1: Coarse ASR matcher must prune stray 1-word +18s jumps and subdivide unmatched stanzas."""
+    from deepcuts.stages.align.coarse import TimedToken, match_lines_to_islands
+    from deepcuts.stages.align.islands import Island
+
+    islands = [Island(start=196.0, end=228.0)]
+    lines = [
+        Line(words=[Word(text=t) for t in ["Close", "enough", "for", "me"]]),
+        Line(words=[Word(text=t) for t in ["To", "feel", "your", "heart", "beating", "fast"]]),
+        Line(words=[Word(text=t) for t in ["And", "stay", "there", "as", "I", "whisper"]]),
+        Line(words=[Word(text=t) for t in ["How", "I", "love", "your", "peaceful", "eyes", "on", "me"]]),
+        Line(words=[Word(text=t) for t in ["Did", "you", "ever", "know"]]),
+        Line(words=[Word(text=t) for t in ["That", "I", "had", "mine", "on", "you"]]),
+    ]
+    # Simulate ASR dropping lines 1..4 except a bogus 1-word 'to' hit at 218.06s before line 5
+    tokens = [
+        TimedToken("Close", 196.7, 197.2, 0),
+        TimedToken("enough", 197.2, 198.0, 0),
+        TimedToken("for", 198.0, 198.6, 0),
+        TimedToken("me", 198.6, 199.8, 0),
+        TimedToken("to", 218.06, 218.30, 0),  # bogus 1-word jump across 18s!
+        TimedToken("That", 222.4, 223.0, 0),
+        TimedToken("I", 223.0, 223.5, 0),
+        TimedToken("had", 223.5, 224.2, 0),
+        TimedToken("mine", 224.2, 225.2, 0),
+        TimedToken("on", 225.2, 226.0, 0),
+        TimedToken("you", 226.0, 227.5, 0),
+    ]
+    matches, _ = match_lines_to_islands(lines, islands, tokens, duration=260.0)
+    # Line 1 ('To feel your heart...') must start near 200-202s, NOT at 218.06s!
+    assert matches[1].start < 203.0
+    # Unmatched stanza lines 1..4 get distinct monotonically increasing sub-windows
+    starts = [matches[k].start for k in range(1, 5)]
+    assert starts == sorted(starts)
+    assert starts[-1] - starts[0] >= 10.0
