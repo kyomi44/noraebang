@@ -37,11 +37,16 @@ def render_markdown(run_dir: Path, title: str | None = None) -> str:
                 total_word_predictions += int(ledger[c][m]["dev_avg"]["word_count"])
         raw_null_prov_commits[c] = all_null
 
+    repo_root = Path(__file__).resolve().parents[1]
+    try:
+        disp_ledger = ledger_path.resolve().relative_to(repo_root)
+    except ValueError:
+        disp_ledger = ledger_path
     heading = title or f"Benchmark Replay Ledger (`{run_dir.name}`)"
     out: list[str] = [
         f"# {heading}",
         "",
-        f"- **Generated automatically from:** `{ledger_path.as_posix()}`",
+        f"- **Generated automatically from:** `{disp_ledger.as_posix()}`",
         f"- **Commits evaluated (`{len(commits)}`):** " + ", ".join(f"`{c}`" for c in commits),
         f"- **Benchmarks evaluated (`{len(modes)}`):** "
         + ", ".join(f"`{m.upper().replace('_', '-')}`" for m in modes),

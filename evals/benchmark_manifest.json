@@ -56,118 +56,122 @@
       }
     },
     "oracle": {
-      "baseline_commit": "90a202b",
-      "min_pco_100ms": 78.3,
-      "max_onset_mae_ms": 147.2,
+      "baseline_commit": "155f461",
+      "previous_baseline_commit": "90a202b",
+      "min_pco_100ms": 81.5,
+      "max_onset_mae_ms": 114.3,
       "max_track_pco_drop": 2.0,
       "max_track_mae_increase_ms": 15.0,
       "per_track": {
         "Cameron Winter - Drinking Age": {
-          "pco_100ms": 69.2,
-          "onset_mae_ms": 322.3
+          "pco_100ms": 75.6,
+          "onset_mae_ms": 301.2
         },
         "Faye Wong - Eyes On Me": {
-          "pco_100ms": 92.5,
-          "onset_mae_ms": 26.8
+          "pco_100ms": 91.8,
+          "onset_mae_ms": 39.5
         },
         "ear - Real Life": {
-          "pco_100ms": 75.8,
-          "onset_mae_ms": 87.3
+          "pco_100ms": 77.4,
+          "onset_mae_ms": 63.1
         },
         "ear - The Most Dear and The Future": {
-          "pco_100ms": 65.6,
-          "onset_mae_ms": 239.7
+          "pco_100ms": 73.8,
+          "onset_mae_ms": 110.7
         },
         "Cameron Winter - The Rolling Stones": {
-          "pco_100ms": 88.4,
-          "onset_mae_ms": 59.7
+          "pco_100ms": 88.9,
+          "onset_mae_ms": 56.8
         }
       }
     },
     "machine": {
-      "baseline_commit": "90a202b",
-      "min_pco_100ms": 73.4,
-      "max_onset_mae_ms": 213.6,
+      "baseline_commit": "155f461",
+      "previous_baseline_commit": "90a202b",
+      "min_pco_100ms": 80.9,
+      "max_onset_mae_ms": 103.8,
       "max_track_pco_drop": 2.0,
       "max_track_mae_increase_ms": 15.0,
       "per_track": {
         "Cameron Winter - Drinking Age": {
-          "pco_100ms": 65.4,
-          "onset_mae_ms": 348.1
+          "pco_100ms": 75.6,
+          "onset_mae_ms": 228.8
         },
         "Faye Wong - Eyes On Me": {
-          "pco_100ms": 91.5,
-          "onset_mae_ms": 28.8
+          "pco_100ms": 91.1,
+          "onset_mae_ms": 40.9
         },
         "ear - Real Life": {
-          "pco_100ms": 75.8,
-          "onset_mae_ms": 87.3
+          "pco_100ms": 77.4,
+          "onset_mae_ms": 63.1
         },
         "ear - The Most Dear and The Future": {
-          "pco_100ms": 49.2,
-          "onset_mae_ms": 511.6
+          "pco_100ms": 73.8,
+          "onset_mae_ms": 110.7
         },
         "Cameron Winter - The Rolling Stones": {
-          "pco_100ms": 84.9,
-          "onset_mae_ms": 92.3
+          "pco_100ms": 86.4,
+          "onset_mae_ms": 75.3
         }
       }
     },
     "none": {
-      "baseline_commit": "90a202b",
-      "min_pco_100ms": 71.8,
-      "max_onset_mae_ms": 402.4,
+      "baseline_commit": "155f461",
+      "previous_baseline_commit": "90a202b",
+      "min_pco_100ms": 78.1,
+      "max_onset_mae_ms": 157.5,
       "max_track_pco_drop": 2.0,
       "max_track_mae_increase_ms": 15.0,
       "per_track": {
         "Cameron Winter - Drinking Age": {
-          "pco_100ms": 66.7,
-          "onset_mae_ms": 480.6
+          "pco_100ms": 74.4,
+          "onset_mae_ms": 358.1
         },
         "Faye Wong - Eyes On Me": {
-          "pco_100ms": 71.9,
-          "onset_mae_ms": 1018.2
+          "pco_100ms": 84.3,
+          "onset_mae_ms": 62.3
         },
         "ear - Real Life": {
-          "pco_100ms": 74.2,
-          "onset_mae_ms": 79.5
+          "pco_100ms": 75.8,
+          "onset_mae_ms": 62.7
         },
         "ear - The Most Dear and The Future": {
-          "pco_100ms": 63.9,
-          "onset_mae_ms": 190.8
+          "pco_100ms": 70.5,
+          "onset_mae_ms": 100.7
         },
         "Cameron Winter - The Rolling Stones": {
-          "pco_100ms": 82.4,
-          "onset_mae_ms": 242.9
+          "pco_100ms": 85.4,
+          "onset_mae_ms": 203.5
         }
       }
     },
     "strict_oracle": {
-      "baseline_commit": "90a202b",
-      "min_pco_100ms": 78.3,
-      "max_onset_mae_ms": 147.2,
+      "baseline_commit": "155f461",
+      "previous_baseline_commit": "90a202b",
+      "min_pco_100ms": 81.5,
+      "max_onset_mae_ms": 114.3,
       "max_track_pco_drop": 2.0,
       "max_track_mae_increase_ms": 15.0,
       "per_track": {
         "Cameron Winter - Drinking Age": {
-          "pco_100ms": 69.2,
-          "onset_mae_ms": 322.3
+          "pco_100ms": 75.6,
+          "onset_mae_ms": 301.2
         },
         "Faye Wong - Eyes On Me": {
-          "pco_100ms": 92.5,
-          "onset_mae_ms": 26.8
+          "pco_100ms": 91.8,
+          "onset_mae_ms": 39.5
         },
         "ear - Real Life": {
-          "pco_100ms": 75.8,
-          "onset_mae_ms": 87.3
+          "pco_100ms": 77.4,
+          "onset_mae_ms": 63.1
         },
         "ear - The Most Dear and The Future": {
-          "pco_100ms": 65.6,
-          "onset_mae_ms": 239.7
+          "pco_100ms": 73.8,
+          "onset_mae_ms": 110.7
         },
         "Cameron Winter - The Rolling Stones": {
-          "pco_100ms": 88.4,
-          "onset_mae_ms": 59.7
+          "pco_100ms": 88.9,
+          "onset_mae_ms": 56.8
         }
       }
     }

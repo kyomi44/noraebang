@@ -897,3 +897,44 @@ def test_post_bridge_late_anchor_walks_back_to_silence_without_bleed_pull(
     )
     ch13 = next(c for c in rl_chunks if 12 in c.line_indices)
     assert ch13.start >= 97.40
+
+
+def test_committed_replay_ledgers_match_markdown_and_pass_regression_gates() -> None:
+    """Enforce 1:1 parity between committed JSON ledgers and README.md reports, and verify all 4
+    Phase 3.5 replay benchmarks pass the ratcheted benchmark_manifest.json regression gates.
+    """
+    import sys
+
+    if str(REPO_ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    from render_benchmark_report import render_markdown
+
+    from deepcuts.evals import check_benchmark_regression_gate, load_benchmark_manifest
+
+    p25_dir = REPO_ROOT / "evals" / "runs" / "phase25_replay"
+    p35_dir = REPO_ROOT / "evals" / "runs" / "phase35_replay"
+    assert (p25_dir / "README.md").read_text(encoding="utf-8") == render_markdown(
+        p25_dir, title="Phase 2.5 Four-Commit Benchmark Replay Ledger"
+    )
+    assert (p35_dir / "README.md").read_text(encoding="utf-8") == render_markdown(
+        p35_dir, title="Phase 3.5 Four-Benchmark Replay Ledger"
+    )
+
+    manifest = load_benchmark_manifest()
+    clips = {c["song"]: c for c in _load_verified_word_clips()}
+    mode_map = {
+        "dev_strict_oracle": "strict_oracle",
+        "dev_oracle": "oracle",
+        "dev_anchored": "machine",
+        "dev_cold": "none",
+    }
+    for mslug, bkey in mode_map.items():
+        doc = json.loads((p35_dir / f"155f461_{mslug}.json").read_text(encoding="utf-8"))
+        reps = [
+            score_word_clip_strict(
+                [Line(words=[Word.model_validate(w) for w in ld["words"]]) for ld in doc["tracks"][s]["lines"]],
+                clip,
+            )
+            for s, clip in clips.items()
+        ]
+        assert check_benchmark_regression_gate(reps, bkey, manifest=manifest) == []
