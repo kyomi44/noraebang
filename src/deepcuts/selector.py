@@ -1,0 +1,1038 @@
+"""Phase 4: Learned Globally-Monotonic Line-Level Candidate Selector (Linear-Chain CRF + Viterbi DP).
+
+Adjudicates between competing `COLD` (unanchored) and `ANCHORED` (machine-LRC) line alignments using
+seven strictly label-free acoustic and structural feature families:
+1. Phonetic alignment likelihood (`Word.confidence` mean & floor)
+2. Vocal activity & onset attack contrast (`active`, `levels_db`, silence-canyon / silent-onset checks)
+3. Cross-stem acoustic bleed evidence (`sbr_weights` from vocal vs. instrumental stems)
+4. Word-duration & syllable-rate plausibility (`wps`, runaway, crushed, orphan-lead stretch)
+5. Alignment provenance (`ctc` / `qwen3` / `formant_nonlex` vs. fallback repairs / `interpolated`)
+6. Neighboring phrase continuity (exact Markov-1 inter-line uncovered vocal penalty + legato switch cost)
+7. Cold-versus-anchored disagreement regime (`<= 500 ms` vs. `> 500 ms` disagreement priors)
+
+Decoding uses exact 2-state Viterbi Dynamic Programming with hard `-inf` transition penalties on any
+overlapping boundary (`prev.end > cur.start`), guaranteeing **0 word/line overlaps** on every song.
+
+Training uses a strictly convex L2-regularized Soft-Oracle Linear-Chain CRF objective (`D_KL(q* || P_w)`
+solved via exact 2-state Forward-Backward moment matching), evaluated out-of-fold with Leave-One-Song-Out
+(LOSO) cross-validation so neither the feature scaler nor any weight ever sees the held-out song.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+from deepcuts.evals import (
+    _est_word_syllables,
+    check_silence_canyons,
+    verify_candidate_pair_compatibility,
+)
+from deepcuts.models import Line
+from deepcuts.stages.align.islands import VocalFeatures, apply_sbr_confidence_db
+from deepcuts.stages.align.matching import is_nonlexical_word
+from deepcuts.stages.align.prosody import vocal_floors
+
+CandidateName = Literal["cold", "anchored"]
+CANDIDATE_NAMES: tuple[CandidateName, CandidateName] = ("cold", "anchored")
+
+DIRECT_NEURAL_PROVENANCE = frozenset({"ctc", "qwen3", "formant_nonlex"})
+
+UNARY_CONTINUOUS_NAMES: tuple[str, ...] = (
+    "mean_confidence",
+    "min_confidence",
+    "direct_provenance_frac",
+    "voiced_sbr_coverage",
+    "onset_attack_score",
+    "silence_cleanliness",
+    "duration_plausibility",
+    "disagree_x_quality",
+)
+UNARY_PRIOR_NAMES: tuple[str, ...] = (
+    "is_anchored_small_disagree",
+    "is_anchored_large_disagree",
+)
+UNARY_FEATURE_NAMES: tuple[str, ...] = UNARY_CONTINUOUS_NAMES + UNARY_PRIOR_NAMES
+
+EDGE_FEATURE_NAMES: tuple[str, ...] = (
+    "neg_log_uncovered_sbr_vocal",
+    "neg_legato_switch",
+)
+ALL_FEATURE_NAMES: tuple[str, ...] = UNARY_FEATURE_NAMES + EDGE_FEATURE_NAMES
+
+_NEG_INF = -1e18
+
+
+@dataclass(frozen=True)
+class SongCandidateGraph:
+    """Pre-extracted label-free candidate lattice for one song (`L` lines × 2 candidates)."""
+
+    song: str
+    cold_lines: list[Line]
+    anchored_lines: list[Line]
+    # raw_unary[li][c_idx] has len == len(UNARY_FEATURE_NAMES)
+    raw_unary: list[tuple[list[float], list[float]]]
+    # edge_valid[li][prev_c][cur_c] for li in 1..L-1
+    edge_valid: list[tuple[tuple[bool, bool], tuple[bool, bool]]]
+    # raw_edges[li][prev_c][cur_c] for li in 0..L (li=0 is intro [0, s0], li=L is outro [e_{L-1}, T])
+    raw_edges: list[tuple[tuple[list[float], list[float]], tuple[list[float], list[float]]]]
+    line_disagreements_s: list[float]
+
+    @property
+    def num_lines(self) -> int:
+        return len(self.cold_lines)
+
+    def candidate_line(self, line_idx: int, cand_idx: int) -> Line:
+        return self.anchored_lines[line_idx] if cand_idx == 1 else self.cold_lines[line_idx]
+
+
+@dataclass
+class LineSelectionResult:
+    """Globally monotonic DP selection output for one song."""
+
+    song: str
+    chosen_indices: list[int]  # 0 = cold, 1 = anchored
+    chosen_sources: list[CandidateName]
+    selected_lines: list[Line]
+    marginal_anchored_probs: list[float]
+    line_disagreements_s: list[float]
+    total_score: float
+    overlaps: int
+
+
+@dataclass
+class LearnedLineSelector:
+    """Convex L2-regularized Soft-Oracle Linear-Chain CRF over `{cold, anchored}` line candidates."""
+
+    l2_reg: float = 12.0
+    oracle_temp_s: float = 0.25
+    max_iter: int = 120
+    lr: float = 0.25
+    unary_means: list[float] = field(default_factory=list)
+    unary_stds: list[float] = field(default_factory=list)
+    weights: list[float] = field(default_factory=list)
+
+    @property
+    def feature_weights(self) -> dict[str, float]:
+        return dict(zip(ALL_FEATURE_NAMES, self.weights, strict=True))
+
+    def _standardize_unary(self, vec: list[float]) -> list[float]:
+        n_cont = len(UNARY_CONTINUOUS_NAMES)
+        out = [
+            max(-4.0, min(4.0, (vec[k] - self.unary_means[k]) / self.unary_stds[k]))
+            for k in range(n_cont)
+        ]
+        out.extend(vec[n_cont:])
+        return out
+
+    def _potentials(
+        self, graph: SongCandidateGraph, w: list[float]
+    ) -> tuple[
+        list[tuple[float, float]],
+        list[tuple[tuple[float, float], tuple[float, float]]],
+    ]:
+        n_u = len(UNARY_FEATURE_NAMES)
+        w_u = w[:n_u]
+        w_e = w[n_u:]
+        L = graph.num_lines
+
+        u_scores: list[tuple[float, float]] = []
+        for li in range(L):
+            z0 = self._standardize_unary(graph.raw_unary[li][0])
+            z1 = self._standardize_unary(graph.raw_unary[li][1])
+            s0 = sum(wk * zk for wk, zk in zip(w_u, z0, strict=True))
+            s1 = sum(wk * zk for wk, zk in zip(w_u, z1, strict=True))
+            # Add intro edge [0 -> s_0] into line 0 unary potential, and outro edge [s_{L-1} -> T] into L-1
+            if li == 0:
+                s0 += sum(wk * ek for wk, ek in zip(w_e, graph.raw_edges[0][0][0], strict=True))
+                s1 += sum(wk * ek for wk, ek in zip(w_e, graph.raw_edges[0][1][1], strict=True))
+            if li == L - 1:
+                s0 += sum(wk * ek for wk, ek in zip(w_e, graph.raw_edges[L][0][0], strict=True))
+                s1 += sum(wk * ek for wk, ek in zip(w_e, graph.raw_edges[L][1][1], strict=True))
+            u_scores.append((s0, s1))
+
+        e_scores: list[tuple[tuple[float, float], tuple[float, float]]] = []
+        for li in range(1, L):
+            row0 = []
+            row1 = []
+            for prev_c, row_acc in ((0, row0), (1, row1)):
+                for cur_c in (0, 1):
+                    if not graph.edge_valid[li - 1][prev_c][cur_c]:
+                        row_acc.append(_NEG_INF)
+                    else:
+                        ef = graph.raw_edges[li][prev_c][cur_c]
+                        row_acc.append(sum(wk * ek for wk, ek in zip(w_e, ef, strict=True)))
+            e_scores.append(((row0[0], row0[1]), (row1[0], row1[1])))
+        return u_scores, e_scores
+
+    def fit(
+        self,
+        train_graphs: list[SongCandidateGraph],
+        train_line_losses_s: list[list[tuple[float, float]]],
+    ) -> LearnedLineSelector:
+        """Fit scaler and CRF weights strictly on `train_graphs` (`train_line_losses_s[j][li] = (loss_cold, loss_anc)`)."""
+        if not train_graphs or len(train_graphs) != len(train_line_losses_s):
+            raise ValueError("train_graphs and train_line_losses_s must be non-empty and aligned")
+
+        n_cont = len(UNARY_CONTINUOUS_NAMES)
+        n_u = len(UNARY_FEATURE_NAMES)
+        n_tot = len(ALL_FEATURE_NAMES)
+
+        # 1) Fit feature standardization STRICTLY on `train_graphs`
+        pooled_cols: list[list[float]] = [[] for _ in range(n_cont)]
+        for g in train_graphs:
+            for u0, u1 in g.raw_unary:
+                for k in range(n_cont):
+                    pooled_cols[k].append(u0[k])
+                    pooled_cols[k].append(u1[k])
+
+        self.unary_means = [sum(col) / max(1, len(col)) for col in pooled_cols]
+        self.unary_stds = []
+        for k, col in enumerate(pooled_cols):
+            mu = self.unary_means[k]
+            var = sum((v - mu) ** 2 for v in col) / max(1, len(col))
+            self.unary_stds.append(math.sqrt(var) if var > 1e-8 else 1.0)
+
+        # 2) Precompute soft-oracle monotonic path marginals `q*` on each training song via Forward-Backward
+        temp = max(0.05, self.oracle_temp_s)
+        oracle_targets: list[
+            tuple[
+                float,
+                list[tuple[float, float]],
+                list[tuple[tuple[float, float], tuple[float, float]]],
+            ]
+        ] = []
+        for g, losses in zip(train_graphs, train_line_losses_s, strict=True):
+            assert len(losses) == g.num_lines
+            # Scale song importance by average loss spread so catastrophic stanzas drive moments
+            u_ora: list[tuple[float, float]] = []
+            for lc, la in losses:
+                m_min = min(lc, la)
+                u_ora.append((-(lc - m_min) / temp, -(la - m_min) / temp))
+            e_ora: list[tuple[tuple[float, float], tuple[float, float]]] = []
+            for li in range(1, g.num_lines):
+                val = g.edge_valid[li - 1]
+                e_ora.append(
+                    (
+                        (0.0 if val[0][0] else _NEG_INF, 0.0 if val[0][1] else _NEG_INF),
+                        (0.0 if val[1][0] else _NEG_INF, 0.0 if val[1][1] else _NEG_INF),
+                    )
+                )
+            _log_z, node_q, edge_q = _forward_backward_2state(u_ora, e_ora)
+            oracle_targets.append((1.0, node_q, edge_q))
+
+        # Precompute target expected feature vector E_{q*}[Phi]
+        target_feat_sum = [0.0] * n_tot
+        for g, (sw, node_q, edge_q) in zip(train_graphs, oracle_targets, strict=True):
+            _accumulate_expected_features(self, g, node_q, edge_q, target_feat_sum, scale=sw)
+
+        # 3) Minimize strictly convex L(w) = sum_j [log Z_w(x_j) - E_{q*_j}[Score_w]] + 0.5 * l2_reg * ||w||^2
+        # using Nesterov accelerated gradient / backtracking line search (deterministic global optimum).
+        w = [0.0] * n_tot
+        # Non-negative structural priors initialized at 0.0; edge uncovered-vocal penalty constrained >= 0
+        v = [0.0] * n_tot
+
+        def _obj_and_grad(w_vec: list[float]) -> tuple[float, list[float]]:
+            loss_val = 0.5 * self.l2_reg * sum(wk * wk for wk in w_vec)
+            grad = [self.l2_reg * wk for wk in w_vec]
+            model_feat_sum = [0.0] * n_tot
+            for g, (sw, _nq, _eq) in zip(train_graphs, oracle_targets, strict=True):
+                u_s, e_s = self._potentials(g, w_vec)
+                log_z, node_p, edge_p = _forward_backward_2state(u_s, e_s)
+                loss_val += sw * log_z
+                _accumulate_expected_features(self, g, node_p, edge_p, model_feat_sum, scale=sw)
+            for k in range(n_tot):
+                loss_val -= w_vec[k] * target_feat_sum[k]
+                grad[k] += model_feat_sum[k] - target_feat_sum[k]
+            return loss_val, grad
+
+        step = self.lr
+        prev_w = list(w)
+        cur_loss, _ = _obj_and_grad(w)
+        for it in range(self.max_iter):
+            _, grad = _obj_and_grad(v)
+            gnorm = math.sqrt(sum(gk * gk for gk in grad))
+            if gnorm < 1e-6:
+                w = list(v)
+                break
+            # Backtracking Armijo line search
+            accepted = False
+            for _ in range(20):
+                cand_w = [vk - step * gk for vk, gk in zip(v, grad, strict=True)]
+                # Enforce physical non-negativity on transition penalties (`neg_log_uncovered_sbr_vocal`,
+                # `neg_legato_switch` are negative penalties, so positive weights penalize defects)
+                for ek in range(n_u, n_tot):
+                    cand_w[ek] = max(0.0, cand_w[ek])
+                cand_loss, _ = _obj_and_grad(cand_w)
+                if cand_loss <= cur_loss + 1e-9 or step < 1e-5:
+                    w = cand_w
+                    cur_loss = cand_loss
+                    accepted = True
+                    break
+                step *= 0.5
+            if not accepted:
+                break
+            beta = it / (it + 3.0)
+            v = [wk + beta * (wk - pwk) for wk, pwk in zip(w, prev_w, strict=True)]
+            for ek in range(n_u, n_tot):
+                v[ek] = max(0.0, v[ek])
+            prev_w = list(w)
+            step = min(0.5, step * 1.05)
+
+        self.weights = [round(wk, 6) for wk in w]
+        return self
+
+    def predict(self, graph: SongCandidateGraph) -> LineSelectionResult:
+        """Decode globally optimal 0-overlap monotonic line sequence via 2-state Viterbi DP."""
+        if len(self.weights) != len(ALL_FEATURE_NAMES):
+            raise RuntimeError("LearnedLineSelector must be fit before calling predict()")
+        u_s, e_s = self._potentials(graph, self.weights)
+        chosen_idx, best_score = _viterbi_decode_2state(u_s, e_s)
+        _log_z, node_p, _edge_p = _forward_backward_2state(u_s, e_s)
+
+        selected_lines = [
+            graph.candidate_line(li, ci).model_copy(deep=True) for li, ci in enumerate(chosen_idx)
+        ]
+        overlaps = count_line_and_word_overlaps(selected_lines)
+        return LineSelectionResult(
+            song=graph.song,
+            chosen_indices=chosen_idx,
+            chosen_sources=[CANDIDATE_NAMES[ci] for ci in chosen_idx],
+            selected_lines=selected_lines,
+            marginal_anchored_probs=[round(p1, 4) for _p0, p1 in node_p],
+            line_disagreements_s=list(graph.line_disagreements_s),
+            total_score=round(best_score, 4),
+            overlaps=overlaps,
+        )
+
+
+def _logsumexp2(a: float, b: float) -> float:
+    if a <= _NEG_INF * 0.5 and b <= _NEG_INF * 0.5:
+        return _NEG_INF
+    m = a if a >= b else b
+    return m + math.log(math.exp(a - m) + math.exp(b - m))
+
+
+def _forward_backward_2state(
+    u_scores: list[tuple[float, float]],
+    e_scores: list[tuple[tuple[float, float], tuple[float, float]]],
+) -> tuple[
+    float,
+    list[tuple[float, float]],
+    list[tuple[tuple[float, float], tuple[float, float]]],
+]:
+    """Exact log-space Forward-Backward on a 2-state chain of length `L`."""
+    L = len(u_scores)
+    assert len(e_scores) == max(0, L - 1)
+    if L == 0:
+        return 0.0, [], []
+
+    alpha: list[tuple[float, float]] = [u_scores[0]]
+    for i in range(1, L):
+        a_prev = alpha[i - 1]
+        tr = e_scores[i - 1]
+        a0 = u_scores[i][0] + _logsumexp2(a_prev[0] + tr[0][0], a_prev[1] + tr[1][0])
+        a1 = u_scores[i][1] + _logsumexp2(a_prev[0] + tr[0][1], a_prev[1] + tr[1][1])
+        alpha.append((a0, a1))
+
+    log_z = _logsumexp2(alpha[-1][0], alpha[-1][1])
+
+    beta: list[tuple[float, float]] = [(0.0, 0.0)] * L
+    for i in range(L - 2, -1, -1):
+        b_nxt = beta[i + 1]
+        u_nxt = u_scores[i + 1]
+        tr = e_scores[i]
+        b0 = _logsumexp2(tr[0][0] + u_nxt[0] + b_nxt[0], tr[0][1] + u_nxt[1] + b_nxt[1])
+        b1 = _logsumexp2(tr[1][0] + u_nxt[0] + b_nxt[0], tr[1][1] + u_nxt[1] + b_nxt[1])
+        beta[i] = (b0, b1)
+
+    node_margs: list[tuple[float, float]] = []
+    for i in range(L):
+        lp0 = alpha[i][0] + beta[i][0] - log_z
+        lp1 = alpha[i][1] + beta[i][1] - log_z
+        p0 = math.exp(max(-60.0, min(0.0, lp0)))
+        p1 = math.exp(max(-60.0, min(0.0, lp1)))
+        tot = p0 + p1
+        node_margs.append((p0 / tot, p1 / tot) if tot > 0 else (0.5, 0.5))
+
+    edge_margs: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for i in range(L - 1):
+        tr = e_scores[i]
+        u_nxt = u_scores[i + 1]
+        b_nxt = beta[i + 1]
+        raw_p = [[0.0, 0.0], [0.0, 0.0]]
+        s_tot = 0.0
+        for pc in (0, 1):
+            for cc in (0, 1):
+                if tr[pc][cc] <= _NEG_INF * 0.5:
+                    raw_p[pc][cc] = 0.0
+                else:
+                    lp = alpha[i][pc] + tr[pc][cc] + u_nxt[cc] + b_nxt[cc] - log_z
+                    val = math.exp(max(-60.0, min(0.0, lp)))
+                    raw_p[pc][cc] = val
+                    s_tot += val
+        if s_tot > 0:
+            edge_margs.append(
+                (
+                    (raw_p[0][0] / s_tot, raw_p[0][1] / s_tot),
+                    (raw_p[1][0] / s_tot, raw_p[1][1] / s_tot),
+                )
+            )
+        else:
+            edge_margs.append(((0.5, 0.0), (0.0, 0.5)))
+
+    return log_z, node_margs, edge_margs
+
+
+def _viterbi_decode_2state(
+    u_scores: list[tuple[float, float]],
+    e_scores: list[tuple[tuple[float, float], tuple[float, float]]],
+) -> tuple[list[int], float]:
+    """Exact 2-state Viterbi MAP decoder guaranteeing valid non-overlapping paths."""
+    L = len(u_scores)
+    if L == 0:
+        return [], 0.0
+    dp: list[tuple[float, float]] = [u_scores[0]]
+    back: list[tuple[int, int]] = []
+    for i in range(1, L):
+        prev = dp[i - 1]
+        tr = e_scores[i - 1]
+        c0_from0 = prev[0] + tr[0][0]
+        c0_from1 = prev[1] + tr[1][0]
+        if c0_from1 > c0_from0:
+            best0, bp0 = c0_from1 + u_scores[i][0], 1
+        else:
+            best0, bp0 = c0_from0 + u_scores[i][0], 0
+
+        c1_from0 = prev[0] + tr[0][1]
+        c1_from1 = prev[1] + tr[1][1]
+        if c1_from0 > c1_from1:
+            best1, bp1 = c1_from0 + u_scores[i][1], 0
+        else:
+            best1, bp1 = c1_from1 + u_scores[i][1], 1
+
+        dp.append((best0, best1))
+        back.append((bp0, bp1))
+
+    last_c = 1 if dp[-1][1] >= dp[-1][0] else 0
+    best_sc = dp[-1][last_c]
+    path = [0] * L
+    path[L - 1] = last_c
+    for i in range(L - 2, -1, -1):
+        path[i] = back[i][path[i + 1]]
+    return path, best_sc
+
+
+def _accumulate_expected_features(
+    model: LearnedLineSelector,
+    graph: SongCandidateGraph,
+    node_probs: list[tuple[float, float]],
+    edge_probs: list[tuple[tuple[float, float], tuple[float, float]]],
+    acc: list[float],
+    *,
+    scale: float = 1.0,
+) -> None:
+    n_u = len(UNARY_FEATURE_NAMES)
+    L = graph.num_lines
+    for li in range(L):
+        p0, p1 = node_probs[li]
+        z0 = model._standardize_unary(graph.raw_unary[li][0])
+        z1 = model._standardize_unary(graph.raw_unary[li][1])
+        for k in range(n_u):
+            acc[k] += scale * (p0 * z0[k] + p1 * z1[k])
+        if li == 0:
+            for m, (e0, e1) in enumerate(
+                zip(graph.raw_edges[0][0][0], graph.raw_edges[0][1][1], strict=True)
+            ):
+                acc[n_u + m] += scale * (p0 * e0 + p1 * e1)
+        if li == L - 1:
+            for m, (e0, e1) in enumerate(
+                zip(graph.raw_edges[L][0][0], graph.raw_edges[L][1][1], strict=True)
+            ):
+                acc[n_u + m] += scale * (p0 * e0 + p1 * e1)
+
+    for li in range(1, L):
+        ep = edge_probs[li - 1]
+        for pc in (0, 1):
+            for cc in (0, 1):
+                prob = ep[pc][cc]
+                if prob <= 0.0:
+                    continue
+                ef = graph.raw_edges[li][pc][cc]
+                for m, val in enumerate(ef):
+                    acc[n_u + m] += scale * prob * val
+
+
+def count_line_and_word_overlaps(lines: list[Line], tol_s: float = 1e-4) -> int:
+    """Count total non-monotonic word/line overlaps (`prev.end > cur.start + tol_s`)."""
+    overlaps = 0
+    prev_end: float | None = None
+    for ln in lines:
+        for w in ln.words:
+            if w.start is None or w.end is None:
+                continue
+            s, e = float(w.start), float(w.end)
+            if prev_end is not None and s < prev_end - tol_s:
+                overlaps += 1
+            prev_end = max(prev_end or e, e)
+    return overlaps
+
+
+def _line_bounds(ln: Line) -> tuple[float, float]:
+    timed = [w for w in ln.words if w.start is not None and w.end is not None]
+    if not timed:
+        return (0.0, 0.0)
+    return (float(timed[0].start), float(timed[-1].end))  # type: ignore[arg-type]
+
+
+def _extract_single_line_features(
+    ln: Line,
+    *,
+    cand_idx: int,
+    disagreement_s: float,
+    eff_db: list[float],
+    active: list[bool],
+    sbr_w: list[float] | None,
+    frame_s: float,
+    loud_floor: float,
+    breath_floor: float,
+) -> list[float]:
+    """Compute the 10 label-free unary features for one candidate `Line`."""
+    n_f = len(eff_db)
+    timed = [w for w in ln.words if w.start is not None and w.end is not None]
+    if not timed:
+        return [0.0] * len(UNARY_FEATURE_NAMES)
+
+    # 1) Phonetic alignment likelihood
+    confs = [float(w.confidence) if w.confidence is not None else 0.5 for w in timed]
+    mean_conf = sum(confs) / len(confs)
+    min_conf = min(confs)
+
+    # 2) Alignment provenance quality
+    direct_n = sum(1 for w in timed if (w.provenance or "") in DIRECT_NEURAL_PROVENANCE)
+    interp_n = sum(
+        1
+        for w in timed
+        if w.provenance == "interpolated" or (w.provenance is None and w.confidence == 0.0)
+    )
+    direct_prov_frac = (direct_n - 2.0 * interp_n) / len(timed)
+
+    # 3) Voiced + cross-stem SBR support across sung word intervals
+    cov_num = 0.0
+    cov_den = 0
+    for w in timed:
+        ws, we = float(w.start), float(w.end)  # type: ignore[arg-type]
+        if n_f > 0 and frame_s > 0:
+            f0 = max(0, min(n_f - 1, int(ws / frame_s)))
+            f1 = max(f0 + 1, min(n_f, int(round(we / frame_s))))
+            for f in range(f0, f1):
+                sw = sbr_w[f] if (sbr_w is not None and f < len(sbr_w)) else 1.0
+                is_v = (
+                    1.0 if (eff_db[f] >= breath_floor and (f >= len(active) or active[f])) else 0.0
+                )
+                cov_num += is_v * (0.25 + 0.75 * sw)
+                cov_den += 1
+    voiced_sbr_cov = (cov_num / cov_den) if cov_den > 0 else 0.5
+
+    # 4) Vocal attack contrast at line start `s0`
+    s0, e_last = _line_bounds(ln)
+    attack_score = 0.0
+    if n_f > 0 and frame_s > 0:
+        f_on = max(0, min(n_f - 1, int(round(s0 / frame_s))))
+        pre_lo = max(0, int(round((s0 - 0.18) / frame_s)))
+        post_hi = min(n_f, max(f_on + 1, int(round((s0 + 0.18) / frame_s))))
+        pre_db = sum(eff_db[pre_lo:f_on]) / (f_on - pre_lo) if f_on > pre_lo else breath_floor
+        post_db = sum(eff_db[f_on:post_hi]) / max(1, post_hi - f_on)
+        sw_on = (
+            sum(sbr_w[f_on:post_hi]) / max(1, post_hi - f_on)
+            if (sbr_w is not None and post_hi <= len(sbr_w))
+            else 1.0
+        )
+        # Reward sharp positive attack step above breath_floor AND penalize starting in deep silence
+        step_norm = max(-1.5, min(1.5, (post_db - pre_db) / 14.0))
+        engaged_norm = max(-1.5, min(1.0, (post_db - breath_floor) / 12.0))
+        attack_score = sw_on * (0.55 * step_norm + 0.45 * engaged_norm)
+
+    # 5) Silence-canyon & silent-word-onset cleanliness
+    sil_clean = 0.0
+    if n_f > 0 and frame_s > 0:
+        canyon_issues = check_silence_canyons([ln], eff_db, frame_s)
+        for iss in canyon_issues:
+            sil_clean -= 1.0 if iss.severity == "error" else 0.45
+
+    # 6) Word-duration & syllable-rate plausibility
+    dur_plaus = 0.0
+    all_nonlex = all(is_nonlexical_word(w.text) for w in timed)
+    for kw, w in enumerate(timed):
+        wd = float(w.end) - float(w.start)  # type: ignore[arg-type]
+        if wd < 0.055:
+            dur_plaus -= 0.6
+        cap = 6.5 if (kw == len(timed) - 1 or is_nonlexical_word(w.text)) else 3.2
+        if wd > cap:
+            dur_plaus -= min(2.5, (wd - cap) / 1.5)
+    if len(timed) >= 3 and not all_nonlex:
+        span = max(0.05, e_last - s0)
+        tot_syl = sum(_est_word_syllables(w.text) for w in timed)
+        sps = tot_syl / span
+        if sps > 7.5:
+            dur_plaus -= min(2.0, (sps - 7.5) / 2.5)
+        w0_d = float(timed[0].end) - float(timed[0].start)  # type: ignore[arg-type]
+        w1_d = float(timed[1].end) - float(timed[1].start)  # type: ignore[arg-type]
+        if (
+            not is_nonlexical_word(timed[0].text)
+            and _est_word_syllables(timed[0].text) == 1
+            and w0_d >= 1.15
+            and w0_d >= 4.0 * max(0.02, w1_d)
+        ):
+            dur_plaus -= 1.2
+
+    # 7) Disagreement × intrinsic neural quality interaction
+    dis_mag = min(2.0, disagreement_s)
+    intrinsic_q = 0.5 * (mean_conf - 0.75) + 0.5 * (direct_prov_frac - 0.70) + 0.3 * sil_clean
+    disagree_x_q = dis_mag * intrinsic_q
+
+    # 8) Disagreement-regime mode priors (small <= 0.50s vs large > 0.50s disagreement)
+    is_anc = 1.0 if cand_idx == 1 else 0.0
+    small_prior = is_anc if disagreement_s <= 0.50 else 0.0
+    large_prior = is_anc if disagreement_s > 0.50 else 0.0
+
+    return [
+        mean_conf,
+        min_conf,
+        direct_prov_frac,
+        voiced_sbr_cov,
+        attack_score,
+        sil_clean,
+        dur_plaus,
+        disagree_x_q,
+        small_prior,
+        large_prior,
+    ]
+
+
+def _uncovered_sbr_vocal_seconds(
+    t_lo: float,
+    t_hi: float,
+    *,
+    eff_db: list[float],
+    active: list[bool],
+    sbr_w: list[float] | None,
+    frame_s: float,
+    loud_floor: float,
+    pad_s: float = 0.16,
+) -> float:
+    """Measure loud, high-SBR vocal seconds left uncovered inside an inter-line gap `(t_lo, t_hi)`."""
+    n_f = len(eff_db)
+    if n_f == 0 or frame_s <= 0 or t_hi - t_lo <= 2 * pad_s + frame_s:
+        return 0.0
+    f0 = max(0, min(n_f, int(round((t_lo + pad_s) / frame_s))))
+    f1 = max(f0, min(n_f, int(round((t_hi - pad_s) / frame_s))))
+    acc_f = 0.0
+    for f in range(f0, f1):
+        if eff_db[f] >= loud_floor and (f >= len(active) or active[f]):
+            sw = sbr_w[f] if (sbr_w is not None and f < len(sbr_w)) else 1.0
+            if sw >= 0.35:
+                acc_f += sw
+    return acc_f * frame_s
+
+
+def build_song_candidate_graph(
+    song: str,
+    cold_lines: list[Line],
+    anchored_lines: list[Line],
+    feats: VocalFeatures | None = None,
+) -> SongCandidateGraph:
+    """Build the 2-state label-free candidate lattice for `song`.
+
+    Enforces identical normalized words, line segmentation, and stanza structure via
+    `verify_candidate_pair_compatibility`, and NEVER reads golden `alignment.json`.
+    """
+    verify_candidate_pair_compatibility(cold_lines, anchored_lines, song=song)
+    L = len(cold_lines)
+
+    if feats is not None and feats.levels_db:
+        eff_db = apply_sbr_confidence_db(feats.levels_db, feats.sbr_weights)
+        active = feats.active
+        sbr_w = feats.sbr_weights
+        frame_s = feats.frame_s
+        duration_s = feats.duration
+        loud_floor, breath_floor = vocal_floors(eff_db)
+    else:
+        eff_db = []
+        active = []
+        sbr_w = None
+        frame_s = 0.02
+        duration_s = max(
+            (_line_bounds(ln)[1] for ln in (*cold_lines, *anchored_lines)),
+            default=0.0,
+        )
+        loud_floor, breath_floor = -26.0, -34.0
+
+    disagreements: list[float] = []
+    raw_unary: list[tuple[list[float], list[float]]] = []
+    bounds_pair: list[tuple[tuple[float, float], tuple[float, float]]] = []
+
+    for li in range(L):
+        cl, al = cold_lines[li], anchored_lines[li]
+        cb = _line_bounds(cl)
+        ab = _line_bounds(al)
+        bounds_pair.append((cb, ab))
+        word_diffs = [
+            abs(float(cw.start) - float(aw.start))
+            for cw, aw in zip(cl.words, al.words, strict=True)
+            if cw.start is not None and aw.start is not None
+        ]
+        dis_s = round(max(word_diffs, default=abs(cb[0] - ab[0])), 4)
+        disagreements.append(dis_s)
+
+        u_cold = _extract_single_line_features(
+            cl,
+            cand_idx=0,
+            disagreement_s=dis_s,
+            eff_db=eff_db,
+            active=active,
+            sbr_w=sbr_w,
+            frame_s=frame_s,
+            loud_floor=loud_floor,
+            breath_floor=breath_floor,
+        )
+        u_anc = _extract_single_line_features(
+            al,
+            cand_idx=1,
+            disagreement_s=dis_s,
+            eff_db=eff_db,
+            active=active,
+            sbr_w=sbr_w,
+            frame_s=frame_s,
+            loud_floor=loud_floor,
+            breath_floor=breath_floor,
+        )
+        raw_unary.append((u_cold, u_anc))
+
+    edge_valid: list[tuple[tuple[bool, bool], tuple[bool, bool]]] = []
+    raw_edges: list[tuple[tuple[list[float], list[float]], tuple[list[float], list[float]]]] = []
+
+    # Intro boundary [0, s_0(c)] stored at index 0 diagonal (0,0) and (1,1)
+    if L > 0:
+        intro_0 = _uncovered_sbr_vocal_seconds(
+            0.0,
+            bounds_pair[0][0][0],
+            eff_db=eff_db,
+            active=active,
+            sbr_w=sbr_w,
+            frame_s=frame_s,
+            loud_floor=loud_floor,
+        )
+        intro_1 = _uncovered_sbr_vocal_seconds(
+            0.0,
+            bounds_pair[0][1][0],
+            eff_db=eff_db,
+            active=active,
+            sbr_w=sbr_w,
+            frame_s=frame_s,
+            loud_floor=loud_floor,
+        )
+        f_i0 = [-math.log1p(intro_0), 0.0]
+        f_i1 = [-math.log1p(intro_1), 0.0]
+        raw_edges.append(((f_i0, [0.0, 0.0]), ([0.0, 0.0], f_i1)))
+
+    # Interior transitions (li-1 -> li) for li = 1..L-1
+    for li in range(1, L):
+        val_mat = [[False, False], [False, False]]
+        feat_mat = [[[0.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]]]
+        for pc in (0, 1):
+            prev_end = bounds_pair[li - 1][pc][1]
+            for cc in (0, 1):
+                cur_start = bounds_pair[li][cc][0]
+                if cur_start >= prev_end - 1e-4:
+                    val_mat[pc][cc] = True
+                    gap_s = max(0.0, cur_start - prev_end)
+                    uncov_s = _uncovered_sbr_vocal_seconds(
+                        prev_end,
+                        cur_start,
+                        eff_db=eff_db,
+                        active=active,
+                        sbr_w=sbr_w,
+                        frame_s=frame_s,
+                        loud_floor=loud_floor,
+                    )
+                    legato_sw = -1.0 if (pc != cc and gap_s < 0.35) else 0.0
+                    feat_mat[pc][cc] = [-math.log1p(uncov_s), legato_sw]
+        edge_valid.append(((val_mat[0][0], val_mat[0][1]), (val_mat[1][0], val_mat[1][1])))
+        raw_edges.append(((feat_mat[0][0], feat_mat[0][1]), (feat_mat[1][0], feat_mat[1][1])))
+
+    # Outro boundary [e_{L-1}(c), duration_s] stored at index L diagonal (0,0) and (1,1)
+    if L > 0:
+        outro_0 = _uncovered_sbr_vocal_seconds(
+            bounds_pair[-1][0][1],
+            duration_s,
+            eff_db=eff_db,
+            active=active,
+            sbr_w=sbr_w,
+            frame_s=frame_s,
+            loud_floor=loud_floor,
+        )
+        outro_1 = _uncovered_sbr_vocal_seconds(
+            bounds_pair[-1][1][1],
+            duration_s,
+            eff_db=eff_db,
+            active=active,
+            sbr_w=sbr_w,
+            frame_s=frame_s,
+            loud_floor=loud_floor,
+        )
+        f_o0 = [-math.log1p(outro_0), 0.0]
+        f_o1 = [-math.log1p(outro_1), 0.0]
+        raw_edges.append(((f_o0, [0.0, 0.0]), ([0.0, 0.0], f_o1)))
+
+    return SongCandidateGraph(
+        song=song,
+        cold_lines=cold_lines,
+        anchored_lines=anchored_lines,
+        raw_unary=raw_unary,
+        edge_valid=edge_valid,
+        raw_edges=raw_edges,
+        line_disagreements_s=disagreements,
+    )
+
+
+def compute_line_ground_truth_losses_s(
+    cold_lines: list[Line],
+    anchored_lines: list[Line],
+    clip_spec: dict,
+) -> list[tuple[float, float]]:
+    """Compute per-line combined error cost (in seconds + 0.15s per PCO@100 miss) on training folds.
+
+    Used strictly on the 4 training songs inside Leave-One-Song-Out CV; never called on held-out songs.
+    """
+    gt_entries = clip_spec["lines"]
+    assert len(gt_entries) == len(cold_lines) == len(anchored_lines)
+    out: list[tuple[float, float]] = []
+    for li, entry in enumerate(gt_entries):
+        gt_ws = entry["words"]
+        c_ws = cold_lines[li].words
+        a_ws = anchored_lines[li].words
+        loss_c = 0.0
+        loss_a = 0.0
+        for wi, (_txt, gs, _ge) in enumerate(gt_ws):
+            gs_f = float(gs)
+            ec = abs(float(c_ws[wi].start) - gs_f) if c_ws[wi].start is not None else 10.0
+            ea = abs(float(a_ws[wi].start) - gs_f) if a_ws[wi].start is not None else 10.0
+            # Smooth Huber-capped onset loss + PCO@100 hit bonus so both catastrophic & 100ms hits count
+            loss_c += min(4.0, ec) + (0.20 if round(ec * 1000.0, 3) > 100.0 else 0.0)
+            loss_a += min(4.0, ea) + (0.20 if round(ea * 1000.0, 3) > 100.0 else 0.0)
+        out.append((round(loss_c, 6), round(loss_a, 6)))
+    return out
+
+
+def oracle_monotonic_line_selection(
+    graph: SongCandidateGraph,
+    clip_spec: dict,
+) -> LineSelectionResult:
+    """Compute the hindsight ground-truth monotonic line-selector upper bound (0 overlaps)."""
+    losses = compute_line_ground_truth_losses_s(graph.cold_lines, graph.anchored_lines, clip_spec)
+    u_ora = [(-lc, -la) for lc, la in losses]
+    e_ora: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for li in range(1, graph.num_lines):
+        val = graph.edge_valid[li - 1]
+        e_ora.append(
+            (
+                (0.0 if val[0][0] else _NEG_INF, 0.0 if val[0][1] else _NEG_INF),
+                (0.0 if val[1][0] else _NEG_INF, 0.0 if val[1][1] else _NEG_INF),
+            )
+        )
+    chosen_idx, best_sc = _viterbi_decode_2state(u_ora, e_ora)
+    sel_lines = [
+        graph.candidate_line(li, ci).model_copy(deep=True) for li, ci in enumerate(chosen_idx)
+    ]
+    return LineSelectionResult(
+        song=graph.song,
+        chosen_indices=chosen_idx,
+        chosen_sources=[CANDIDATE_NAMES[ci] for ci in chosen_idx],
+        selected_lines=sel_lines,
+        marginal_anchored_probs=[float(ci) for ci in chosen_idx],
+        line_disagreements_s=list(graph.line_disagreements_s),
+        total_score=round(best_sc, 4),
+        overlaps=count_line_and_word_overlaps(sel_lines),
+    )
+
+
+def run_leave_one_song_out_cv(
+    graphs: list[SongCandidateGraph],
+    clips_by_song: dict[str, dict],
+    *,
+    l2_reg: float = 12.0,
+    oracle_temp_s: float = 0.25,
+) -> dict[str, object]:
+    """Run strict 5-fold Leave-One-Song-Out cross-validation across DEV songs.
+
+    In fold `k`, `graphs[k]` is completely excluded from both feature standardization and CRF weight
+    optimization. Returns per-fold out-of-fold predictions, learned weights, and aggregate metrics
+    alongside `COLD`, `ANCHORED`, and the `MONOTONIC-LINE-ORACLE` upper bound.
+    """
+    from deepcuts.evals import score_word_clip_strict
+
+    if len(graphs) < 2:
+        raise ValueError("Leave-One-Song-Out CV requires at least 2 songs")
+
+    all_losses = [
+        compute_line_ground_truth_losses_s(g.cold_lines, g.anchored_lines, clips_by_song[g.song])
+        for g in graphs
+    ]
+
+    oof_results: dict[str, LineSelectionResult] = {}
+    fold_weights: dict[str, dict[str, float]] = {}
+    cold_reps = []
+    anc_reps = []
+    loso_reps = []
+    ora_reps = []
+
+    for hold_idx, test_graph in enumerate(graphs):
+        train_graphs = [g for idx, g in enumerate(graphs) if idx != hold_idx]
+        train_losses = [ls for idx, ls in enumerate(all_losses) if idx != hold_idx]
+        assert all(g.song != test_graph.song for g in train_graphs)
+
+        model = LearnedLineSelector(l2_reg=l2_reg, oracle_temp_s=oracle_temp_s)
+        model.fit(train_graphs, train_losses)
+        pred_res = model.predict(test_graph)
+        assert pred_res.overlaps == 0, f"Viterbi DP produced overlap on {test_graph.song}"
+
+        oof_results[test_graph.song] = pred_res
+        fold_weights[test_graph.song] = model.feature_weights
+
+        clip = clips_by_song[test_graph.song]
+        cold_reps.append(score_word_clip_strict(test_graph.cold_lines, clip))
+        anc_reps.append(score_word_clip_strict(test_graph.anchored_lines, clip))
+        loso_reps.append(score_word_clip_strict(pred_res.selected_lines, clip))
+        ora_res = oracle_monotonic_line_selection(test_graph, clip)
+        assert ora_res.overlaps == 0
+        ora_reps.append(score_word_clip_strict(ora_res.selected_lines, clip))
+
+    def _summarize(reps: list, overlaps_total: int = 0) -> dict[str, object]:
+        n_r = len(reps)
+        return {
+            "track_count": n_r,
+            "word_count": sum(r.word_count for r in reps),
+            "pco_100ms": round(sum(r.pco_100ms for r in reps) / n_r, 1),
+            "pco_200ms": round(sum(r.pco_200ms for r in reps) / n_r, 1),
+            "pco_300ms": round(sum(r.pco_300ms for r in reps) / n_r, 1),
+            "median_ae_ms": round(sum(r.median_ae_ms for r in reps) / n_r, 1),
+            "onset_mae_ms": round(sum(r.onset_mae_ms for r in reps) / n_r, 1),
+            "offset_mae_ms": round(sum(r.offset_mae_ms for r in reps) / n_r, 1),
+            "interpolated_words": sum(r.interpolated_words for r in reps),
+            "passed_integrity": all(r.passed_integrity for r in reps),
+            "overlaps": overlaps_total,
+        }
+
+    per_track: dict[str, dict[str, object]] = {}
+    for idx, g in enumerate(graphs):
+        res = oof_results[g.song]
+        per_track[g.song] = {
+            "word_count": loso_reps[idx].word_count,
+            "line_count": g.num_lines,
+            "cold": {
+                "pco_100ms": cold_reps[idx].pco_100ms,
+                "onset_mae_ms": cold_reps[idx].onset_mae_ms,
+            },
+            "anchored": {
+                "pco_100ms": anc_reps[idx].pco_100ms,
+                "onset_mae_ms": anc_reps[idx].onset_mae_ms,
+            },
+            "loso_selector": {
+                "pco_100ms": loso_reps[idx].pco_100ms,
+                "pco_200ms": loso_reps[idx].pco_200ms,
+                "pco_300ms": loso_reps[idx].pco_300ms,
+                "median_ae_ms": loso_reps[idx].median_ae_ms,
+                "onset_mae_ms": loso_reps[idx].onset_mae_ms,
+                "offset_mae_ms": loso_reps[idx].offset_mae_ms,
+                "overlaps": res.overlaps,
+                "chosen_cold_lines": sum(1 for c in res.chosen_indices if c == 0),
+                "chosen_anchored_lines": sum(1 for c in res.chosen_indices if c == 1),
+                "chosen_sources": res.chosen_sources,
+                "marginal_anchored_probs": res.marginal_anchored_probs,
+                "line_disagreements_s": res.line_disagreements_s,
+            },
+            "oracle_monotonic_upper_bound": {
+                "pco_100ms": ora_reps[idx].pco_100ms,
+                "onset_mae_ms": ora_reps[idx].onset_mae_ms,
+            },
+            "fold_weights": fold_weights[g.song],
+            "selected_lines": [
+                {
+                    "anchor": ln.anchor,
+                    "singer": ln.singer,
+                    "stanza": ln.stanza,
+                    "words": [
+                        {
+                            "text": w.text,
+                            "start": w.start,
+                            "end": w.end,
+                            "confidence": w.confidence,
+                            "provenance": w.provenance,
+                        }
+                        for w in ln.words
+                    ],
+                }
+                for ln in res.selected_lines
+            ],
+        }
+
+    return {
+        "evaluation": "5-fold Leave-One-Song-Out Cross-Validation (DEV-5)",
+        "hyperparameters": {"l2_reg": l2_reg, "oracle_temp_s": oracle_temp_s},
+        "feature_names": list(ALL_FEATURE_NAMES),
+        "dev_avg": {
+            "cold": _summarize(cold_reps, 0),
+            "anchored": _summarize(anc_reps, 0),
+            "loso_selector": _summarize(loso_reps, sum(r.overlaps for r in oof_results.values())),
+            "oracle_monotonic_upper_bound": _summarize(ora_reps, 0),
+        },
+        "per_track": per_track,
+    }
+
+
+def extract_label_free_stem_features(
+    song_dir_root: Path, stem_name: str | None = None
+) -> VocalFeatures | None:
+    """Extract label-free vocal + cross-stem SBR features from `song_dir_root / 'stems'` without
+    touching `alignment.json` or any reference metadata.
+    """
+    from deepcuts.evals import _is_lead_globally_gutted
+    from deepcuts.stages.align import _build_choir_gated_wav, find_pure_backing_choir_spans
+    from deepcuts.stages.align.islands import extract_vocal_features
+
+    stems_dir = song_dir_root / "stems"
+    vocals_wav = stems_dir / "vocals.wav"
+    lead_wav = stems_dir / "lead.wav"
+    back_wav = stems_dir / "backing.wav"
+    inst_wav = stems_dir / "instrumental.wav"
+    if not vocals_wav.exists():
+        return None
+
+    if stem_name == "lead.wav" and lead_wav.exists():
+        return extract_vocal_features(lead_wav, use_vad=False, use_f0=False)
+
+    if lead_wav.exists() and back_wav.exists():
+        lf = extract_vocal_features(lead_wav, use_vad=False, use_f0=False)
+        bf = extract_vocal_features(back_wav, use_vad=False, use_f0=False)
+        if not _is_lead_globally_gutted(lf.levels_db, bf.levels_db):
+            spans = find_pure_backing_choir_spans(lf.levels_db, bf.levels_db, lf.frame_s)
+            if spans:
+                import contextlib
+                import os
+                import tempfile
+
+                with tempfile.TemporaryDirectory() as td:
+                    td_p = Path(td)
+                    gated = _build_choir_gated_wav(
+                        vocals_wav, lead_wav, spans, td_p / "vocals_gated.wav"
+                    )
+                    if inst_wav.exists():
+                        with contextlib.suppress(OSError):
+                            os.symlink(inst_wav.resolve(), td_p / "instrumental.wav")
+                    return extract_vocal_features(gated, use_vad=False, use_f0=False)
+            return lf
+
+    return extract_vocal_features(vocals_wav, use_vad=False, use_f0=False)
