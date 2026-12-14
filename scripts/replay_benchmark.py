@@ -275,13 +275,29 @@ def score_runs(
             }
             reps = []
             struct_pass_count = 0
+            acoustic_pass_count = 0
+            tot_ac_err = 0
+            tot_ac_warn = 0
+            tot_s_ok = 0
+            tot_s_tot = 0
+            tot_e_ok = 0
+            tot_e_tot = 0
+            tot_b_ok = 0
+            tot_b_tot = 0
             agg_prov: dict[str, int] = {}
 
             for clip in clips:
                 sname = str(clip["song"])
                 sd = resolve_song(sname, cfg.library_path)
                 tr_raw = raw["tracks"].get(sname, {})
+                prev_m = tr_raw.get("metrics") or {}
                 raw_lines = tr_raw.get("lines")
+                eff_aligner = tr_raw.get("aligner") or prev_m.get("aligner") or "qwen3"
+                eff_stem = tr_raw.get("stem") or prev_m.get("stem") or "vocals.wav"
+                eff_strategy = tr_raw.get("strategy") or prev_m.get("strategy") or "global"
+                eff_offset = (
+                    tr_raw["lrc_offset"] if "lrc_offset" in tr_raw else prev_m.get("lrc_offset")
+                )
                 if raw_lines is not None:
                     pred_lines = [
                         Line(
@@ -294,30 +310,48 @@ def score_runs(
                     ]
                     aln_obj = Alignment(
                         lines=pred_lines,
-                        aligner=tr_raw.get("aligner", "qwen3"),
-                        stem=tr_raw.get("stem", "vocals.wav"),
-                        strategy=tr_raw.get("strategy", "global"),
-                        lrc_offset=tr_raw.get("lrc_offset"),
+                        aligner=eff_aligner,
+                        stem=eff_stem,
+                        strategy=eff_strategy,
+                        lrc_offset=eff_offset,
                         non_vocal_spans=sd.load_alignment().non_vocal_spans,
                     )
                     eval_res = evaluate_song(
                         sd, specs_by_song[sname], check_stems=True, alignment_override=aln_obj
                     )
                     struct_ok = eval_res.passed
+                    ac_ok = eval_res.acoustic_health_passed
+                    ac_err_n = eval_res.acoustic_error_count
+                    ac_warn_n = eval_res.acoustic_warn_count
                     struct_issues = [
                         f"L{iss.line_idx + 1}:{iss.code}({iss.severity})" for iss in eval_res.issues
                     ]
-                    anchors_ok = sum(1 for r in eval_res.line_results if r.passed)
-                    anchors_tot = len(eval_res.line_results)
+                    s_ok, s_tot = eval_res.line_starts_passed
+                    e_ok, e_tot = eval_res.line_ends_passed
+                    anchors_ok, anchors_tot = eval_res.line_boundaries_passed
                 else:
                     pred_lines = None
                     struct_ok = False
+                    ac_ok = False
+                    ac_err_n = 1
+                    ac_warn_n = 0
                     struct_issues = ["missing_prediction"]
-                    anchors_ok = 0
-                    anchors_tot = len(specs_by_song[sname].lines)
+                    s_ok = e_ok = anchors_ok = 0
+                    s_tot = anchors_tot = len(specs_by_song[sname].lines)
+                    e_tot = sum(1 for gl in specs_by_song[sname].lines if gl.end is not None)
 
                 if struct_ok:
                     struct_pass_count += 1
+                if ac_ok:
+                    acoustic_pass_count += 1
+                tot_ac_err += ac_err_n
+                tot_ac_warn += ac_warn_n
+                tot_s_ok += s_ok
+                tot_s_tot += s_tot
+                tot_e_ok += e_ok
+                tot_e_tot += e_tot
+                tot_b_ok += anchors_ok
+                tot_b_tot += anchors_tot
 
                 rep = score_word_clip_strict(pred_lines, clip)
                 reps.append(rep)
@@ -339,12 +373,17 @@ def score_runs(
                         "extra_words": rep.extra_words,
                         "provenance_counts": rep.provenance_counts,
                         "passed_integrity": rep.passed_integrity,
+                        "acoustic_health_passed": ac_ok,
+                        "acoustic_error_count": ac_err_n,
+                        "acoustic_warn_count": ac_warn_n,
+                        "line_starts_passed": f"{s_ok}/{s_tot}",
+                        "line_ends_passed": f"{e_ok}/{e_tot}",
                         "structural_passed": struct_ok,
                         "structural_anchors": f"{anchors_ok}/{anchors_tot}",
                         "structural_issues": struct_issues,
-                        "lrc_offset": tr_raw.get("lrc_offset"),
-                        "stem": tr_raw.get("stem"),
-                        "strategy": tr_raw.get("strategy"),
+                        "lrc_offset": eff_offset,
+                        "stem": eff_stem,
+                        "strategy": eff_strategy,
                     },
                     "lines": raw_lines,
                 }
@@ -362,6 +401,12 @@ def score_runs(
                 "pco_300ms": round(sum(r.pco_300ms for r in reps) / n_r, 1),
                 "interpolated_words": sum(r.interpolated_words for r in reps),
                 "passed_integrity": all(r.passed_integrity for r in reps),
+                "acoustic_tracks_passed": f"{acoustic_pass_count}/{n_r}",
+                "acoustic_error_count": tot_ac_err,
+                "acoustic_warn_count": tot_ac_warn,
+                "line_starts_passed": f"{tot_s_ok}/{tot_s_tot}",
+                "line_ends_passed": f"{tot_e_ok}/{tot_e_tot}",
+                "line_boundaries_passed": f"{tot_b_ok}/{tot_b_tot}",
                 "structural_tracks_passed": f"{struct_pass_count}/{n_r}",
                 "provenance_counts": agg_prov,
             }
@@ -404,6 +449,11 @@ def main() -> None:
         help="Comma-separated benchmark modes to run",
     )
     parser.add_argument("--title", type=str, default=None, help="Optional Markdown report title")
+    parser.add_argument(
+        "--score-only",
+        action="store_true",
+        help="Recompute metrics, summary_ledger.json, and README.md from existing saved run JSONs without launching workers.",
+    )
     args = parser.parse_args()
 
     mode_map = dict(DEFAULT_MODES)
@@ -420,20 +470,21 @@ def main() -> None:
         commits.append((sha, (REPO_ROOT / "src").resolve()))
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    python_bin = REPO_ROOT / ".venv" / "bin" / "python"
     t0 = time.monotonic()
-    failures = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(commits))) as pool:
-        futs = [
-            pool.submit(run_commit_worker, python_bin, sha, src, args.out_dir, modes)
-            for sha, src in commits
-        ]
-        for fut in concurrent.futures.as_completed(futs):
-            sha, rc, _ = fut.result()
-            if rc != 0:
-                failures.append((sha, rc))
-    if failures:
-        raise SystemExit(f"Workers failed: {failures}")
+    if not args.score_only:
+        python_bin = REPO_ROOT / ".venv" / "bin" / "python"
+        failures = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(commits))) as pool:
+            futs = [
+                pool.submit(run_commit_worker, python_bin, sha, src, args.out_dir, modes)
+                for sha, src in commits
+            ]
+            for fut in concurrent.futures.as_completed(futs):
+                sha, rc, _ = fut.result()
+                if rc != 0:
+                    failures.append((sha, rc))
+        if failures:
+            raise SystemExit(f"Workers failed: {failures}")
     score_runs(commits, args.out_dir, modes, title=args.title)
     print(f"Completed replay & JSON->Markdown report in {time.monotonic() - t0:.1f}s")
 

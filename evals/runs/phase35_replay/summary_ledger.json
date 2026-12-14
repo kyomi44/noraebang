@@ -13,6 +13,12 @@
         "pco_300ms": 91.4,
         "interpolated_words": 0,
         "passed_integrity": true,
+        "acoustic_tracks_passed": "3/5",
+        "acoustic_error_count": 3,
+        "acoustic_warn_count": 39,
+        "line_starts_passed": "115/132",
+        "line_ends_passed": "108/132",
+        "line_boundaries_passed": "94/132",
         "structural_tracks_passed": "0/5",
         "provenance_counts": {
           "qwen3": 89,
@@ -49,6 +55,11 @@
             "canyon_clamp": 1
           },
           "passed_integrity": true,
+          "acoustic_health_passed": false,
+          "acoustic_error_count": 1,
+          "acoustic_warn_count": 1,
+          "line_starts_passed": "14/19",
+          "line_ends_passed": "12/19",
           "structural_passed": false,
           "structural_anchors": "9/19",
           "structural_issues": [
@@ -81,6 +92,11 @@
             "prosody_repair": 15
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 15,
+          "line_starts_passed": "47/48",
+          "line_ends_passed": "43/48",
           "structural_passed": false,
           "structural_anchors": "42/48",
           "structural_issues": [
@@ -122,6 +138,11 @@
             "qwen3": 6
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 14,
+          "line_starts_passed": "16/17",
+          "line_ends_passed": "14/17",
           "structural_passed": false,
           "structural_anchors": "14/17",
           "structural_issues": [
@@ -164,6 +185,11 @@
             "prosody_repair": 5
           },
           "passed_integrity": true,
+          "acoustic_health_passed": false,
+          "acoustic_error_count": 2,
+          "acoustic_warn_count": 7,
+          "line_starts_passed": "12/16",
+          "line_ends_passed": "13/16",
           "structural_passed": false,
           "structural_anchors": "9/16",
           "structural_issues": [
@@ -205,6 +231,11 @@
             "formant_nonlex": 3
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 2,
+          "line_starts_passed": "26/32",
+          "line_ends_passed": "26/32",
           "structural_passed": false,
           "structural_anchors": "20/32",
           "structural_issues": [
@@ -230,6 +261,12 @@
         "pco_300ms": 91.4,
         "interpolated_words": 0,
         "passed_integrity": true,
+        "acoustic_tracks_passed": "3/5",
+        "acoustic_error_count": 3,
+        "acoustic_warn_count": 39,
+        "line_starts_passed": "115/132",
+        "line_ends_passed": "108/132",
+        "line_boundaries_passed": "94/132",
         "structural_tracks_passed": "0/5",
         "provenance_counts": {
           "qwen3": 89,
@@ -266,6 +303,11 @@
             "canyon_clamp": 1
           },
           "passed_integrity": true,
+          "acoustic_health_passed": false,
+          "acoustic_error_count": 1,
+          "acoustic_warn_count": 1,
+          "line_starts_passed": "14/19",
+          "line_ends_passed": "12/19",
           "structural_passed": false,
           "structural_anchors": "9/19",
           "structural_issues": [
@@ -298,6 +340,11 @@
             "prosody_repair": 15
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 15,
+          "line_starts_passed": "47/48",
+          "line_ends_passed": "43/48",
           "structural_passed": false,
           "structural_anchors": "42/48",
           "structural_issues": [
@@ -339,6 +386,11 @@
             "qwen3": 6
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 14,
+          "line_starts_passed": "16/17",
+          "line_ends_passed": "14/17",
           "structural_passed": false,
           "structural_anchors": "14/17",
           "structural_issues": [
@@ -381,6 +433,11 @@
             "prosody_repair": 5
           },
           "passed_integrity": true,
+          "acoustic_health_passed": false,
+          "acoustic_error_count": 2,
+          "acoustic_warn_count": 7,
+          "line_starts_passed": "12/16",
+          "line_ends_passed": "13/16",
           "structural_passed": false,
           "structural_anchors": "9/16",
           "structural_issues": [
@@ -422,6 +479,11 @@
             "formant_nonlex": 3
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 2,
+          "line_starts_passed": "26/32",
+          "line_ends_passed": "26/32",
           "structural_passed": false,
           "structural_anchors": "20/32",
           "structural_issues": [
@@ -447,6 +509,12 @@
         "pco_300ms": 90.9,
         "interpolated_words": 0,
         "passed_integrity": true,
+        "acoustic_tracks_passed": "4/5",
+        "acoustic_error_count": 2,
+        "acoustic_warn_count": 39,
+        "line_starts_passed": "114/132",
+        "line_ends_passed": "111/132",
+        "line_boundaries_passed": "96/132",
         "structural_tracks_passed": "0/5",
         "provenance_counts": {
           "qwen3": 95,
@@ -481,6 +549,11 @@
             "formant_nonlex": 12
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 1,
+          "line_starts_passed": "14/19",
+          "line_ends_passed": "12/19",
           "structural_passed": false,
           "structural_anchors": "9/19",
           "structural_issues": [
@@ -513,6 +586,11 @@
             "prosody_repair": 15
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 15,
+          "line_starts_passed": "47/48",
+          "line_ends_passed": "44/48",
           "structural_passed": false,
           "structural_anchors": "43/48",
           "structural_issues": [
@@ -554,6 +632,11 @@
             "qwen3": 6
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 14,
+          "line_starts_passed": "16/17",
+          "line_ends_passed": "14/17",
           "structural_passed": false,
           "structural_anchors": "14/17",
           "structural_issues": [
@@ -596,6 +679,11 @@
             "prosody_repair": 5
           },
           "passed_integrity": true,
+          "acoustic_health_passed": false,
+          "acoustic_error_count": 2,
+          "acoustic_warn_count": 7,
+          "line_starts_passed": "12/16",
+          "line_ends_passed": "13/16",
           "structural_passed": false,
           "structural_anchors": "9/16",
           "structural_issues": [
@@ -635,6 +723,11 @@
             "formant_nonlex": 3
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 2,
+          "line_starts_passed": "25/32",
+          "line_ends_passed": "28/32",
           "structural_passed": false,
           "structural_anchors": "21/32",
           "structural_issues": [
@@ -660,6 +753,12 @@
         "pco_300ms": 90.3,
         "interpolated_words": 0,
         "passed_integrity": true,
+        "acoustic_tracks_passed": "4/5",
+        "acoustic_error_count": 1,
+        "acoustic_warn_count": 38,
+        "line_starts_passed": "107/132",
+        "line_ends_passed": "99/132",
+        "line_boundaries_passed": "82/132",
         "structural_tracks_passed": "0/5",
         "provenance_counts": {
           "qwen3": 104,
@@ -696,6 +795,11 @@
             "acoustic_invariant": 1
           },
           "passed_integrity": true,
+          "acoustic_health_passed": false,
+          "acoustic_error_count": 1,
+          "acoustic_warn_count": 1,
+          "line_starts_passed": "13/19",
+          "line_ends_passed": "13/19",
           "structural_passed": false,
           "structural_anchors": "10/19",
           "structural_issues": [
@@ -730,6 +834,11 @@
             "acoustic_invariant": 8
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 16,
+          "line_starts_passed": "40/48",
+          "line_ends_passed": "33/48",
           "structural_passed": false,
           "structural_anchors": "27/48",
           "structural_issues": [
@@ -772,6 +881,11 @@
             "qwen3": 6
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 14,
+          "line_starts_passed": "16/17",
+          "line_ends_passed": "16/17",
           "structural_passed": false,
           "structural_anchors": "15/17",
           "structural_issues": [
@@ -814,6 +928,11 @@
             "acoustic_invariant": 2
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 7,
+          "line_starts_passed": "12/16",
+          "line_ends_passed": "12/16",
           "structural_passed": false,
           "structural_anchors": "9/16",
           "structural_issues": [
@@ -851,6 +970,11 @@
             "formant_nonlex": 3
           },
           "passed_integrity": true,
+          "acoustic_health_passed": true,
+          "acoustic_error_count": 0,
+          "acoustic_warn_count": 0,
+          "line_starts_passed": "26/32",
+          "line_ends_passed": "25/32",
           "structural_passed": false,
           "structural_anchors": "21/32",
           "structural_issues": [],

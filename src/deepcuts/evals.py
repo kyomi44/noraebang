@@ -98,6 +98,10 @@ class LineCheckResult:
     end_err_ms: float | None
     passed: bool
     note: str = ""
+    expected_end: float | None = None
+    actual_end: float | None = None
+    start_passed: bool = False
+    end_passed: bool | None = None
 
 
 @dataclass
@@ -114,16 +118,45 @@ class EvalResult:
         return round(sum(errs) / len(errs), 1) if errs else None
 
     @property
+    def end_mae_ms(self) -> float | None:
+        errs = [r.end_err_ms for r in self.line_results if r.end_err_ms is not None]
+        return round(sum(errs) / len(errs), 1) if errs else None
+
+    @property
     def max_err_ms(self) -> float | None:
         errs = [r.start_err_ms for r in self.line_results if r.start_err_ms is not None]
         return round(max(errs), 1) if errs else None
 
     @property
-    def passed(self) -> bool:
+    def acoustic_error_count(self) -> int:
+        return sum(1 for x in self.issues if x.severity == "error")
+
+    @property
+    def acoustic_warn_count(self) -> int:
+        return sum(1 for x in self.issues if x.severity == "warn")
+
+    @property
+    def line_starts_passed(self) -> tuple[int, int]:
+        return (sum(1 for r in self.line_results if r.start_passed), len(self.line_results))
+
+    @property
+    def line_ends_passed(self) -> tuple[int, int]:
+        checked = [
+            r for r in self.line_results if r.expected_end is not None or r.end_passed is not None
+        ]
+        return (sum(1 for r in checked if r.end_passed), len(checked))
+
+    @property
+    def line_boundaries_passed(self) -> tuple[int, int]:
+        return (sum(1 for r in self.line_results if r.passed), len(self.line_results))
+
+    @property
+    def acoustic_health_passed(self) -> bool:
+        """True when zero-label Tier-1 structural and Tier-2 acoustic checks pass (independent of
+        reference line-start / line-end tolerances).
+        """
         if self.skipped:
             return True
-        if any(not r.passed for r in self.line_results):
-            return False
         counts = {
             "split_line": sum(1 for x in self.issues if x.code == "split_line"),
             "crammed_line": sum(1 for x in self.issues if x.code == "crammed_line"),
@@ -161,6 +194,14 @@ class EvalResult:
             return False
         gated_codes = set(counts.keys())
         return not any(x.severity == "error" and x.code not in gated_codes for x in self.issues)
+
+    @property
+    def passed(self) -> bool:
+        if self.skipped:
+            return True
+        if any(not r.passed for r in self.line_results):
+            return False
+        return self.acoustic_health_passed
 
 
 # ---- Tier 1: Pure alignment invariants -------------------------------------------------
@@ -451,6 +492,22 @@ def is_holdout_song(song_name: str, holdouts: set[str] | None = None) -> bool:
     return any(q == h.lower() or h.lower() in q for h in locked)
 
 
+def enforce_holdout_unlocked(
+    song_name: str,
+    *,
+    unlock_holdouts: bool = False,
+    holdouts: set[str] | None = None,
+) -> None:
+    """Raise `DeepcutsError` if resolved `song_name` is a locked holdout and not explicitly unlocked."""
+    from deepcuts.errors import DeepcutsError
+
+    if not unlock_holdouts and is_holdout_song(song_name, holdouts):
+        raise DeepcutsError(
+            f"Holdout track {song_name!r} is locked in evals/holdouts.json; "
+            "pass --unlock-holdouts only during authorized holdout validation."
+        )
+
+
 def load_benchmark_manifest(manifest_path: Path | None = None) -> dict | None:
     """Load `evals/benchmark_manifest.json` if present."""
     import json
@@ -513,8 +570,11 @@ def evaluate_song(
     *,
     check_stems: bool = True,
     alignment_override: Alignment | None = None,
+    unlock_holdouts: bool = False,
+    holdouts: set[str] | None = None,
 ) -> EvalResult:
     """Evaluate a song's alignment.json (or an in-memory `alignment_override`) against a GoldenSpec."""
+    enforce_holdout_unlocked(song.name, unlock_holdouts=unlock_holdouts, holdouts=holdouts)
     if alignment_override is None and not song.alignment_path.exists():
         return EvalResult(spec=spec, song_name=song.name, skipped="not aligned yet")
     aln = alignment_override if alignment_override is not None else song.load_alignment()
@@ -554,7 +614,19 @@ def evaluate_song(
         idx = gl.line - 1
         if idx < 0 or idx >= len(aln.lines):
             line_results.append(
-                LineCheckResult(gl.line, gl.start, None, None, None, False, "line out of range")
+                LineCheckResult(
+                    gl.line,
+                    gl.start,
+                    None,
+                    None,
+                    None,
+                    False,
+                    "line out of range",
+                    expected_end=gl.end,
+                    actual_end=None,
+                    start_passed=False,
+                    end_passed=False if gl.end is not None else None,
+                )
             )
             continue
         ln = aln.lines[idx]
@@ -568,17 +640,35 @@ def evaluate_song(
                     None,
                     False,
                     f"text mismatch: expected {gl.text_contains!r}, got {ln.text!r}",
+                    expected_end=gl.end,
+                    actual_end=ln.end,
+                    start_passed=False,
+                    end_passed=False if gl.end is not None else None,
                 )
             )
             continue
         if ln.start is None or ln.end is None:
             line_results.append(
-                LineCheckResult(gl.line, gl.start, None, None, None, False, "untimed")
+                LineCheckResult(
+                    gl.line,
+                    gl.start,
+                    None,
+                    None,
+                    None,
+                    False,
+                    "untimed",
+                    expected_end=gl.end,
+                    actual_end=None,
+                    start_passed=False,
+                    end_passed=False if gl.end is not None else None,
+                )
             )
             continue
         s_err = abs(ln.start - gl.start)
         e_err = abs(ln.end - gl.end) if gl.end is not None else None
-        ok = s_err <= gl.tol and (e_err is None or e_err <= gl.tol)
+        s_ok = s_err <= gl.tol
+        e_ok = (e_err <= gl.tol) if e_err is not None else None
+        ok = s_ok and (e_ok is None or e_ok)
         note = (
             ""
             if ok
@@ -594,6 +684,10 @@ def evaluate_song(
                 end_err_ms=round(e_err * 1000, 1) if e_err is not None else None,
                 passed=ok,
                 note=note,
+                expected_end=gl.end,
+                actual_end=ln.end,
+                start_passed=s_ok,
+                end_passed=e_ok,
             )
         )
     return EvalResult(spec=spec, song_name=song.name, line_results=line_results, issues=issues)
@@ -1641,14 +1735,25 @@ def check_benchmark_regression_gate(
     mode: str,
     manifest: dict | None = None,
 ) -> list[str]:
-    """Enforce DEV suite completeness (5 tracks, 681 words) and non-regression vs frozen baseline.
+    """Enforce DEV suite completeness (5 tracks, 681 words), strict integrity/provenance, and
+    non-regression vs frozen baseline.
 
-    Even when `manifest` is None (e.g. a 1-track synthetic test fixture), `mode == "golden_disk"`
-    requires 100.0% PCO@100ms and <= 0.5ms Onset MAE on every verified clip.
+    Failed integrity or any `provenance == "interpolated"` word is ALWAYS a blocking failure across
+    all modes. Even when `manifest` is None (e.g. a 1-track synthetic test fixture),
+    `mode == "golden_disk"` requires 100.0% PCO@100ms and <= 0.5ms Onset MAE on every verified clip.
     """
     failures: list[str] = []
     if not reports:
         return ["no word-clip reports scored"]
+
+    for r in reports:
+        interp_n = max(r.interpolated_words, int(r.provenance_counts.get("interpolated", 0)))
+        if not r.passed_integrity or interp_n > 0:
+            failures.append(
+                f"{r.song}: failed strict integrity/provenance gate "
+                f"(interpolated={interp_n}, mismatched={r.mismatched_words}, "
+                f"extra={r.extra_words}, errors={r.integrity_errors[:3]})"
+            )
 
     if mode == "golden_disk":
         for r in reports:
@@ -1714,3 +1819,480 @@ def check_benchmark_regression_gate(
                     f"{s}: Onset MAE regressed {rep.onset_mae_ms:.1f}ms vs baseline {b_mae:.1f}ms (max +{max_mae_inc:.1f}ms)"
                 )
     return failures
+
+
+def _sha256_bytes(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _git_repo_provenance(repo_root: Path | None = None) -> dict[str, object]:
+    root = repo_root or Path(__file__).resolve().parents[2]
+    try:
+        full_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        short_sha = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        dirty_out = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            cwd=root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return {
+            "git_commit": full_sha,
+            "git_short_commit": short_sha,
+            "git_dirty": bool(dirty_out),
+        }
+    except Exception:
+        return {"git_commit": None, "git_short_commit": None, "git_dirty": None}
+
+
+def _load_blind_input_lyrics(
+    sd: SongDir,
+    *,
+    anchor_mode: Literal["none", "machine"],
+    explicit_lyrics_file: Path | None = None,
+) -> tuple[Lyrics, str, str | None]:
+    """Load untimed (`none`) or raw machine-LRC (`machine`) lyrics independently of word-clip labels.
+
+    Never reads anchors from `alignment.json` in `machine` mode, and always strips 100% of word
+    timestamps (`start=None, end=None`) before returning.
+    """
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.stages.lyrics import load_lyrics_file
+
+    raw_lines: list[Line] | None = None
+    src_label = ""
+    raw_file_sha: str | None = None
+
+    if explicit_lyrics_file is not None:
+        if not explicit_lyrics_file.exists():
+            raise DeepcutsError(f"Explicit lyrics file not found: {explicit_lyrics_file}")
+        if anchor_mode == "machine" and explicit_lyrics_file.suffix.lower() != ".lrc":
+            raise DeepcutsError(
+                f"BLIND-ANCHORED requires a raw .lrc file, got {explicit_lyrics_file.name!r}"
+            )
+        loaded = load_lyrics_file(explicit_lyrics_file, source=f"file:{explicit_lyrics_file.name}")
+        raw_lines = loaded.lines
+        src_label = f"file:{explicit_lyrics_file.name}"
+        raw_file_sha = _sha256_file(explicit_lyrics_file)
+    elif anchor_mode == "machine":
+        for cand_name in ("lyrics.gemini.lrc", "lyrics.official.lrc", "lyrics.lrc"):
+            cand = sd.root / cand_name
+            if cand.exists():
+                loaded = load_lyrics_file(cand, source=cand_name)
+                raw_lines = loaded.lines
+                src_label = cand_name
+                raw_file_sha = _sha256_file(cand)
+                break
+        if raw_lines is None:
+            lf = sd.lyrics_file()
+            if lf is not None and lf.exists() and lf.suffix.lower() == ".lrc":
+                loaded = load_lyrics_file(lf, source=lf.name)
+                raw_lines = loaded.lines
+                src_label = lf.name
+                raw_file_sha = _sha256_file(lf)
+        if raw_lines is None:
+            raise DeepcutsError(
+                f"BLIND-ANCHORED on {sd.name!r} requires a raw .lrc file in {sd.root} "
+                "(refusing to read line anchors from alignment.json)."
+            )
+    else:
+        for cand_name in (
+            "lyrics.txt",
+            "lyrics.official.txt",
+            "lyrics.gemini.lrc",
+            "lyrics.official.lrc",
+            "lyrics.lrc",
+        ):
+            cand = sd.root / cand_name
+            if cand.exists():
+                loaded = load_lyrics_file(cand, source=cand_name)
+                raw_lines = loaded.lines
+                src_label = cand_name
+                raw_file_sha = _sha256_file(cand)
+                break
+        if raw_lines is None:
+            lf = sd.lyrics_file()
+            if lf is not None and lf.exists():
+                loaded = load_lyrics_file(lf, source=lf.name)
+                raw_lines = loaded.lines
+                src_label = lf.name
+                raw_file_sha = _sha256_file(lf)
+        if raw_lines is None and sd.alignment_path.exists():
+            aln_doc = sd.load_alignment()
+            raw_lines = aln_doc.lines
+            src_label = "alignment_text_only"
+            raw_file_sha = _sha256_file(sd.alignment_path)
+
+    if not raw_lines:
+        raise DeepcutsError(f"No input lyrics available for blind validation of {sd.name!r}")
+
+    clean_lines: list[Line] = []
+    for ln in raw_lines:
+        words = [Word(text=w.text) for w in ln.words if w.text.strip()]
+        if not words:
+            continue
+        clean_lines.append(
+            Line(
+                words=words,
+                singer=ln.singer,
+                anchor=ln.anchor if anchor_mode == "machine" else None,
+                stanza=ln.stanza,
+            )
+        )
+    if not clean_lines:
+        raise DeepcutsError(f"Input lyrics for {sd.name!r} contain 0 non-empty words")
+    return (
+        Lyrics(lines=clean_lines, source=f"blind_eval:{anchor_mode}:{src_label}"),
+        src_label,
+        raw_file_sha,
+    )
+
+
+def _check_blind_prediction_integrity(
+    input_lines: list[Line],
+    pred_lines: list[Line] | None,
+) -> dict[str, object]:
+    """Reference-free integrity check on blind holdout predictions."""
+    import math
+
+    in_word_total = sum(len(ln.words) for ln in input_lines)
+    if pred_lines is None:
+        return {
+            "passed": False,
+            "line_count": 0,
+            "word_count": 0,
+            "untimed_words": in_word_total,
+            "mismatched_words": in_word_total,
+            "interpolated_words": 0,
+            "provenance_counts": {"missing": in_word_total},
+            "errors": ["alignment returned None"],
+        }
+
+    errors: list[str] = []
+    untimed = 0
+    mismatched = 0
+    interp = 0
+    prov_counts: dict[str, int] = {}
+    prev_end = -1e9
+
+    if len(pred_lines) != len(input_lines):
+        errors.append(f"predicted {len(pred_lines)} lines vs {len(input_lines)} input lines")
+
+    max_l = max(len(input_lines), len(pred_lines))
+    for li in range(max_l):
+        in_ws = input_lines[li].words if li < len(input_lines) else []
+        pr_ws = pred_lines[li].words if li < len(pred_lines) else []
+        if len(pr_ws) != len(in_ws):
+            errors.append(f"L{li + 1}: predicted {len(pr_ws)} words vs {len(in_ws)} input words")
+            mismatched += abs(len(pr_ws) - len(in_ws))
+        for wi, iw in enumerate(in_ws):
+            if wi >= len(pr_ws):
+                untimed += 1
+                prov_counts["missing"] = prov_counts.get("missing", 0) + 1
+                continue
+            pw = pr_ws[wi]
+            if _norm_eval_token(pw.text) != _norm_eval_token(iw.text):
+                mismatched += 1
+                errors.append(f"L{li + 1}W{wi + 1}: text {pw.text!r} != {iw.text!r}")
+            valid_t = (
+                pw.start is not None
+                and pw.end is not None
+                and math.isfinite(float(pw.start))
+                and math.isfinite(float(pw.end))
+                and float(pw.end) >= float(pw.start)
+            )
+            if not valid_t:
+                untimed += 1
+                errors.append(f"L{li + 1}W{wi + 1}: invalid/untimed ({pw.start!r}..{pw.end!r})")
+            else:
+                if float(pw.start) < prev_end - 1e-3:  # type: ignore[arg-type]
+                    errors.append(
+                        f"L{li + 1}W{wi + 1}: non-monotonic onset {pw.start} < {prev_end:.3f}"
+                    )
+                prev_end = max(prev_end, float(pw.end))  # type: ignore[arg-type]
+            prov = pw.provenance
+            if prov is None:
+                prov = (
+                    "interpolated"
+                    if (pw.confidence is not None and pw.confidence == 0.0)
+                    else "legacy_unknown"
+                )
+            prov_counts[prov] = prov_counts.get(prov, 0) + 1
+            if prov == "interpolated":
+                interp += 1
+
+    if interp > 0:
+        errors.append(f"{interp} word(s) synthetically interpolated by fill_missing()")
+
+    passed = untimed == 0 and mismatched == 0 and interp == 0 and not errors and in_word_total > 0
+    return {
+        "passed": passed,
+        "line_count": len(pred_lines),
+        "word_count": sum(len(ln.words) for ln in pred_lines),
+        "untimed_words": untimed,
+        "mismatched_words": mismatched,
+        "interpolated_words": interp,
+        "provenance_counts": prov_counts,
+        "errors": errors,
+    }
+
+
+def run_blind_holdout(
+    cfg,
+    out_path: Path,
+    *,
+    songs: list[str] | None = None,
+    anchor_mode: Literal["none", "machine"] = "none",
+    unlock_holdouts: bool = False,
+    overwrite: bool = False,
+    evals_root: Path | None = None,
+    lyrics_files: dict[str, Path] | None = None,
+    align_fn=None,
+) -> tuple[dict[str, object], bool]:
+    """Dedicated blind holdout validation runner (saves complete predictions independently of
+    word-level reference clips, records exact commit/config/input hashes/compute backend, prevents
+    accidental cached replay or overwrite, and enforces holdout locks post-resolution).
+    """
+    import datetime as dt
+    import json
+    import time
+
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.stages.align import run_alignment
+    from deepcuts.workspace import resolve_song
+
+    if anchor_mode not in ("none", "machine"):
+        raise DeepcutsError(
+            f"Blind holdout runner only permits anchor_mode 'none' or 'machine', got {anchor_mode!r}"
+        )
+
+    holdouts = load_holdout_songs()
+    if evals_root is not None:
+        holdouts = holdouts | load_holdout_songs(evals_root)
+
+    target_queries = list(songs) if songs else sorted(holdouts)
+    if not target_queries:
+        raise DeepcutsError("No holdout songs specified and evals/holdouts.json is empty.")
+
+    if not unlock_holdouts:
+        raise DeepcutsError(
+            "Blind holdout validation is locked; pass --unlock-holdouts (unlock_holdouts=True) "
+            "only after freezing independent human reference annotations."
+        )
+
+    if out_path.exists() and not overwrite:
+        raise DeepcutsError(
+            f"Blind prediction artifact {out_path} already exists; refusing to overwrite "
+            "(pass --overwrite only when intentionally replacing an artifact)."
+        )
+
+    resolved_targets: list[tuple[str, SongDir]] = []
+    for q in target_queries:
+        sd = resolve_song(q, cfg.library_path)
+        enforce_holdout_unlocked(sd.name, unlock_holdouts=unlock_holdouts, holdouts=holdouts)
+        if not sd.meta_path.exists() or not sd.stems_path.exists():
+            raise DeepcutsError(
+                f"Blind holdout song {sd.name!r} is missing meta.json or stems.json in {sd.root}"
+            )
+        resolved_targets.append((q, sd))
+
+    run_fn = align_fn if align_fn is not None else run_alignment
+    cfg_dump = cfg.model_dump(mode="json")
+    cfg_sha = _sha256_bytes(
+        json.dumps(cfg_dump, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    )
+    git_meta = _git_repo_provenance()
+    bench_name = "BLIND-ANCHORED" if anchor_mode == "machine" else "BLIND-COLD"
+
+    tracks_out: dict[str, dict[str, object]] = {}
+    all_ok = True
+    acoustic_pass_n = 0
+    total_words = 0
+    total_interp = 0
+
+    for q, sd in resolved_targets:
+        pre_aln_sha = _sha256_file(sd.alignment_path) if sd.alignment_path.exists() else None
+        exp_lyr = None
+        if lyrics_files:
+            exp_lyr = lyrics_files.get(sd.name) or lyrics_files.get(q)
+        blind_lyr, lyr_src, lyr_file_sha = _load_blind_input_lyrics(
+            sd, anchor_mode=anchor_mode, explicit_lyrics_file=exp_lyr
+        )
+        assert all(w.start is None and w.end is None for ln in blind_lyr.lines for w in ln.words)
+        if anchor_mode == "none":
+            assert all(ln.anchor is None and ln.anchor_end is None for ln in blind_lyr.lines)
+
+        stems = sd.load_stems()
+        stem_hashes: dict[str, str] = {}
+        for sk in ("vocals", "instrumental", "karaoke", "lead", "backing"):
+            sp = getattr(stems, sk, None)
+            if sp is not None and Path(sp).exists():
+                stem_hashes[sk] = _sha256_file(Path(sp))
+        if not stem_hashes.get("vocals"):
+            raise DeepcutsError(f"Blind holdout song {sd.name!r} is missing vocals stem WAV")
+
+        canon_lyr_bytes = json.dumps(
+            blind_lyr.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        input_hashes = {
+            "meta_sha256": _sha256_file(sd.meta_path),
+            "audio_sha256": _sha256_file(sd.audio) if sd.audio.exists() else None,
+            "stems_sha256": stem_hashes,
+            "lyrics_source": lyr_src,
+            "lyrics_file_sha256": lyr_file_sha,
+            "canonical_input_lyrics_sha256": _sha256_bytes(canon_lyr_bytes),
+        }
+
+        t0 = time.monotonic()
+        pred_aln: Alignment | None = None
+        align_err: str | None = None
+        try:
+            pred_aln = run_fn(sd.load_meta(), blind_lyr, stems, cfg)
+        except Exception as exc:
+            align_err = str(exc)
+        elapsed_s = round(time.monotonic() - t0, 2)
+
+        post_aln_sha = _sha256_file(sd.alignment_path) if sd.alignment_path.exists() else None
+        if post_aln_sha != pre_aln_sha:
+            raise DeepcutsError(
+                f"Blind holdout runner invariant violated: {sd.alignment_path} was mutated during blind run!"
+            )
+
+        integ = _check_blind_prediction_integrity(
+            blind_lyr.lines, pred_aln.lines if pred_aln is not None else None
+        )
+        if align_err is not None:
+            integ["passed"] = False
+            errs_list = list(integ["errors"])  # type: ignore[arg-type]
+            errs_list.insert(0, f"alignment error: {align_err}")
+            integ["errors"] = errs_list
+
+        if pred_aln is not None:
+            ev_res = evaluate_song(
+                sd,
+                GoldenSpec(song=sd.name),
+                check_stems=True,
+                alignment_override=pred_aln,
+                unlock_holdouts=True,
+                holdouts=holdouts,
+            )
+            ac_ok = ev_res.acoustic_health_passed
+            ac_summary: dict[str, object] = {
+                "passed": ac_ok,
+                "error_count": ev_res.acoustic_error_count,
+                "warn_count": ev_res.acoustic_warn_count,
+                "issues": [
+                    {
+                        "line": iss.line_idx + 1,
+                        "code": iss.code,
+                        "severity": iss.severity,
+                        "detail": iss.detail,
+                    }
+                    for iss in ev_res.issues
+                ],
+            }
+        else:
+            ac_ok = False
+            ac_summary = {
+                "passed": False,
+                "error_count": 1,
+                "warn_count": 0,
+                "issues": [
+                    {
+                        "line": 0,
+                        "code": "missing_prediction",
+                        "severity": "error",
+                        "detail": align_err or "None",
+                    }
+                ],
+            }
+
+        if ac_ok:
+            acoustic_pass_n += 1
+        if not integ["passed"]:
+            all_ok = False
+        total_words += int(integ["word_count"])  # type: ignore[arg-type]
+        total_interp += int(integ["interpolated_words"])  # type: ignore[arg-type]
+
+        tracks_out[sd.name] = {
+            "song": sd.name,
+            "elapsed_s": elapsed_s,
+            "input_hashes": input_hashes,
+            "alignment_meta": {
+                "aligner": pred_aln.aligner if pred_aln is not None else None,
+                "stem": pred_aln.stem if pred_aln is not None else None,
+                "strategy": pred_aln.strategy if pred_aln is not None else None,
+                "lrc_offset": pred_aln.lrc_offset if pred_aln is not None else None,
+                "compute_backend": cfg.compute,
+            },
+            "integrity": integ,
+            "acoustic_health": ac_summary,
+            "lines": (
+                [
+                    {
+                        "anchor": ln.anchor,
+                        "singer": ln.singer,
+                        "stanza": ln.stanza,
+                        "words": [
+                            {
+                                "text": w.text,
+                                "start": w.start,
+                                "end": w.end,
+                                "confidence": w.confidence,
+                                "provenance": w.provenance,
+                            }
+                            for w in ln.words
+                        ],
+                    }
+                    for ln in pred_aln.lines
+                ]
+                if pred_aln is not None
+                else None
+            ),
+        }
+
+    if not tracks_out:
+        all_ok = False
+
+    payload: dict[str, object] = {
+        "schema_version": 1,
+        "runner": "blind_holdout",
+        "benchmark": bench_name,
+        "anchor_mode": anchor_mode,
+        "created_at_utc": dt.datetime.now(dt.UTC).isoformat(),
+        **git_meta,
+        "compute_backend": cfg.compute,
+        "config_sha256": cfg_sha,
+        "config": cfg_dump,
+        "track_count": len(tracks_out),
+        "word_count": total_words,
+        "interpolated_words": total_interp,
+        "passed_blind_integrity": all_ok,
+        "acoustic_tracks_passed": f"{acoustic_pass_n}/{len(tracks_out)}",
+        "tracks": tracks_out,
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return payload, all_ok

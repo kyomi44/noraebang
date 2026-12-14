@@ -21,6 +21,11 @@
           "interpolated": 1
         },
         "passed_integrity": false,
+        "acoustic_health_passed": false,
+        "acoustic_error_count": 3,
+        "acoustic_warn_count": 0,
+        "line_starts_passed": "14/19",
+        "line_ends_passed": "12/19",
         "structural_passed": false,
         "structural_anchors": "9/19",
         "structural_issues": [
@@ -731,6 +736,11 @@
           "legacy_unknown": 281
         },
         "passed_integrity": true,
+        "acoustic_health_passed": true,
+        "acoustic_error_count": 0,
+        "acoustic_warn_count": 15,
+        "line_starts_passed": "47/48",
+        "line_ends_passed": "45/48",
         "structural_passed": false,
         "structural_anchors": "44/48",
         "structural_issues": [
@@ -3077,6 +3087,11 @@
           "legacy_unknown": 62
         },
         "passed_integrity": true,
+        "acoustic_health_passed": false,
+        "acoustic_error_count": 1,
+        "acoustic_warn_count": 16,
+        "line_starts_passed": "15/17",
+        "line_ends_passed": "14/17",
         "structural_passed": false,
         "structural_anchors": "13/17",
         "structural_issues": [
@@ -3675,6 +3690,11 @@
           "legacy_unknown": 61
         },
         "passed_integrity": true,
+        "acoustic_health_passed": false,
+        "acoustic_error_count": 2,
+        "acoustic_warn_count": 7,
+        "line_starts_passed": "8/16",
+        "line_ends_passed": "11/16",
         "structural_passed": false,
         "structural_anchors": "7/16",
         "structural_issues": [
@@ -4251,6 +4271,11 @@
           "legacy_unknown": 199
         },
         "passed_integrity": true,
+        "acoustic_health_passed": false,
+        "acoustic_error_count": 2,
+        "acoustic_warn_count": 3,
+        "line_starts_passed": "24/32",
+        "line_ends_passed": "22/32",
         "structural_passed": false,
         "structural_anchors": "18/32",
         "structural_issues": [
@@ -5897,6 +5922,12 @@
     "pco_300ms": 86.5,
     "interpolated_words": 1,
     "passed_integrity": false,
+    "acoustic_tracks_passed": "1/5",
+    "acoustic_error_count": 8,
+    "acoustic_warn_count": 41,
+    "line_starts_passed": "108/132",
+    "line_ends_passed": "104/132",
+    "line_boundaries_passed": "91/132",
     "structural_tracks_passed": "0/5",
     "provenance_counts": {
       "legacy_unknown": 680,

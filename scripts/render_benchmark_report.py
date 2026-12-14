@@ -55,8 +55,8 @@ def render_markdown(run_dir: Path, title: str | None = None) -> str:
         "",
         "## 1. Aggregate `DEV-AVG` Scoreboard (`5` Tracks, `681` Words)",
         "",
-        "| Benchmark | Commit | PCO@100ms | PCO@200ms | PCO@300ms | Median AE | Onset MAE | Offset MAE | `interp` | Integrity | Structural |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| Benchmark | Commit | PCO@100ms | PCO@200ms | PCO@300ms | Median AE | Onset MAE | Offset MAE | `interp` | Integrity | Acoustic | Line Starts | Line Ends | Full Spec |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
 
     for m in modes:
@@ -64,11 +64,14 @@ def render_markdown(run_dir: Path, title: str | None = None) -> str:
         for c in commits:
             avg = ledger[c][m]["dev_avg"]
             integ = "OK" if avg["passed_integrity"] else "FAIL"
+            ac_str = avg.get("acoustic_tracks_passed", "–")
+            ls_str = avg.get("line_starts_passed", "–")
+            le_str = avg.get("line_ends_passed", "–")
             out.append(
                 f"| `{bname}` | `{c}` | `{avg['pco_100ms']:.1f}%` | `{avg['pco_200ms']:.1f}%` | "
                 f"`{avg['pco_300ms']:.1f}%` | `{avg['median_ae_ms']:.1f} ms` | "
                 f"`{avg['onset_mae_ms']:.1f} ms` | `{avg['offset_mae_ms']:.1f} ms` | "
-                f"`{avg['interpolated_words']}` | `{integ}` | `{avg['structural_tracks_passed']}` |"
+                f"`{avg['interpolated_words']}` | `{integ}` | `{ac_str}` | `{ls_str}` | `{le_str}` | `{avg['structural_tracks_passed']}` |"
             )
 
     out.extend(["", "## 2. Per-Track Breakdown", ""])

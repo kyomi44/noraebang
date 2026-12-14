@@ -460,9 +460,11 @@ def eval_cmd(
     """Run golden regression evals (or `--cold` / `--cold-lyrics` to benchmark the generic pipeline from scratch)."""
     from deepcuts.evals import (
         GoldenSpec,
+        _load_blind_input_lyrics,
         _word_error_rate,
         check_benchmark_regression_gate,
         check_official_lyric_truncation,
+        enforce_holdout_unlocked,
         evaluate_song,
         is_holdout_song,
         load_benchmark_manifest,
@@ -473,9 +475,9 @@ def eval_cmd(
     from deepcuts.models import Alignment
 
     cfg = _cfg(config)
-    holdout_songs = load_holdout_songs(
-        specs_dir.parent if (specs_dir.parent / "holdouts.json").exists() else None
-    )
+    holdout_songs = load_holdout_songs()
+    if (specs_dir.parent / "holdouts.json").exists():
+        holdout_songs = holdout_songs | load_holdout_songs(specs_dir.parent)
     if song is not None and not unlock_holdouts and is_holdout_song(song, holdout_songs):
         raise DeepcutsError(
             f"Holdout track matching {song!r} is locked in evals/holdouts.json; "
@@ -491,6 +493,8 @@ def eval_cmd(
                     continue
                 by_name[sd_m.name] = s
             except FileNotFoundError:
+                if not unlock_holdouts and is_holdout_song(s.song, holdout_songs):
+                    continue
                 by_name[s.song] = s
         for d in sorted(p for p in cfg.library_path.glob("*/") if (p / "alignment.json").exists()):
             if not unlock_holdouts and is_holdout_song(d.name, holdout_songs):
@@ -502,14 +506,23 @@ def eval_cmd(
         q = song.lower()
         matched_specs = [s for s in specs if q in s.song.lower()]
         if matched_specs:
+            for ms in matched_specs:
+                enforce_holdout_unlocked(
+                    ms.song, unlock_holdouts=unlock_holdouts, holdouts=holdout_songs
+                )
+                try:
+                    sd_ms = resolve_song(ms.song, cfg.library_path)
+                    enforce_holdout_unlocked(
+                        sd_ms.name, unlock_holdouts=unlock_holdouts, holdouts=holdout_songs
+                    )
+                except FileNotFoundError:
+                    pass
             specs = matched_specs
         else:
             sd_one = _song(song, cfg)
-            if not unlock_holdouts and is_holdout_song(sd_one.name, holdout_songs):
-                raise DeepcutsError(
-                    f"Holdout track {sd_one.name!r} is locked in evals/holdouts.json; "
-                    "pass --unlock-holdouts only during authorized holdout validation."
-                )
+            enforce_holdout_unlocked(
+                sd_one.name, unlock_holdouts=unlock_holdouts, holdouts=holdout_songs
+            )
             specs = [GoldenSpec(song=sd_one.name)]
     wc_dir = specs_dir.parent / "word_clips"
     machine_anchors_by_song: dict[str, list[float | None]] = {}
@@ -559,34 +572,46 @@ def eval_cmd(
     cold_alignments: dict[str, Alignment | None] = {}
 
     def _get_cold_alignment(sd_target) -> Alignment | None:
+        enforce_holdout_unlocked(
+            sd_target.name, unlock_holdouts=unlock_holdouts, holdouts=holdout_songs
+        )
         if not run_cold_align:
             return None
         if sd_target.name in cold_alignments:
             return cold_alignments[sd_target.name]
-        if not sd_target.alignment_path.exists() or not sd_target.stems_path.exists():
+        if not sd_target.stems_path.exists():
             cold_alignments[sd_target.name] = None
             return None
         from deepcuts.stages.align import run_alignment
         from deepcuts.stages.lyrics import load_lyrics_file
 
-        gold_aln = sd_target.load_alignment()
-        lrc_ancs: list[float | None] | None = None
-        if cold_anchored:
-            lrc_ancs = machine_anchors_by_song.get(sd_target.name)
-            if lrc_ancs is None:
-                for fn_cand in ("lyrics.gemini.lrc", "lyrics.official.lrc", "lyrics.lrc"):
-                    lrc_p = sd_target.root / fn_cand
-                    if lrc_p.exists():
-                        lrc_loaded = load_lyrics_file(lrc_p, source="lrc")
-                        if len(lrc_loaded.lines) == len(gold_aln.lines):
-                            lrc_ancs = [ln.anchor for ln in lrc_loaded.lines]
-                            break
         try:
-            cold_lyr = strip_to_cold_lyrics(
-                gold_aln.lines,
-                lrc_anchors=lrc_ancs,
-                anchor_mode=anchor_mode_str,  # type: ignore[arg-type]
-            )
+            if sd_target.alignment_path.exists():
+                gold_aln = sd_target.load_alignment()
+                lrc_ancs: list[float | None] | None = None
+                if cold_anchored:
+                    lrc_ancs = machine_anchors_by_song.get(sd_target.name)
+                    if lrc_ancs is None:
+                        for fn_cand in ("lyrics.gemini.lrc", "lyrics.official.lrc", "lyrics.lrc"):
+                            lrc_p = sd_target.root / fn_cand
+                            if lrc_p.exists():
+                                lrc_loaded = load_lyrics_file(lrc_p, source="lrc")
+                                if len(lrc_loaded.lines) == len(gold_aln.lines):
+                                    lrc_ancs = [ln.anchor for ln in lrc_loaded.lines]
+                                    break
+                cold_lyr = strip_to_cold_lyrics(
+                    gold_aln.lines,
+                    lrc_anchors=lrc_ancs,
+                    anchor_mode=anchor_mode_str,  # type: ignore[arg-type]
+                )
+            elif anchor_mode_str in ("none", "machine"):
+                cold_lyr, _, _ = _load_blind_input_lyrics(
+                    sd_target,
+                    anchor_mode=anchor_mode_str,  # type: ignore[arg-type]
+                )
+            else:
+                cold_alignments[sd_target.name] = None
+                return None
             mode_desc = (
                 "DEV-STRICT-ORACLE zero-offset verified starts"
                 if cold_strict_oracle
@@ -617,41 +642,116 @@ def eval_cmd(
         )
     )
     table = Table(title=f"deepcuts golden evals{mode_tag}", show_edge=False, header_style="bold")
-    for col in ("song", "status", "anchors", "MAE", "max err", "issues"):
+    for col in ("song", "status", "acoustic", "line start", "line end", "MAE", "max err", "issues"):
         table.add_column(col)
+
+    saved_pred_payload: dict[str, object] = {
+        "mode": anchor_mode_str if run_cold_align else "golden_disk",
+        "tracks": {},
+    }
+
+    def _serialize_pred_lines(lines_obj) -> list[list[dict[str, object]]] | None:
+        if lines_obj is None:
+            return None
+        return [
+            [
+                {
+                    "text": w.text,
+                    "start": w.start,
+                    "end": w.end,
+                    "confidence": w.confidence,
+                    "provenance": w.provenance,
+                }
+                for w in ln.words
+            ]
+            for ln in lines_obj
+        ]
 
     any_failed = False
     for spec in specs:
+        enforce_holdout_unlocked(spec.song, unlock_holdouts=unlock_holdouts, holdouts=holdout_songs)
         try:
             sd = resolve_song(spec.song, cfg.library_path)
         except FileNotFoundError:
             if verified_only or run_cold_align:
                 any_failed = True
-                table.add_row(spec.song, "[red]FAIL[/]", "–", "–", "–", "not in library")
+                table.add_row(spec.song, "[red]FAIL[/]", "–", "–", "–", "–", "–", "not in library")
             else:
-                table.add_row(spec.song, "[dim]skip[/]", "–", "–", "–", "not in library")
+                table.add_row(spec.song, "[dim]skip[/]", "–", "–", "–", "–", "–", "not in library")
             continue
+        enforce_holdout_unlocked(sd.name, unlock_holdouts=unlock_holdouts, holdouts=holdout_songs)
         aln_override = _get_cold_alignment(sd)
         if run_cold_align and aln_override is None:
             any_failed = True
+            saved_pred_payload["tracks"][sd.name] = {  # type: ignore[index]
+                "acoustic_health": {"passed": False, "error_count": 1, "warn_count": 0},
+                "lines": None,
+            }
             table.add_row(
                 sd.name,
                 "[red]FAIL[/]",
+                "[red]FAIL[/]",
+                f"0/{len(spec.lines)}",
                 f"0/{len(spec.lines)}",
                 "–",
                 "–",
                 "cold alignment failed or missing stems",
             )
             continue
-        res = evaluate_song(sd, spec, check_stems=stems, alignment_override=aln_override)
+        res = evaluate_song(
+            sd,
+            spec,
+            check_stems=stems,
+            alignment_override=aln_override,
+            unlock_holdouts=unlock_holdouts,
+            holdouts=holdout_songs,
+        )
         if res.skipped:
-            table.add_row(res.song_name, "[dim]skip[/]", "–", "–", "–", res.skipped)
+            table.add_row(res.song_name, "[dim]skip[/]", "–", "–", "–", "–", "–", res.skipped)
             continue
+        aln_saved_obj = (
+            aln_override
+            if run_cold_align
+            else (sd.load_alignment() if sd.alignment_path.exists() else None)
+        )
+        s_ok_n, s_tot_n = res.line_starts_passed
+        e_ok_n, e_tot_n = res.line_ends_passed
+        b_ok_n, b_tot_n = res.line_boundaries_passed
+        saved_pred_payload["tracks"][sd.name] = {  # type: ignore[index]
+            "alignment_meta": (
+                {
+                    "aligner": aln_saved_obj.aligner,
+                    "stem": aln_saved_obj.stem,
+                    "strategy": aln_saved_obj.strategy,
+                    "lrc_offset": aln_saved_obj.lrc_offset,
+                    "compute_backend": cfg.compute,
+                }
+                if aln_saved_obj is not None
+                else None
+            ),
+            "acoustic_health": {
+                "passed": res.acoustic_health_passed,
+                "error_count": res.acoustic_error_count,
+                "warn_count": res.acoustic_warn_count,
+                "issues": [f"L{x.line_idx + 1}:{x.code}({x.severity})" for x in res.issues],
+            },
+            "line_boundaries": {
+                "starts_passed": f"{s_ok_n}/{s_tot_n}",
+                "ends_passed": f"{e_ok_n}/{e_tot_n}",
+                "combined_passed": f"{b_ok_n}/{b_tot_n}",
+                "start_mae_ms": res.mae_ms,
+                "end_mae_ms": res.end_mae_ms,
+            },
+            "lines": _serialize_pred_lines(
+                aln_saved_obj.lines if aln_saved_obj is not None else None
+            ),
+        }
         ok = res.passed
         if not ok:
             any_failed = True
-        passed_n = sum(1 for r in res.line_results if r.passed)
-        total_n = len(res.line_results)
+        ac_cell = "[green]OK[/]" if res.acoustic_health_passed else "[red]FAIL[/]"
+        ls_cell = f"{s_ok_n}/{s_tot_n}" if s_tot_n else "–"
+        le_cell = f"{e_ok_n}/{e_tot_n}" if e_tot_n else "–"
         mae = f"{res.mae_ms:.0f} ms" if res.mae_ms is not None else "–"
         mx = f"{res.max_err_ms:.0f} ms" if res.max_err_ms is not None else "–"
         iss_summary = (
@@ -664,7 +764,9 @@ def eval_cmd(
         table.add_row(
             res.song_name,
             "[green]PASS[/]" if ok else "[red]FAIL[/]",
-            f"{passed_n}/{total_n}",
+            ac_cell,
+            ls_cell,
+            le_cell,
             mae,
             mx,
             iss_summary,
@@ -676,10 +778,6 @@ def eval_cmd(
     out.print(table)
 
     # Stage B Word-Clip MIREX Scoreboard (+ tamper-proof DEV-AVG across all evaluated clips)
-    saved_pred_payload: dict[str, object] = {
-        "mode": anchor_mode_str if run_cold_align else "golden_disk",
-        "tracks": {},
-    }
     if wc_dir.exists():
         import json as _json
 
@@ -693,9 +791,17 @@ def eval_cmd(
             c_song = str(clip.get("song", ""))
             if song is not None and song.lower() not in c_song.lower():
                 continue
+            enforce_holdout_unlocked(
+                c_song, unlock_holdouts=unlock_holdouts, holdouts=holdout_songs
+            )
             pred_lines_w = None
+            resolved_key = c_song
             try:
                 sd_w = resolve_song(c_song, cfg.library_path)
+                enforce_holdout_unlocked(
+                    sd_w.name, unlock_holdouts=unlock_holdouts, holdouts=holdout_songs
+                )
+                resolved_key = sd_w.name
                 if run_cold_align:
                     # NEVER fall back to cached golden alignment when running cold benchmarks!
                     c_aln_w = _get_cold_alignment(sd_w)
@@ -718,40 +824,30 @@ def eval_cmd(
                     err.print(
                         f"  [red]✗ provenance[/] {c_song}: {rep.interpolated_words}/{rep.word_count} words synthetically interpolated by fill_missing()"
                     )
-            saved_pred_payload["tracks"][c_song] = {  # type: ignore[index]
-                "metrics": {
-                    "word_count": rep.word_count,
-                    "median_ae_ms": rep.median_ae_ms,
-                    "onset_mae_ms": rep.onset_mae_ms,
-                    "onset_p90_ms": rep.onset_p90_ms,
-                    "offset_mae_ms": rep.offset_mae_ms,
-                    "pco_100ms": rep.pco_100ms,
-                    "pco_200ms": rep.pco_200ms,
-                    "pco_300ms": rep.pco_300ms,
-                    "interpolated_words": rep.interpolated_words,
-                    "mismatched_words": rep.mismatched_words,
-                    "extra_words": rep.extra_words,
-                    "provenance_counts": rep.provenance_counts,
-                    "passed_integrity": rep.passed_integrity,
-                },
-                "lines": (
-                    [
-                        [
-                            {
-                                "text": w.text,
-                                "start": w.start,
-                                "end": w.end,
-                                "confidence": w.confidence,
-                                "provenance": w.provenance,
-                            }
-                            for w in ln.words
-                        ]
-                        for ln in pred_lines_w
-                    ]
-                    if pred_lines_w is not None
-                    else None
-                ),
+            existing_tr = dict(
+                saved_pred_payload["tracks"].get(resolved_key)  # type: ignore[union-attr]
+                or saved_pred_payload["tracks"].get(c_song)  # type: ignore[union-attr]
+                or {}
+            )
+            if resolved_key != c_song and resolved_key in saved_pred_payload["tracks"]:  # type: ignore[operator]
+                del saved_pred_payload["tracks"][resolved_key]  # type: ignore[attr-defined]
+            existing_tr["metrics"] = {
+                "word_count": rep.word_count,
+                "median_ae_ms": rep.median_ae_ms,
+                "onset_mae_ms": rep.onset_mae_ms,
+                "onset_p90_ms": rep.onset_p90_ms,
+                "offset_mae_ms": rep.offset_mae_ms,
+                "pco_100ms": rep.pco_100ms,
+                "pco_200ms": rep.pco_200ms,
+                "pco_300ms": rep.pco_300ms,
+                "interpolated_words": rep.interpolated_words,
+                "mismatched_words": rep.mismatched_words,
+                "extra_words": rep.extra_words,
+                "provenance_counts": rep.provenance_counts,
+                "passed_integrity": rep.passed_integrity,
             }
+            existing_tr["lines"] = _serialize_pred_lines(pred_lines_w)
+            saved_pred_payload["tracks"][c_song] = existing_tr  # type: ignore[index]
 
         if wc_reports:
             wtable = Table(
@@ -855,6 +951,15 @@ def eval_cmd(
     if save_predictions is not None:
         import json as _json_out
 
+        tracks_saved = saved_pred_payload.get("tracks") or {}
+        if not tracks_saved or any(
+            not isinstance(v, dict) or not v.get("lines")
+            for v in tracks_saved.values()  # type: ignore[union-attr]
+        ):
+            any_failed = True
+            err.print(
+                f"  [red]✗ save-predictions[/] zero or incomplete track predictions saved to {save_predictions}"
+            )
         save_predictions.parent.mkdir(parents=True, exist_ok=True)
         save_predictions.write_text(
             _json_out.dumps(saved_pred_payload, indent=2) + "\n", encoding="utf-8"
@@ -887,6 +992,9 @@ def eval_cmd(
                 sd_l = resolve_song(c_song, cfg.library_path)
             except FileNotFoundError:
                 continue
+            enforce_holdout_unlocked(
+                sd_l.name, unlock_holdouts=unlock_holdouts, holdouts=holdout_songs
+            )
             if not sd_l.stems_path.exists():
                 continue
             st_l = sd_l.load_stems()
@@ -928,6 +1036,114 @@ def eval_cmd(
         if run_cold_align and cold_alignments.get(chk_key) is None:
             any_failed = True
     if any_failed and not report_only:
+        raise typer.Exit(1)
+
+
+@app.command("blind-eval")
+def blind_eval(
+    out_file: Annotated[
+        Path,
+        typer.Option(
+            "--out",
+            help="Destination JSON artifact for blind holdout predictions (refuses to overwrite by default).",
+        ),
+    ],
+    song: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--song",
+            "-s",
+            help="Target holdout song(s) (defaults to all locked tracks in evals/holdouts.json).",
+        ),
+    ] = None,
+    anchored: Annotated[
+        bool,
+        typer.Option(
+            "--anchored",
+            help="Run BLIND-ANCHORED using raw .lrc timestamps (default: BLIND-COLD untimed text).",
+        ),
+    ] = False,
+    unlock_holdouts: Annotated[
+        bool,
+        typer.Option(
+            "--unlock-holdouts",
+            help="Explicitly authorize blind validation on locked holdouts (required).",
+        ),
+    ] = False,
+    overwrite: Annotated[
+        bool,
+        typer.Option(
+            "--overwrite",
+            help="Allow overwriting an existing --out blind prediction artifact.",
+        ),
+    ] = False,
+    evals_dir: Annotated[
+        Path,
+        typer.Option("--evals-dir", help="Evals root directory containing holdouts.json."),
+    ] = Path("evals"),
+    lyrics_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--lyrics-file",
+            help="Explicit untimed/LRC lyrics file (only valid when targeting a single --song).",
+        ),
+    ] = None,
+    config: ConfigOpt = None,
+) -> None:
+    """Dedicated blind holdout validation runner (saves full predictions + SHA-256 provenance independently of word-clip references)."""
+    from deepcuts.evals import run_blind_holdout
+
+    cfg = _cfg(config)
+    if lyrics_file is not None and (not song or len(song) != 1):
+        raise DeepcutsError("--lyrics-file requires targeting exactly one --song.")
+    lyr_map = {song[0]: lyrics_file} if (lyrics_file is not None and song) else None
+    try:
+        payload, all_ok = run_blind_holdout(
+            cfg,
+            out_file,
+            songs=song,
+            anchor_mode="machine" if anchored else "none",
+            unlock_holdouts=unlock_holdouts,
+            overwrite=overwrite,
+            evals_root=evals_dir if evals_dir.exists() else None,
+            lyrics_files=lyr_map,
+        )
+    except DeepcutsError as exc:
+        err.print(f"[red]✗ blind-eval blocked:[/] {exc}")
+        raise typer.Exit(1) from exc
+
+    btable = Table(
+        title=f"deepcuts blind holdout validation [{payload['benchmark']}]",
+        show_edge=False,
+        header_style="bold",
+    )
+    for col in ("song", "words", "interp", "integrity", "acoustic", "aligner", "stem", "elapsed"):
+        btable.add_column(col)
+    tracks_dict: dict[str, dict] = payload.get("tracks", {})  # type: ignore[assignment]
+    for sname, tr in tracks_dict.items():
+        integ = tr["integrity"]
+        ac = tr["acoustic_health"]
+        am = tr["alignment_meta"]
+        btable.add_row(
+            sname,
+            str(integ["word_count"]),
+            str(integ["interpolated_words"]),
+            "[green]OK[/]" if integ["passed"] else "[red]FAIL[/]",
+            "[green]OK[/]"
+            if ac["passed"]
+            else f"[yellow]WARN/ERR ({ac['error_count']}e/{ac['warn_count']}w)[/]",
+            str(am.get("aligner") or "–"),
+            str(am.get("stem") or "–"),
+            f"{tr['elapsed_s']:.1f}s",
+        )
+    out.print(btable)
+    out.print(
+        f"[green]✓[/] blind predictions saved to {out_file} "
+        f"(commit={payload['git_short_commit']}, compute={payload['compute_backend']}, "
+        f"config_sha256={str(payload['config_sha256'])[:12]})"
+    )
+    if not all_ok:
+        err.print("[red]✗ blind holdout validation failed integrity checks[/]")
         raise typer.Exit(1)
 
 
