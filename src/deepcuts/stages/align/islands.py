@@ -53,8 +53,18 @@ class VocalFeatures:
     open_db: list[float] = field(default_factory=list)
     zcr_hz: list[float] = field(default_factory=list)
     sbr_weights: list[float] = field(default_factory=list)
+    f0_hz: list[float] = field(default_factory=list)
+    f0_midi: list[float] = field(default_factory=list)
+    f0_confidence: list[float] = field(default_factory=list)
     has_vad: bool = False
     has_f0: bool = False
+
+
+def hz_to_midi(hz: float) -> float:
+    """Convert pitch in Hz to continuous MIDI semitones (`69.0 == 440 Hz`), or `0.0` if unvoiced."""
+    if hz <= 0.0:
+        return 0.0
+    return 69.0 + 12.0 * math.log2(hz / 440.0)
 
 
 def compute_soft_sbr_weights(
@@ -387,29 +397,152 @@ def _silero_vad_probs(audio_path: Path, n_frames: int, frame_s: float) -> list[f
     return probs
 
 
-def _swift_f0_voicing(audio_path: Path, n_frames: int, frame_s: float) -> list[bool] | None:
-    """Per-frame vocal F0 voicing via SwiftF0, or None if swift-f0 isn't installed."""
+_SWIFT_F0_DETECTOR: object | None = None
+_SWIFT_F0_UNAVAILABLE: bool = False
+
+
+def _get_swift_f0_detector() -> object | None:
+    """Lazily initialize and cache a module-level SwiftF0 ONNX detector, or None if unavailable."""
+    global _SWIFT_F0_DETECTOR, _SWIFT_F0_UNAVAILABLE
+    if _SWIFT_F0_UNAVAILABLE:
+        return None
+    if _SWIFT_F0_DETECTOR is not None:
+        return _SWIFT_F0_DETECTOR
     try:
         from swift_f0 import SwiftF0
-    except ImportError:
-        log.debug("swift-f0 not installed; skipping neural F0 voicing")
+    except Exception as exc:
+        log.debug("swift-f0 unavailable (%s); skipping neural F0 tracking", exc)
+        _SWIFT_F0_UNAVAILABLE = True
         return None
     try:
-        detector = SwiftF0()
-        res = detector.detect_file(str(audio_path))
+        _SWIFT_F0_DETECTOR = SwiftF0(threads=4, spin=False)
+    except TypeError:
+        try:
+            _SWIFT_F0_DETECTOR = SwiftF0()
+        except Exception as exc:
+            log.debug("swift-f0 initialization failed (%s); falling back", exc)
+            _SWIFT_F0_UNAVAILABLE = True
+            return None
     except Exception as exc:
-        log.debug("swift-f0 failed (%s); falling back", exc)
+        log.debug("swift-f0 initialization failed (%s); falling back", exc)
+        _SWIFT_F0_UNAVAILABLE = True
         return None
-    voiced = [False] * n_frames
-    timestamps = getattr(res, "timestamps", ())
-    flags = getattr(res, "voicing", ())
-    for t, v in zip(timestamps, flags, strict=False):
-        if not v:
+    return _SWIFT_F0_DETECTOR
+
+
+def _swift_f0_track(
+    samples: list[float],
+    sr: int,
+    n_frames: int,
+    frame_s: float,
+    *,
+    fmin: float = 55.0,
+    fmax: float = 1200.0,
+    voicing_threshold: float = 0.5,
+) -> tuple[list[bool], list[float], list[float], list[float]] | None:
+    """Extract continuous F0 `(voiced, f0_hz, f0_midi, f0_confidence)` from 16 kHz mono samples.
+
+    Directly passes decoded in-memory `samples` to `SwiftF0.detect(...)`, avoiding `detect_file`'s
+    optional `soundfile`/`soxr` dependencies, and reads `PitchResult.{timestamps, pitch_hz, confidence}`
+    (fixing the historical `getattr(res, 'voicing', ())` attribute bug).
+    """
+    if n_frames <= 0 or not samples:
+        return ([], [], [], [])
+    detector = _get_swift_f0_detector()
+    if detector is None:
+        return None
+    try:
+        try:
+            import numpy as np
+
+            arr: object = np.asarray(samples, dtype=np.float32)
+        except ImportError:
+            arr = samples
+        res = detector.detect(arr, sr, fmin=fmin, fmax=fmax)  # type: ignore[attr-defined]
+    except Exception as exc:
+        log.debug("swift-f0 detect failed (%s); falling back", exc)
+        return None
+
+    ts = getattr(res, "timestamps", None)
+    pitches = getattr(res, "pitch_hz", None)
+    confs = getattr(res, "confidence", None)
+    if ts is None or pitches is None or confs is None or len(ts) == 0:
+        return None
+
+    m = min(len(ts), len(pitches), len(confs))
+    if m == 0:
+        return None
+    t0 = float(ts[0])
+    dt_ts = float(ts[1] - ts[0]) if m >= 2 and float(ts[1] - ts[0]) > 1e-6 else (256.0 / float(sr))
+
+    voiced: list[bool] = [False] * n_frames
+    hz_out: list[float] = [0.0] * n_frames
+    midi_out: list[float] = [0.0] * n_frames
+    conf_out: list[float] = [0.0] * n_frames
+
+    for f in range(n_frames):
+        t_c = (f + 0.5) * frame_s
+        pos = (t_c - t0) / dt_ts
+        if pos <= 0.0:
+            idx0 = idx1 = 0
+            alpha = 0.0
+        elif pos >= m - 1:
+            idx0 = idx1 = m - 1
+            alpha = 0.0
+        else:
+            idx0 = int(math.floor(pos))
+            idx1 = idx0 + 1
+            alpha = pos - idx0
+
+        c0 = float(confs[idx0])
+        c1 = float(confs[idx1])
+        p0 = float(pitches[idx0])
+        p1 = float(pitches[idx1])
+        conf = max(0.0, min(1.0, (1.0 - alpha) * c0 + alpha * c1))
+        conf_out[f] = round(conf, 4)
+
+        if conf < voicing_threshold:
             continue
-        f = int(float(t) / frame_s)
-        if 0 <= f < n_frames:
+
+        # Interpolate in semitone space across smooth voiced neighbors; snap at sharp note steps
+        if c0 >= voicing_threshold and c1 >= voicing_threshold and p0 > 0.0 and p1 > 0.0:
+            m0 = hz_to_midi(p0)
+            m1 = hz_to_midi(p1)
+            if abs(m1 - m0) <= 2.0:
+                midi = (1.0 - alpha) * m0 + alpha * m1
+                hz = 440.0 * (2.0 ** ((midi - 69.0) / 12.0))
+            else:
+                hz = p0 if alpha < 0.5 else p1
+                midi = m0 if alpha < 0.5 else m1
+        else:
+            hz = p0 if (c0 >= c1 and p0 > 0.0) else (p1 if p1 > 0.0 else 0.0)
+            midi = hz_to_midi(hz)
+
+        if hz > 0.0:
             voiced[f] = True
-    return voiced
+            hz_out[f] = round(hz, 3)
+            midi_out[f] = round(midi, 4)
+
+    return voiced, hz_out, midi_out, conf_out
+
+
+def _swift_f0_voicing(
+    audio_path: Path,
+    n_frames: int,
+    frame_s: float,
+    *,
+    samples: list[float] | None = None,
+    sr: int = 16000,
+) -> list[bool] | None:
+    """Per-frame vocal F0 voicing via SwiftF0, or None if swift-f0 isn't installed."""
+    if samples is None:
+        try:
+            samples, sr = _load_mono_16k(audio_path)
+        except Exception as exc:
+            log.debug("audio decode failed for swift-f0 (%s)", exc)
+            return None
+    tracked = _swift_f0_track(samples, sr, n_frames, frame_s)
+    return tracked[0] if tracked is not None else None
 
 
 def extract_vocal_features(
@@ -465,7 +598,11 @@ def extract_vocal_features(
         zcr_hz.append(zc / (n_c / sr))
 
     vad_probs = _silero_vad_probs(audio_path, n_frames, frame_s) if use_vad else None
-    f0_voiced = _swift_f0_voicing(audio_path, n_frames, frame_s) if use_f0 else None
+    f0_track = _swift_f0_track(samples, sr, n_frames, frame_s) if use_f0 else None
+    f0_voiced = f0_track[0] if f0_track is not None else None
+    f0_hz = f0_track[1] if f0_track is not None else [0.0] * n_frames
+    f0_midi = f0_track[2] if f0_track is not None else [0.0] * n_frames
+    f0_confidence = f0_track[3] if f0_track is not None else [0.0] * n_frames
 
     hangover = max(0, round(hangover_s / frame_s))
     active = fuse_activity(
@@ -517,6 +654,9 @@ def extract_vocal_features(
         open_db=open_db,
         zcr_hz=zcr_hz,
         sbr_weights=sbr_weights,
+        f0_hz=f0_hz,
+        f0_midi=f0_midi,
+        f0_confidence=f0_confidence,
         has_vad=vad_probs is not None,
         has_f0=f0_voiced is not None,
     )
