@@ -784,6 +784,8 @@ def generate_voicing_changepoint_candidates(
     cold_lines: list[Line],
     anchored_lines: list[Line],
     profile: TrackAcousticProfile,
+    *,
+    has_machine_anchors: bool = True,
 ) -> dict[int, list[LineCandidate]]:
     """Phase 4.1C: Propose melisma-guarded continuous-voicing shared-boundary candidates on
     words exceeding the song-adaptive `3x` expected syllable duration (`+ 1.20s` cap) trigger.
@@ -793,10 +795,28 @@ def generate_voicing_changepoint_candidates(
     if L == 0 or profile.num_frames < 10:
         return out
 
-    tau_syl = estimate_adaptive_syllable_duration_s(anchored_lines)
+    tau_syl = estimate_adaptive_syllable_duration_s(
+        anchored_lines if has_machine_anchors else cold_lines
+    )
+    origin_pairs = (
+        (("anchored", anchored_lines), ("cold", cold_lines))
+        if has_machine_anchors
+        else (("cold", cold_lines),)
+    )
 
     for li in range(L):
-        for origin_name, base_lines in (("anchored", anchored_lines), ("cold", cold_lines)):
+        corroborated_line = False
+        if has_machine_anchors and li < len(anchored_lines):
+            c_ws_dis = [w for w in cold_lines[li].words if w.start is not None]
+            a_ws_dis = [w for w in anchored_lines[li].words if w.start is not None]
+            if c_ws_dis and len(c_ws_dis) == len(a_ws_dis):
+                line_dis = max(
+                    abs(float(cw.start) - float(aw.start))  # type: ignore[arg-type]
+                    for cw, aw in zip(c_ws_dis, a_ws_dis, strict=True)
+                )
+                corroborated_line = line_dis < 0.18
+
+        for origin_name, base_lines in origin_pairs:
             ln = base_lines[li]
             idxs = _timed_word_indices(ln)
             m_words = len(idxs)
@@ -841,6 +861,15 @@ def generate_voicing_changepoint_candidates(
 
                 if not (prev_overlong or cur_overlong):
                     continue
+                # When Cold and Anchored independently corroborated every word within <180ms,
+                # only split multi-second spans if there is severe duration asymmetry/overrun.
+                if (
+                    corroborated_line
+                    and not swallowed_prev
+                    and dur_prev < max(2.2, 4.2 * exp_prev)
+                    and dur_cur < max(2.4, 4.8 * exp_cur)
+                ):
+                    continue
 
                 # Search across the joint 2-word interval `[starts[k-1] + min_prev, ends[k] - min_cur]`.
                 # When the combined 2-word span exceeds 1.5s, guard the first ~280-360ms of `w_{k-1}`
@@ -870,8 +899,30 @@ def generate_voicing_changepoint_candidates(
 
                 peaks = _pick_changepoint_peaks(profile, t_lo, t_hi, w_cur.text, max_peaks=2)
                 best_for_k: tuple[float, int, float] | None = None
+                quiet_hole_db = min(-38.0, profile.breath_floor_db - 6.0)
+                min_hole_frames = max(6, int(round(0.32 / profile.frame_s)))
                 for pk_sc, pk_t in peaks:
                     if abs(pk_t - starts[k]) < 0.08:
+                        continue
+                    # Continuous-voicing split invariant: moving `w_k.start` earlier (`pk_t < starts[k]`)
+                    # or later (`pk_t > starts[k]`) must NEVER drag a word across a >=320ms dead-silence
+                    # rest (`Drinking Age` L19 2.5s rest between `oh...` and `hm,`).
+                    chk_lo = profile.frame_at(min(pk_t, starts[k]))
+                    chk_hi = profile.frame_at(max(pk_t, starts[k]))
+                    q_streak = 0
+                    crosses_silence_rest = False
+                    for f_chk in range(chk_lo, chk_hi):
+                        if (
+                            profile.eff_db[f_chk] <= quiet_hole_db
+                            or profile.sbr_weights[f_chk] < 0.25
+                        ):
+                            q_streak += 1
+                            if q_streak >= min_hole_frames:
+                                crosses_silence_rest = True
+                                break
+                        else:
+                            q_streak = 0
+                    if crosses_silence_rest:
                         continue
                     eff_cur_sc = (
                         min(raw_cur_sc, 0.90)
@@ -1024,27 +1075,88 @@ def optimize_line_joint_boundaries(
     )  # 40ms grid steps (+ exact original boundary + strongest local peak)
     n_steps = max(1, int(round(max_shift_s / step_s)))
     grids: list[list[float]] = []
+    stiffness_m: list[float] = []
     for m in range(M + 1):
         bm = base_b[m]
         cands_set: set[float] = {round(bm, 3)}
+        stiff = 0.85
+        lock_boundary = False
+        forbid_ctc_vowel_drag = False
+        starts_sib = False
+        fp = profile.frame_at(bm)
+
+        if m < M:
+            pw = ln.words[idxs[m]]
+            pv = str(pw.provenance or "")
+            in_deep_sil = profile.eff_db[fp] < profile.breath_floor_db - 10.5
+            w_clean = "".join(ch for ch in pw.text.lower() if ch.isalpha())
+            starts_sib = w_clean.startswith(_SIBILANT_PREFIXES)
+            if pv == "qwen3" and pw.onset_prob_100ms is not None and not in_deep_sil:
+                p100 = float(pw.onset_prob_100ms)
+                if p100 >= 0.80:
+                    lock_boundary = True
+                stiff = max(0.65, 0.70 + 0.95 * p100)
+            elif pv == "ctc":
+                if not in_deep_sil:
+                    # 20ms CTC already anchors consonant entrances ahead of vowel energy peaks;
+                    # prevent forward vowel-drag unless snapping onto a sharper sibilant burst.
+                    forbid_ctc_vowel_drag = True
+                if pw.onset_prob_100ms is not None:
+                    stiff = max(0.70, 0.65 + 0.75 * float(pw.onset_prob_100ms))
+            elif pv in (
+                "singability_repair",
+                "prosody_repair",
+                "entrance_recovery",
+                "acoustic_invariant",
+            ):
+                stiff = 0.60
+
+        stiffness_m.append(stiff)
+
+        def _allow_grid_time(
+            t_cand: float,
+            *,
+            _bm: float = bm,
+            _lock: bool = lock_boundary,
+            _forbid: bool = forbid_ctc_vowel_drag,
+            _sib: bool = starts_sib,
+            _fp: int = fp,
+        ) -> bool:
+            if not (hard_min_s <= t_cand <= hard_max_s):
+                return False
+            if abs(t_cand - _bm) < 1e-4:
+                return True
+            if _lock:
+                return False
+            if _forbid and t_cand > _bm + 0.025:
+                fc = profile.frame_at(t_cand)
+                if not (_sib and profile.sibilant_ratio[fc] > profile.sibilant_ratio[_fp] + 0.12):
+                    return False
+            return True
+
         for k in range(-n_steps, n_steps + 1):
             t_c = round(bm + k * step_s, 3)
-            if hard_min_s <= t_c <= hard_max_s:
-                cands_set.append if False else cands_set.add(t_c)
+            if _allow_grid_time(t_c):
+                cands_set.add(t_c)
         # Include exact 20ms frame peak within +-max_shift_s so 20ms onset resolution isn't quantized
         f_lo = profile.frame_at(max(hard_min_s, bm - max_shift_s))
         f_hi = profile.frame_at(min(hard_max_s, bm + max_shift_s))
-        if f_hi > f_lo:
+        if f_hi > f_lo and not lock_boundary:
             if m < M:
                 w_txt = ln.words[idxs[m]].text
-                pk_f = max(
-                    range(f_lo, f_hi + 1), key=lambda f: _onset_frame_likelihood(profile, f, w_txt)
-                )
+                valid_fs = [
+                    f
+                    for f in range(f_lo, f_hi + 1)
+                    if _allow_grid_time(round(f * profile.frame_s, 3))
+                ]
+                if valid_fs:
+                    pk_f = max(valid_fs, key=lambda f: _onset_frame_likelihood(profile, f, w_txt))
+                    cands_set.add(round(pk_f * profile.frame_s, 3))
             else:
                 pk_f = max(range(f_lo, f_hi + 1), key=lambda f: profile.offset_release_score[f])
-            pk_t = round(pk_f * profile.frame_s, 3)
-            if hard_min_s <= pk_t <= hard_max_s:
-                cands_set.add(pk_t)
+                pk_t = round(pk_f * profile.frame_s, 3)
+                if hard_min_s <= pk_t <= hard_max_s:
+                    cands_set.add(pk_t)
         grids.append(sorted(cands_set))
 
     # Precompute unary onset scores and cumulative voiced-SBR prefix sum for O(1) interval continuity
@@ -1060,8 +1172,9 @@ def optimize_line_joint_boundaries(
     unary_on: list[list[float]] = []
     for m in range(M + 1):
         row_u: list[float] = []
+        stiff_val = stiffness_m[m]
         for t in grids[m]:
-            shift_pen = 0.85 * (((t - base_b[m]) / 0.18) ** 2)
+            shift_pen = stiff_val * (((t - base_b[m]) / 0.18) ** 2)
             if m < M:
                 on_sc = _onset_frame_likelihood(
                     profile, profile.frame_at(t), ln.words[idxs[m]].text
@@ -1158,7 +1271,11 @@ def optimize_line_joint_boundaries(
         is_nl = is_nonlexical_word(ln.words[idxs[m - 1]].text)
         exp_sd = max(0.14, _est_word_syllables(ln.words[idxs[m - 1]].text) * tau_syl_s)
         syl_p = 0.0 if is_nl else -0.30 * ((math.log(max(0.06, dur) / exp_sd)) ** 2)
-        off_o = min(1.5, 0.55 * profile.offset_release_score[profile.frame_at(w_e)])
+        wf_e = profile.frame_at(w_e)
+        pre_aud_o = (
+            0.35 if profile.eff_db[max(0, wf_e - 1)] >= profile.breath_floor_db - 2.0 else -0.55
+        )
+        off_o = min(1.5, 0.55 * profile.offset_release_score[wf_e]) + pre_aud_o
         orig_score += (
             unary_on[m][j_o]
             + 0.55 * off_o
@@ -1190,6 +1307,8 @@ def generate_joint_boundary_candidates(
     cold_lines: list[Line],
     anchored_lines: list[Line],
     profile: TrackAcousticProfile,
+    *,
+    has_machine_anchors: bool = True,
 ) -> dict[int, list[LineCandidate]]:
     """Phase 4.1D: Generate joint neighboring-word shared-boundary DP alternatives around
     existing `ANCHORED` and `COLD` candidates (always preserving the original candidates).
@@ -1199,10 +1318,17 @@ def generate_joint_boundary_candidates(
     if L == 0 or profile.num_frames < 10:
         return out
 
-    tau_syl = estimate_adaptive_syllable_duration_s(anchored_lines)
+    tau_syl = estimate_adaptive_syllable_duration_s(
+        anchored_lines if has_machine_anchors else cold_lines
+    )
+    origin_pairs = (
+        (("anchored", anchored_lines), ("cold", cold_lines))
+        if has_machine_anchors
+        else (("cold", cold_lines),)
+    )
 
     for li in range(L):
-        for origin_name, base_lines in (("anchored", anchored_lines), ("cold", cold_lines)):
+        for origin_name, base_lines in origin_pairs:
             ln = base_lines[li]
             s0, e1 = _line_bounds(ln)
             prev_end = _line_bounds(base_lines[li - 1])[1] if li > 0 else 0.0
@@ -1251,11 +1377,13 @@ def generate_song_line_candidates(
     enable_41b_detached: bool = True,
     enable_41c_changepoint: bool = True,
     enable_41d_joint_boundary: bool = True,
+    has_machine_anchors: bool = True,
 ) -> list[list[LineCandidate]]:
     """Build the `$K_i$-candidate` list for every line `0..L-1` of a song.
 
     Indices `0` and `1` are ALWAYS the unmodified `cold` and `anchored` candidates, followed by
-    deduplicated generated alternatives from enabled `4.1A-D` stages.
+    deduplicated generated alternatives from enabled `4.1A-D` stages. When `has_machine_anchors`
+    is `False`, only `cold`-origin and independent `4.1A` repetition candidates are generated.
     """
     L = len(cold_lines)
     assert len(anchored_lines) == L
@@ -1279,13 +1407,24 @@ def generate_song_line_candidates(
     if enable_41a_repetition:
         stage_maps.append(generate_repetition_dtw_candidates(cold_lines, anchored_lines, profile))
     if enable_41b_detached:
-        stage_maps.append(generate_detached_island_candidates(cold_lines, anchored_lines, profile))
+        det_map = generate_detached_island_candidates(cold_lines, anchored_lines, profile)
+        if not has_machine_anchors:
+            det_map = {
+                li: [c for c in cs if c.base_origin != "anchored"] for li, cs in det_map.items()
+            }
+        stage_maps.append(det_map)
     if enable_41c_changepoint:
         stage_maps.append(
-            generate_voicing_changepoint_candidates(cold_lines, anchored_lines, profile)
+            generate_voicing_changepoint_candidates(
+                cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
+            )
         )
     if enable_41d_joint_boundary:
-        stage_maps.append(generate_joint_boundary_candidates(cold_lines, anchored_lines, profile))
+        stage_maps.append(
+            generate_joint_boundary_candidates(
+                cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
+            )
+        )
 
     for smap in stage_maps:
         for li, cands in smap.items():

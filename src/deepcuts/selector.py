@@ -1086,6 +1086,7 @@ class MultiCandidateSongGraph:
     # interior_edges[li - 1][prev_c][cur_c] for li in 1..L-1
     interior_edges: list[list[list[list[float]]]]
     line_disagreements_s: list[float]
+    has_machine_anchors: bool = True
 
     @property
     def num_lines(self) -> int:
@@ -1643,6 +1644,8 @@ def build_multi_candidate_song_graph(
     song: str,
     candidate_pools: list[list[object]],
     profile: object | None = None,
+    *,
+    has_machine_anchors: bool = True,
 ) -> MultiCandidateSongGraph:
     """Build the `$K_i$-state` label-free candidate lattice for `song`.
 
@@ -1797,6 +1800,7 @@ def build_multi_candidate_song_graph(
         outro_edges=outro_edges,
         interior_edges=interior_edges,
         line_disagreements_s=disagreements,
+        has_machine_anchors=has_machine_anchors,
     )
 
 
@@ -2124,6 +2128,7 @@ def _project_graph_to_base_2cand(graph: MultiCandidateSongGraph) -> MultiCandida
         outro_edges=graph.outro_edges[:2],
         interior_edges=[[row[:2] for row in graph.interior_edges[li][:2]] for li in range(L - 1)],
         line_disagreements_s=list(graph.line_disagreements_s),
+        has_machine_anchors=graph.has_machine_anchors,
     )
 
 
@@ -2237,11 +2242,40 @@ def _fit_sign_constrained_huber_ridge(
     return (round(bias, 6), [round(wk, 6) for wk in w])
 
 
+MACRO_SHIFT_THRESHOLD_S: float = 0.22
+
+
+def is_macro_refinement_regime(generator_source: str, max_onset_shift_s: float) -> bool:
+    """Separate Stage-2 candidates into:
+    - `True` (`macro` regime): Catastrophic / structural phrase & continuous-voicing timing recovery
+      (`max_onset_shift_s >= 0.22s` or `source in ('repetition_dtw', 'detached_island')`).
+    - `False` (`precision` regime): Sub-`220 ms` fine boundary refinement aimed at moving boundaries
+      inside the `100 ms` PCO threshold (`joint_boundary` and local `< 220 ms` `voicing_changepoint`).
+    """
+    return float(max_onset_shift_s) >= MACRO_SHIFT_THRESHOLD_S or generator_source in (
+        "repetition_dtw",
+        "detached_island",
+    )
+
+
+def compute_selector_pipeline_code_sha256() -> str:
+    """Compute a deterministic SHA-256 over the Phase 4 signal, candidate, correction & selector modules."""
+    import hashlib
+
+    pkg_dir = Path(__file__).resolve().parent
+    h = hashlib.sha256()
+    for fname in ("acoustic_signals.py", "candidates.py", "corrections.py", "selector.py"):
+        p = pkg_dir / fname
+        h.update(fname.encode("utf-8") + b"\0")
+        h.update(p.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
 @dataclass
 class ParentRelativeRefinementScorer:
-    """Stage-2 three-head parent-relative refinement model (`P_improve`, `P_damage`, `E_delta_mae_s`)."""
+    """Three-output parent-relative scorer (`P_positive`, `P_damage`, `E_value_s`) for one regime."""
 
-    l2_reg: float = 4.0
+    l2_reg: float = 3.0
     ref_means: list[float] = field(default_factory=list)
     ref_stds: list[float] = field(default_factory=list)
     improve_bias: float = 0.0
@@ -2251,18 +2285,33 @@ class ParentRelativeRefinementScorer:
     mae_bias: float = 0.0
     mae_weights: list[float] = field(default_factory=list)
 
-    def _standardize(self, vec: list[float]) -> list[float]:
+    def _standardize(self, vec: list[float], *, disagreement_observed: bool = True) -> list[float]:
         from deepcuts.corrections import REFINEMENT_CONTINUOUS_FEATURE_NAMES
 
         n_cont = len(REFINEMENT_CONTINUOUS_FEATURE_NAMES)
         out = [
-            max(-4.0, min(4.0, (vec[k] - self.ref_means[k]) / self.ref_stds[k]))
+            0.0
+            if (k == 0 and not disagreement_observed)
+            else max(-4.0, min(4.0, (vec[k] - self.ref_means[k]) / self.ref_stds[k]))
             for k in range(n_cont)
         ]
         out.extend(vec[n_cont:])
         return out
 
-    def fit(self, examples: list[object]) -> ParentRelativeRefinementScorer:
+    def fit(
+        self,
+        examples: list[object],
+        *,
+        y_imp_override: list[int] | None = None,
+        y_dmg_override: list[int] | None = None,
+        y_val_override: list[float] | None = None,
+        imp_nonneg: tuple[int, ...] = (3, 4, 5, 6),
+        imp_nonpos: tuple[int, ...] = (7,),
+        dmg_nonneg: tuple[int, ...] = (7,),
+        dmg_nonpos: tuple[int, ...] = (3, 4, 5, 6),
+        val_nonneg: tuple[int, ...] = (3, 4, 5, 6),
+        val_nonpos: tuple[int, ...] = (7,),
+    ) -> ParentRelativeRefinementScorer:
         """Fit all three parent-relative heads on `RefinementTrainingExample` records."""
         from deepcuts.corrections import (
             REFINEMENT_CONTINUOUS_FEATURE_NAMES,
@@ -2295,71 +2344,316 @@ class ParentRelativeRefinementScorer:
             self.ref_stds.append(round(math.sqrt(var) if var > 1e-8 else 1.0, 6))
 
         z_xs = [self._standardize(ex.features) for ex in examples]  # type: ignore[attr-defined]
-        y_imp = [int(ex.improved) for ex in examples]  # type: ignore[attr-defined]
-        y_dmg = [int(ex.damaged) for ex in examples]  # type: ignore[attr-defined]
-        y_mae = [float(ex.delta_mae_s) for ex in examples]  # type: ignore[attr-defined]
+        y_imp = (
+            list(y_imp_override)
+            if y_imp_override is not None
+            else [int(ex.improved) for ex in examples]  # type: ignore[attr-defined]
+        )
+        y_dmg = (
+            list(y_dmg_override)
+            if y_dmg_override is not None
+            else [int(ex.damaged) for ex in examples]  # type: ignore[attr-defined]
+        )
+        y_val = (
+            list(y_val_override)
+            if y_val_override is not None
+            else [float(ex.delta_mae_s) for ex in examples]  # type: ignore[attr-defined]
+        )
         sws = [float(ex.sample_weight) for ex in examples]  # type: ignore[attr-defined]
 
-        # Indices: 3=generator_conf, 4=delta_attack_cp, 5=delta_cov_recov, 6=delta_health, 7=melisma_hazard
         self.improve_bias, self.improve_weights = _fit_sign_constrained_logistic(
             z_xs,
             y_imp,
             sws,
             l2_reg=self.l2_reg,
-            nonneg_cols=(3, 4, 5, 6),
-            nonpos_cols=(7,),
+            nonneg_cols=imp_nonneg,
+            nonpos_cols=imp_nonpos,
         )
         self.damage_bias, self.damage_weights = _fit_sign_constrained_logistic(
             z_xs,
             y_dmg,
             sws,
             l2_reg=self.l2_reg,
-            nonneg_cols=(7,),
-            nonpos_cols=(4, 5, 6),
+            nonneg_cols=dmg_nonneg,
+            nonpos_cols=dmg_nonpos,
         )
         self.mae_bias, self.mae_weights = _fit_sign_constrained_huber_ridge(
             z_xs,
-            y_mae,
+            y_val,
             sws,
             l2_reg=self.l2_reg,
-            nonneg_cols=(3, 4, 5, 6),
-            nonpos_cols=(7,),
+            nonneg_cols=val_nonneg,
+            nonpos_cols=val_nonpos,
         )
         return self
 
-    def score_raw_features(self, raw_vec: list[float]) -> tuple[float, float, float]:
-        """Return `(p_improve, p_damage, expected_delta_mae_s)` for one generated candidate."""
-        z = self._standardize(raw_vec)
+    def score_raw_features(
+        self, raw_vec: list[float], *, disagreement_observed: bool = True
+    ) -> tuple[float, float, float]:
+        """Return `(p_improve, p_damage, expected_value_s)` for one generated candidate."""
+        z = self._standardize(raw_vec, disagreement_observed=disagreement_observed)
         p_imp = _sigmoid(
             self.improve_bias + sum(wk * zk for wk, zk in zip(self.improve_weights, z, strict=True))
         )
         p_dmg = _sigmoid(
             self.damage_bias + sum(wk * zk for wk, zk in zip(self.damage_weights, z, strict=True))
         )
-        e_mae = self.mae_bias + sum(wk * zk for wk, zk in zip(self.mae_weights, z, strict=True))
-        return (round(p_imp, 5), round(p_dmg, 5), round(e_mae, 5))
+        e_val = self.mae_bias + sum(wk * zk for wk, zk in zip(self.mae_weights, z, strict=True))
+        return (round(p_imp, 5), round(p_dmg, 5), round(e_val, 5))
+
+    def to_json_dict(self) -> dict[str, object]:
+        from deepcuts.corrections import REFINEMENT_FEATURE_NAMES
+
+        return {
+            "feature_names": list(REFINEMENT_FEATURE_NAMES),
+            "l2_reg": self.l2_reg,
+            "ref_means": list(self.ref_means),
+            "ref_stds": list(self.ref_stds),
+            "improve_bias": self.improve_bias,
+            "improve_weights": list(self.improve_weights),
+            "damage_bias": self.damage_bias,
+            "damage_weights": list(self.damage_weights),
+            "mae_bias": self.mae_bias,
+            "mae_weights": list(self.mae_weights),
+        }
+
+    @classmethod
+    def from_json_dict(cls, d: dict[str, object]) -> ParentRelativeRefinementScorer:
+        from deepcuts.corrections import (
+            REFINEMENT_CONTINUOUS_FEATURE_NAMES,
+            REFINEMENT_FEATURE_NAMES,
+        )
+        from deepcuts.errors import DeepcutsError
+
+        if list(d.get("feature_names", [])) != list(REFINEMENT_FEATURE_NAMES):  # type: ignore[arg-type]
+            raise DeepcutsError("Frozen selector Stage-2 head feature schema mismatch")
+        n_cont = len(REFINEMENT_CONTINUOUS_FEATURE_NAMES)
+        n_tot = len(REFINEMENT_FEATURE_NAMES)
+        means = [float(x) for x in d["ref_means"]]  # type: ignore[union-attr]
+        stds = [float(x) for x in d["ref_stds"]]  # type: ignore[union-attr]
+        imp_w = [float(x) for x in d["improve_weights"]]  # type: ignore[union-attr]
+        dmg_w = [float(x) for x in d["damage_weights"]]  # type: ignore[union-attr]
+        mae_w = [float(x) for x in d["mae_weights"]]  # type: ignore[union-attr]
+        l2_v = float(d["l2_reg"])  # type: ignore[arg-type]
+        ib = float(d["improve_bias"])  # type: ignore[arg-type]
+        db = float(d["damage_bias"])  # type: ignore[arg-type]
+        mb = float(d["mae_bias"])  # type: ignore[arg-type]
+        if len(means) != n_cont or len(stds) != n_cont:
+            raise DeepcutsError("Frozen selector Stage-2 scaler dimension mismatch")
+        if len(imp_w) != n_tot or len(dmg_w) != n_tot or len(mae_w) != n_tot:
+            raise DeepcutsError("Frozen selector Stage-2 weight dimension mismatch")
+        all_nums = [l2_v, ib, db, mb, *means, *stds, *imp_w, *dmg_w, *mae_w]
+        if not all(math.isfinite(v) for v in all_nums) or any(s <= 0.0 for s in stds):
+            raise DeepcutsError(
+                "Frozen selector Stage-2 head contains non-finite or invalid values"
+            )
+        return cls(
+            l2_reg=l2_v,
+            ref_means=means,
+            ref_stds=stds,
+            improve_bias=ib,
+            improve_weights=imp_w,
+            damage_bias=db,
+            damage_weights=dmg_w,
+            mae_bias=mb,
+            mae_weights=mae_w,
+        )
+
+
+@dataclass
+class DualRegimeRefinementScorer:
+    """Phase 4.25 Dual-Objective Stage-2 Scorer separating:
+    1. `macro_head`: Catastrophic & structural timing recovery (`|shift| >= 220 ms`, `4.1A`, `4.1B`, `4.1C`).
+    2. `precision_head`: Fine `100 ms` boundary precision (`|shift| < 220 ms`, `4.1D` & local `4.1C`),
+       with `parent_disagreement_norm` locked to `0.0` so agreed `100 ms` misses on `dis == 0` lines
+       are evaluated purely on neural posterior uncertainty and local coupled acoustic evidence.
+    """
+
+    macro_l2_reg: float = 2.0
+    precision_l2_reg: float = 2.5
+    macro_head: ParentRelativeRefinementScorer = field(
+        default_factory=ParentRelativeRefinementScorer
+    )
+    precision_head: ParentRelativeRefinementScorer = field(
+        default_factory=ParentRelativeRefinementScorer
+    )
+
+    def fit(self, examples: list[object]) -> DualRegimeRefinementScorer:
+        macro_exs = [
+            ex
+            for ex in examples
+            if is_macro_refinement_regime(
+                str(ex.generator_source),  # type: ignore[attr-defined]
+                float(getattr(ex, "max_onset_shift_s", 0.30)),
+            )
+        ]
+        prec_exs = [
+            ex
+            for ex in examples
+            if not is_macro_refinement_regime(
+                str(ex.generator_source),  # type: ignore[attr-defined]
+                float(getattr(ex, "max_onset_shift_s", 0.12)),
+            )
+        ]
+
+        # 1) Macro / Catastrophic Timing Recovery Objective
+        y_m_imp = [
+            1
+            if (
+                (float(ex.delta_mae_s) >= 0.08 and int(getattr(ex, "delta_pco_hits", 0)) >= 0)  # type: ignore[attr-defined]
+                or (
+                    int(getattr(ex, "delta_pco_hits", int(ex.improved))) >= 1  # type: ignore[attr-defined]
+                    and float(ex.delta_mae_s) >= -0.01  # type: ignore[attr-defined]
+                )
+            )
+            else 0
+            for ex in macro_exs
+        ]
+        y_m_dmg = [
+            1
+            if (
+                int(getattr(ex, "delta_pco_hits", -int(ex.damaged))) < 0  # type: ignore[attr-defined]
+                or float(ex.delta_mae_s) <= -0.04  # type: ignore[attr-defined]
+            )
+            else 0
+            for ex in macro_exs
+        ]
+        y_m_val = [float(ex.delta_mae_s) for ex in macro_exs]  # type: ignore[attr-defined]
+
+        self.macro_head = ParentRelativeRefinementScorer(l2_reg=self.macro_l2_reg).fit(
+            macro_exs,
+            y_imp_override=y_m_imp,
+            y_dmg_override=y_m_dmg,
+            y_val_override=y_m_val,
+            imp_nonneg=(0, 1, 2, 3, 4, 5, 6),
+            imp_nonpos=(7,),
+            dmg_nonneg=(7,),
+            dmg_nonpos=(0, 1, 2, 3, 4, 5, 6),
+            val_nonneg=(0, 1, 2, 3, 4, 5, 6),
+            val_nonpos=(7,),
+        )
+
+        # 2) Fine 100ms Boundary Precision Objective (locks col 0 = disagreement to 0.0!)
+        y_p_imp = [
+            1
+            if (
+                int(getattr(ex, "delta_pco_hits", int(ex.improved))) >= 1  # type: ignore[attr-defined]
+                and float(ex.delta_mae_s) >= -0.025  # type: ignore[attr-defined]
+            )
+            else 0
+            for ex in prec_exs
+        ]
+        y_p_dmg = [
+            1
+            if (
+                int(getattr(ex, "delta_pco_hits", -int(ex.damaged))) <= -1  # type: ignore[attr-defined]
+                or float(ex.delta_mae_s) <= -0.035  # type: ignore[attr-defined]
+            )
+            else 0
+            for ex in prec_exs
+        ]
+        y_p_val = [
+            0.12 * float(getattr(ex, "delta_pco_hits", 0)) + float(ex.delta_mae_s)  # type: ignore[attr-defined]
+            for ex in prec_exs
+        ]
+
+        self.precision_head = ParentRelativeRefinementScorer(l2_reg=self.precision_l2_reg).fit(
+            prec_exs,
+            y_imp_override=y_p_imp,
+            y_dmg_override=y_p_dmg,
+            y_val_override=y_p_val,
+            imp_nonneg=(0, 1, 2, 3, 4, 5, 6),
+            imp_nonpos=(0, 7),
+            dmg_nonneg=(0, 7),
+            dmg_nonpos=(0, 1, 3, 4, 5, 6),
+            val_nonneg=(0, 1, 2, 3, 4, 5, 6),
+            val_nonpos=(0, 7),
+        )
+        return self
+
+    def score_candidate(
+        self,
+        raw_vec: list[float],
+        *,
+        generator_source: str,
+        max_onset_shift_s: float,
+        disagreement_observed: bool = True,
+    ) -> tuple[str, float, float, float]:
+        """Return `(regime, p_improve, p_damage, e_val_s)` for one candidate."""
+        if is_macro_refinement_regime(generator_source, max_onset_shift_s):
+            p_i, p_d, ev = self.macro_head.score_raw_features(
+                raw_vec, disagreement_observed=disagreement_observed
+            )
+            return ("macro", p_i, p_d, ev)
+        p_i, p_d, ev = self.precision_head.score_raw_features(
+            raw_vec, disagreement_observed=disagreement_observed
+        )
+        return ("precision", p_i, p_d, ev)
+
+
+def _compute_oof_stage1_predictions(
+    base_graphs: list[MultiCandidateSongGraph],
+    base_losses: list[list[list[float]]],
+    *,
+    l2_reg: float,
+    oracle_temp_s: float,
+) -> dict[str, MultiCandidateSelectionResult]:
+    """Generate strict inner out-of-fold Stage-1 predictions across `base_graphs` so Stage-2
+    trains on the true out-of-fold Stage-1 parent distribution rather than over-optimistic in-fold parents.
+    """
+    n_g = len(base_graphs)
+    if n_g == 0:
+        return {}
+    if n_g == 1:
+        m = LearnedMultiCandidateSelector(l2_reg=l2_reg, oracle_temp_s=oracle_temp_s).fit(
+            base_graphs, base_losses
+        )
+        return {base_graphs[0].song: m.predict(base_graphs[0])}
+
+    oof_map: dict[str, MultiCandidateSelectionResult] = {}
+    for hold_i, hold_bg in enumerate(base_graphs):
+        tr_bgs = [bg for j, bg in enumerate(base_graphs) if j != hold_i]
+        tr_bls = [bl for j, bl in enumerate(base_losses) if j != hold_i]
+        inner_m = LearnedMultiCandidateSelector(l2_reg=l2_reg, oracle_temp_s=oracle_temp_s).fit(
+            tr_bgs, tr_bls
+        )
+        oof_map[hold_bg.song] = inner_m.predict(hold_bg)
+    return oof_map
+
+
+def _logit_clamped(p: float) -> float:
+    pc = min(1.0 - 1e-6, max(1e-6, float(p)))
+    return math.log(pc / (1.0 - pc))
 
 
 @dataclass
 class LearnedTwoStageSelector:
-    """Phase 4.2 Two-Stage Selector:
-    Stage 1: Base `{COLD, ANCHORED}` Linear-Chain CRF + 2-state Viterbi DP selects clean parent path.
-    Stage 2: Three-head `ParentRelativeRefinementScorer` (`P_improve`, `P_damage`, `E_delta_mae_s`)
-             gates generated `4.1A-D` candidates relative to their Stage-1 parent; accepted
-             refinements enter global `$K_i$-state` Viterbi DP (`0` overlaps guaranteed).
+    """Phase 4.25 Calibrated Two-Stage Selector:
+    Stage 1: Base `{COLD, ANCHORED}` Linear-Chain CRF + 2-state Viterbi DP selects clean parent path
+             (training Stage 2 strictly on inner out-of-fold Stage-1 parent predictions).
+    Stage 2: `DualRegimeRefinementScorer` with separate `macro_head` (catastrophic/structural error
+             recovery) and `precision_head` (`100 ms` boundary precision without disagreement shortcuts),
+             evaluated via base-rate-normalized Log-Bayes-Factor lift (`evidence_lift`) so all
+             above-prior candidates (`>= 90%` recoverable accuracy) survive the risk gate into the
+             global `$K_i$-state` Viterbi DP (`0` overlaps guaranteed).
     """
 
     base_l2_reg: float = 16.0
     base_oracle_temp_s: float = 0.20
-    ref_l2_reg: float = 2.5
-    min_improve_prob: float = 0.34
-    gate_threshold: float = 0.08
+    macro_l2_reg: float = 2.0
+    precision_l2_reg: float = 2.5
+    macro_gate_min_prob: float = 0.04
+    macro_gate_max_damage: float = 0.92
+    precision_gate_min_prob: float = 0.04
+    precision_gate_max_damage: float = 0.90
+    risk_gate_floor: float = 0.05
+    macro_selection_margin: float = 2.65
+    precision_selection_margin: float = 1.65
+    anchor_free_extra_margin: float = 1.05
     stage1_selector: LearnedMultiCandidateSelector = field(
         default_factory=LearnedMultiCandidateSelector
     )
-    stage2_scorer: ParentRelativeRefinementScorer = field(
-        default_factory=ParentRelativeRefinementScorer
-    )
+    stage2_scorer: DualRegimeRefinementScorer = field(default_factory=DualRegimeRefinementScorer)
 
     def fit(
         self,
@@ -2372,11 +2666,12 @@ class LearnedTwoStageSelector:
         from deepcuts.acoustic_signals import estimate_adaptive_syllable_duration_s
         from deepcuts.corrections import (
             RefinementTrainingExample,
+            compute_max_word_onset_shift_s,
             extract_parent_relative_refinement_features,
-            score_candidate_vs_parent_labels,
+            score_candidate_vs_parent_detailed,
         )
 
-        # 1) Fit Stage-1 base selector strictly on unmodified `{COLD, ANCHORED}` 2-candidate graphs
+        # 1) Fit Stage-1 base selector on `{COLD, ANCHORED}` AND compute inner OOF Stage-1 parents!
         base_graphs = [_project_graph_to_base_2cand(g) for g in train_graphs]
         base_losses = [
             compute_multi_candidate_ground_truth_losses_s(
@@ -2387,14 +2682,22 @@ class LearnedTwoStageSelector:
         self.stage1_selector = LearnedMultiCandidateSelector(
             l2_reg=self.base_l2_reg, oracle_temp_s=self.base_oracle_temp_s
         ).fit(base_graphs, base_losses)
+        oof_s1_by_song = _compute_oof_stage1_predictions(
+            base_graphs,
+            base_losses,
+            l2_reg=self.base_l2_reg,
+            oracle_temp_s=self.base_oracle_temp_s,
+        )
 
-        # 2) Build parent-relative Stage-2 training examples from training-fold songs + external supervision
+        # 2) Build parent-relative Stage-2 examples strictly from OUT-OF-FOLD Stage-1 parents + observed external supervision
         ref_examples: list[object] = []
-        for g, bg in zip(train_graphs, base_graphs, strict=True):
-            s1_res = self.stage1_selector.predict(bg)
+        for g in train_graphs:
+            s1_res = oof_s1_by_song[g.song]
             prof = train_profiles.get(g.song)
-            anc_lines = [g.candidate_line(li, 1) for li in range(g.num_lines)]
-            tau = estimate_adaptive_syllable_duration_s(anc_lines)
+            ref_base_lines = [
+                g.candidate_line(li, 1 if g.has_machine_anchors else 0) for li in range(g.num_lines)
+            ]
+            tau = estimate_adaptive_syllable_duration_s(ref_base_lines)
             gt_lines = train_clips[g.song]["lines"]
             artist_name = g.song.split(" - ")[0].strip() if " - " in g.song else g.song
 
@@ -2402,22 +2705,21 @@ class LearnedTwoStageSelector:
                 k_li = g.candidate_count(li)
                 if k_li <= 2:
                     continue
-                parent_ci = s1_res.chosen_indices[li]
+                parent_ci = s1_res.chosen_indices[li] if g.has_machine_anchors else 0
                 parent_src = "anchored" if parent_ci == 1 else "cold"
                 parent_ln = g.candidate_line(li, parent_ci)
-                prev_end = (
-                    _line_bounds(g.candidate_line(li - 1, s1_res.chosen_indices[li - 1]))[1]
-                    if li > 0
-                    else 0.0
+                prev_ci = (
+                    (s1_res.chosen_indices[li - 1] if g.has_machine_anchors else 0) if li > 0 else 0
                 )
+                prev_end = _line_bounds(g.candidate_line(li - 1, prev_ci))[1] if li > 0 else 0.0
                 dis_s = g.line_disagreements_s[li]
                 gt_ws = gt_lines[li]["words"]
 
                 for ci in range(2, k_li):
                     cand_obj = g.candidates[li][ci]
-                    # Only compare refinements against THEIR OWN base parent (or independent 4.1A repetition DTW)
                     if str(cand_obj.base_origin) not in (parent_src, "repetition"):  # type: ignore[attr-defined]
                         continue
+                    cand_ln = g.candidate_line(li, ci)
                     feats = extract_parent_relative_refinement_features(
                         cand_obj,  # type: ignore[arg-type]
                         parent_ln,
@@ -2426,9 +2728,10 @@ class LearnedTwoStageSelector:
                         profile=prof,  # type: ignore[arg-type]
                         prev_line_end_s=prev_end,
                     )
-                    imp, dmg, d_mae = score_candidate_vs_parent_labels(
-                        g.candidate_line(li, ci), parent_ln, gt_ws
+                    imp, dmg, d_mae, d_hits = score_candidate_vs_parent_detailed(
+                        cand_ln, parent_ln, gt_ws
                     )
+                    m_shift = compute_max_word_onset_shift_s(cand_ln, parent_ln)
                     ref_examples.append(
                         RefinementTrainingExample(
                             example_id=f"{g.song}:L{li + 1}:C{ci}",
@@ -2441,53 +2744,82 @@ class LearnedTwoStageSelector:
                             damaged=dmg,
                             delta_mae_s=d_mae,
                             sample_weight=1.0,
+                            delta_pco_hits=d_hits,
+                            max_onset_shift_s=m_shift,
                         )
                     )
 
         if external_examples:
             ref_examples.extend(external_examples)
 
-        self.stage2_scorer = ParentRelativeRefinementScorer(l2_reg=self.ref_l2_reg).fit(
-            ref_examples
-        )
+        self.stage2_scorer = DualRegimeRefinementScorer(
+            macro_l2_reg=self.macro_l2_reg,
+            precision_l2_reg=self.precision_l2_reg,
+        ).fit(ref_examples)
         return self
 
-    def predict(
+    def evaluate_gate_masks_and_potentials(
         self,
         graph: MultiCandidateSongGraph,
         profile: object | None = None,
-    ) -> MultiCandidateSelectionResult:
-        """Execute Stage-1 base selection -> Stage-2 parent-relative refinement gate -> Global Viterbi DP."""
+    ) -> tuple[
+        list[int],
+        list[list[bool]],
+        list[list[bool]],
+        list[list[float]],
+        list[list[list[float]]],
+    ]:
+        """Return `(stage1_parent_indices, parent_origin_mask, risk_gate_mask, u_gated, e_full)`."""
         from deepcuts.acoustic_signals import estimate_adaptive_syllable_duration_s
-        from deepcuts.corrections import extract_parent_relative_refinement_features
+        from deepcuts.corrections import (
+            compute_max_word_onset_shift_s,
+            extract_parent_relative_refinement_features,
+        )
 
+        has_anc = bool(graph.has_machine_anchors)
         bg = _project_graph_to_base_2cand(graph)
         s1_res = self.stage1_selector.predict(bg)
         u_full, e_full = self.stage1_selector._potentials(graph, self.stage1_selector.weights)
 
-        anc_lines = [graph.candidate_line(li, 1) for li in range(graph.num_lines)]
-        tau = estimate_adaptive_syllable_duration_s(anc_lines)
+        s1_indices = [s1_res.chosen_indices[li] if has_anc else 0 for li in range(graph.num_lines)]
+        ref_lines = [graph.candidate_line(li, 1 if has_anc else 0) for li in range(graph.num_lines)]
+        tau = estimate_adaptive_syllable_duration_s(ref_lines)
 
+        parent_mask: list[list[bool]] = []
+        risk_mask: list[list[bool]] = []
         u_gated: list[list[float]] = []
+        extra_af = 0.0 if has_anc else self.anchor_free_extra_margin
+
         for li in range(graph.num_lines):
             k_li = graph.candidate_count(li)
-            row_u = [u_full[li][0], u_full[li][1]]
+            p_row = [True, has_anc]
+            r_row = [True, has_anc]
+            row_u = [u_full[li][0], u_full[li][1] if has_anc else _NEG_INF]
+
             if k_li > 2:
-                parent_ci = s1_res.chosen_indices[li]
+                parent_ci = s1_indices[li]
                 parent_src = "anchored" if parent_ci == 1 else "cold"
                 parent_ln = graph.candidate_line(li, parent_ci)
-                parent_u = u_full[li][parent_ci]
+                parent_u = row_u[parent_ci]
                 prev_end = (
-                    _line_bounds(graph.candidate_line(li - 1, s1_res.chosen_indices[li - 1]))[1]
+                    _line_bounds(graph.candidate_line(li - 1, s1_indices[li - 1]))[1]
                     if li > 0
                     else 0.0
                 )
-                dis_s = graph.line_disagreements_s[li]
+                dis_s = graph.line_disagreements_s[li] if has_anc else 0.0
+
                 for ci in range(2, k_li):
                     cand_obj = graph.candidates[li][ci]
                     if str(cand_obj.base_origin) not in (parent_src, "repetition"):  # type: ignore[attr-defined]
+                        p_row.append(False)
+                        r_row.append(False)
                         row_u.append(_NEG_INF)
                         continue
+
+                    p_row.append(True)
+                    cand_ln = graph.candidate_line(li, ci)
+                    m_shift = compute_max_word_onset_shift_s(cand_ln, parent_ln)
+                    src_nm = graph.candidate_source(li, ci)
                     feats = extract_parent_relative_refinement_features(
                         cand_obj,  # type: ignore[arg-type]
                         parent_ln,
@@ -2496,18 +2828,57 @@ class LearnedTwoStageSelector:
                         profile=profile,  # type: ignore[arg-type]
                         prev_line_end_s=prev_end,
                     )
-                    p_imp, p_dmg, e_dmae = self.stage2_scorer.score_raw_features(feats)
-                    net_util = 1.65 * p_imp - 1.05 * p_dmg + 2.40 * max(-0.25, e_dmae)
-                    if (
-                        p_imp >= self.min_improve_prob
-                        and p_imp >= p_dmg
-                        and net_util >= self.gate_threshold
-                    ):
-                        row_u.append(parent_u + net_util)
+                    regime, p_imp, p_dmg, e_val = self.stage2_scorer.score_candidate(
+                        feats,
+                        generator_source=src_nm,
+                        max_onset_shift_s=m_shift,
+                        disagreement_observed=has_anc,
+                    )
+                    head_obj = (
+                        self.stage2_scorer.macro_head
+                        if regime == "macro"
+                        else self.stage2_scorer.precision_head
+                    )
+                    evidence_lift = (
+                        (_logit_clamped(p_imp) - head_obj.improve_bias)
+                        - 0.75 * (_logit_clamped(p_dmg) - head_obj.damage_bias)
+                        + 2.20 * (e_val - head_obj.mae_bias)
+                    )
+                    if regime == "macro":
+                        pass_gate = (
+                            p_imp >= self.macro_gate_min_prob
+                            and p_dmg <= self.macro_gate_max_damage
+                            and evidence_lift >= self.risk_gate_floor + 0.35 * extra_af
+                        )
+                        sel_margin = self.macro_selection_margin + extra_af
                     else:
+                        pass_gate = (
+                            p_imp >= self.precision_gate_min_prob
+                            and p_dmg <= self.precision_gate_max_damage
+                            and evidence_lift >= self.risk_gate_floor + 0.35 * extra_af
+                        )
+                        sel_margin = self.precision_selection_margin + extra_af
+
+                    if pass_gate:
+                        r_row.append(True)
+                        row_u.append(parent_u + 0.45 * (evidence_lift - sel_margin))
+                    else:
+                        r_row.append(False)
                         row_u.append(_NEG_INF)
+
+            parent_mask.append(p_row)
+            risk_mask.append(r_row)
             u_gated.append(row_u)
 
+        return (s1_indices, parent_mask, risk_mask, u_gated, e_full)
+
+    def predict(
+        self,
+        graph: MultiCandidateSongGraph,
+        profile: object | None = None,
+    ) -> MultiCandidateSelectionResult:
+        """Execute Stage-1 base selection -> Dual-Head Risk Gate -> Global `$K_i$-state` Viterbi DP."""
+        _s1, _pm, _rm, u_gated, e_full = self.evaluate_gate_masks_and_potentials(graph, profile)
         chosen_idx, best_score = _viterbi_decode_kstate(u_gated, e_full)
         _lz, node_p, _ep = _forward_backward_kstate(u_gated, e_full)
         selected_lines = [
@@ -2527,27 +2898,72 @@ class LearnedTwoStageSelector:
         )
 
 
+def oracle_masked_multi_candidate_selection(
+    graph: MultiCandidateSongGraph,
+    allowed_mask: list[list[bool]],
+    clip_spec: dict,
+    *,
+    objective: Literal["pco_first", "balanced"] = "pco_first",
+) -> MultiCandidateSelectionResult:
+    """Compute exact monotonic `$K_i$-state` oracle upper bound restricted to `allowed_mask[li][ci] == True`."""
+    losses = compute_multi_candidate_ground_truth_losses_s(
+        graph,
+        clip_spec,
+        for_coverage_oracle=True,
+        pco_first=(objective == "pco_first"),
+    )
+    u_ora = [
+        [-lv if allowed_mask[li][ci] else _NEG_INF for ci, lv in enumerate(row)]
+        for li, row in enumerate(losses)
+    ]
+    e_ora = [[[0.0 if val else _NEG_INF for val in row] for row in mat] for mat in graph.edge_valid]
+    chosen_idx, best_sc = _viterbi_decode_kstate(u_ora, e_ora)
+    sel_lines = [
+        graph.candidate_line(li, ci).model_copy(deep=True) for li, ci in enumerate(chosen_idx)
+    ]
+    return MultiCandidateSelectionResult(
+        song=graph.song,
+        chosen_indices=chosen_idx,
+        chosen_sources=[graph.candidate_source(li, ci) for li, ci in enumerate(chosen_idx)],
+        selected_lines=sel_lines,
+        chosen_marginal_probs=[1.0] * len(chosen_idx),
+        line_disagreements_s=list(graph.line_disagreements_s),
+        total_score=round(best_sc, 4),
+        overlaps=count_line_and_word_overlaps(sel_lines),
+    )
+
+
 @dataclass
 class FrozenSelectorBundle:
-    """Hermetically serializable, SHA-256-verifiable frozen two-stage selector for `blind-eval`."""
+    """Hermetically serializable, tamper-proof SHA-256-verifiable frozen two-stage selector for `blind-eval`."""
 
     schema_version: int
-    git_commit: str
+    trained_parent_git_commit: str
+    selector_pipeline_code_sha256: str
     generator_config: dict[str, bool]
     selector: LearnedTwoStageSelector
 
-    def to_json_dict(self) -> dict[str, object]:
-        from deepcuts.corrections import REFINEMENT_FEATURE_NAMES
+    @property
+    def git_commit(self) -> str:
+        return self.trained_parent_git_commit
 
+    def to_json_dict(self) -> dict[str, object]:
         s1 = self.selector.stage1_selector
         s2 = self.selector.stage2_scorer
         return {
             "schema_version": self.schema_version,
-            "git_commit": self.git_commit,
+            "trained_parent_git_commit": self.trained_parent_git_commit,
+            "selector_pipeline_code_sha256": self.selector_pipeline_code_sha256,
             "generator_config": dict(sorted(self.generator_config.items())),
             "gate_hyperparameters": {
-                "min_improve_prob": self.selector.min_improve_prob,
-                "gate_threshold": self.selector.gate_threshold,
+                "macro_gate_min_prob": self.selector.macro_gate_min_prob,
+                "macro_gate_max_damage": self.selector.macro_gate_max_damage,
+                "precision_gate_min_prob": self.selector.precision_gate_min_prob,
+                "precision_gate_max_damage": self.selector.precision_gate_max_damage,
+                "risk_gate_floor": self.selector.risk_gate_floor,
+                "macro_selection_margin": self.selector.macro_selection_margin,
+                "precision_selection_margin": self.selector.precision_selection_margin,
+                "anchor_free_extra_margin": self.selector.anchor_free_extra_margin,
             },
             "stage1_base_crf": {
                 "feature_names": list(MULTI_ALL_FEATURE_NAMES),
@@ -2557,17 +2973,10 @@ class FrozenSelectorBundle:
                 "unary_stds": list(s1.unary_stds),
                 "weights": list(s1.weights),
             },
-            "stage2_refinement_heads": {
-                "feature_names": list(REFINEMENT_FEATURE_NAMES),
-                "l2_reg": s2.l2_reg,
-                "ref_means": list(s2.ref_means),
-                "ref_stds": list(s2.ref_stds),
-                "improve_bias": s2.improve_bias,
-                "improve_weights": list(s2.improve_weights),
-                "damage_bias": s2.damage_bias,
-                "damage_weights": list(s2.damage_weights),
-                "mae_bias": s2.mae_bias,
-                "mae_weights": list(s2.mae_weights),
+            "stage2_dual_regime_heads": {
+                "macro_shift_threshold_s": MACRO_SHIFT_THRESHOLD_S,
+                "macro_head": s2.macro_head.to_json_dict(),
+                "precision_head": s2.precision_head.to_json_dict(),
             },
         }
 
@@ -2589,63 +2998,160 @@ class FrozenSelectorBundle:
         return sha
 
     @classmethod
-    def load(cls, path: Path) -> tuple[FrozenSelectorBundle, str]:
+    def load(cls, path: Path, *, verify_code_sha: bool = True) -> tuple[FrozenSelectorBundle, str]:
         import json
 
-        from deepcuts.corrections import REFINEMENT_FEATURE_NAMES
         from deepcuts.errors import DeepcutsError
 
         if not path.exists():
             raise DeepcutsError(f"Frozen selector model bundle not found: {path}")
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise DeepcutsError(f"Invalid JSON in frozen selector bundle {path}: {exc}") from exc
+        if not isinstance(doc, dict):
+            raise DeepcutsError("Frozen selector bundle root must be a JSON object")
+
         recorded_sha = doc.get("bundle_sha256")
-        s1_d = doc["stage1_base_crf"]
-        s2_d = doc["stage2_refinement_heads"]
-        if list(s1_d["feature_names"]) != list(MULTI_ALL_FEATURE_NAMES):
+        if (
+            not isinstance(recorded_sha, str)
+            or len(recorded_sha) != 64
+            or any(ch not in "0123456789abcdef" for ch in recorded_sha)
+        ):
+            raise DeepcutsError(
+                "Frozen selector bundle integrity failure: missing or malformed 64-char hex 'bundle_sha256'"
+            )
+
+        schema_v = doc.get("schema_version")
+        if schema_v != 2:
+            raise DeepcutsError(
+                f"Frozen selector bundle schema_version must be 2, got {schema_v!r}"
+            )
+
+        req_gen_keys = {
+            "enable_41a_repetition",
+            "enable_41b_detached",
+            "enable_41c_changepoint",
+            "enable_41d_joint_boundary",
+        }
+        gen_raw = doc.get("generator_config")
+        if not isinstance(gen_raw, dict) or set(gen_raw.keys()) != req_gen_keys:
+            raise DeepcutsError("Frozen selector bundle generator_config keys mismatch")
+
+        s1_d = doc.get("stage1_base_crf")
+        s2_d = doc.get("stage2_dual_regime_heads")
+        gp = doc.get("gate_hyperparameters")
+        if not isinstance(s1_d, dict) or not isinstance(s2_d, dict) or not isinstance(gp, dict):
+            raise DeepcutsError(
+                "Frozen selector bundle missing required stage1/stage2/gate sections"
+            )
+
+        if list(s1_d.get("feature_names", [])) != list(MULTI_ALL_FEATURE_NAMES):
             raise DeepcutsError("Frozen selector Stage-1 feature schema mismatch")
-        if list(s2_d["feature_names"]) != list(REFINEMENT_FEATURE_NAMES):
-            raise DeepcutsError("Frozen selector Stage-2 feature schema mismatch")
+        n_s1_cont = len(MULTI_UNARY_CONTINUOUS_NAMES)
+        n_s1_all = len(MULTI_ALL_FEATURE_NAMES)
+        s1_means = [float(x) for x in s1_d["unary_means"]]
+        s1_stds = [float(x) for x in s1_d["unary_stds"]]
+        s1_weights = [float(x) for x in s1_d["weights"]]
+        s1_l2 = float(s1_d["l2_reg"])
+        s1_temp = float(s1_d["oracle_temp_s"])
+        if len(s1_means) != n_s1_cont or len(s1_stds) != n_s1_cont or len(s1_weights) != n_s1_all:
+            raise DeepcutsError("Frozen selector Stage-1 parameter vector length mismatch")
+        if not all(
+            math.isfinite(v) for v in [s1_l2, s1_temp, *s1_means, *s1_stds, *s1_weights]
+        ) or any(s <= 0.0 for s in s1_stds):
+            raise DeepcutsError("Frozen selector Stage-1 contains non-finite or invalid values")
 
         s1 = LearnedMultiCandidateSelector(
-            l2_reg=float(s1_d["l2_reg"]),
-            oracle_temp_s=float(s1_d["oracle_temp_s"]),
-            unary_means=[float(x) for x in s1_d["unary_means"]],
-            unary_stds=[float(x) for x in s1_d["unary_stds"]],
-            weights=[float(x) for x in s1_d["weights"]],
+            l2_reg=s1_l2,
+            oracle_temp_s=s1_temp,
+            unary_means=s1_means,
+            unary_stds=s1_stds,
+            weights=s1_weights,
         )
-        s2 = ParentRelativeRefinementScorer(
-            l2_reg=float(s2_d["l2_reg"]),
-            ref_means=[float(x) for x in s2_d["ref_means"]],
-            ref_stds=[float(x) for x in s2_d["ref_stds"]],
-            improve_bias=float(s2_d["improve_bias"]),
-            improve_weights=[float(x) for x in s2_d["improve_weights"]],
-            damage_bias=float(s2_d["damage_bias"]),
-            damage_weights=[float(x) for x in s2_d["damage_weights"]],
-            mae_bias=float(s2_d["mae_bias"]),
-            mae_weights=[float(x) for x in s2_d["mae_weights"]],
+
+        if not isinstance(s2_d.get("macro_head"), dict) or not isinstance(
+            s2_d.get("precision_head"), dict
+        ):
+            raise DeepcutsError("Frozen selector bundle missing macro_head or precision_head")
+        macro_h = ParentRelativeRefinementScorer.from_json_dict(s2_d["macro_head"])
+        prec_h = ParentRelativeRefinementScorer.from_json_dict(s2_d["precision_head"])
+        s2 = DualRegimeRefinementScorer(
+            macro_l2_reg=macro_h.l2_reg,
+            precision_l2_reg=prec_h.l2_reg,
+            macro_head=macro_h,
+            precision_head=prec_h,
         )
-        gp = doc["gate_hyperparameters"]
+
+        gate_floats = {
+            k: float(gp[k])
+            for k in (
+                "macro_gate_min_prob",
+                "macro_gate_max_damage",
+                "precision_gate_min_prob",
+                "precision_gate_max_damage",
+                "risk_gate_floor",
+                "macro_selection_margin",
+                "precision_selection_margin",
+                "anchor_free_extra_margin",
+            )
+        }
+        if not all(math.isfinite(v) for v in gate_floats.values()):
+            raise DeepcutsError("Frozen selector gate_hyperparameters contain non-finite values")
+
         sel = LearnedTwoStageSelector(
             base_l2_reg=s1.l2_reg,
             base_oracle_temp_s=s1.oracle_temp_s,
-            ref_l2_reg=s2.l2_reg,
-            min_improve_prob=float(gp.get("min_improve_prob", gp.get("min_prob_margin", 0.34))),
-            gate_threshold=float(gp["gate_threshold"]),
+            macro_l2_reg=macro_h.l2_reg,
+            precision_l2_reg=prec_h.l2_reg,
             stage1_selector=s1,
             stage2_scorer=s2,
+            **gate_floats,
         )
+        code_sha = str(doc.get("selector_pipeline_code_sha256", ""))
+        parent_commit = str(doc.get("trained_parent_git_commit", ""))
+        if not code_sha or not parent_commit:
+            raise DeepcutsError("Frozen selector bundle missing code/commit provenance fields")
+
         bundle = cls(
-            schema_version=int(doc["schema_version"]),
-            git_commit=str(doc["git_commit"]),
-            generator_config={str(k): bool(v) for k, v in doc["generator_config"].items()},
+            schema_version=2,
+            trained_parent_git_commit=parent_commit,
+            selector_pipeline_code_sha256=code_sha,
+            generator_config={str(k): bool(v) for k, v in gen_raw.items()},
             selector=sel,
         )
         computed_sha = bundle.canonical_sha256()
-        if recorded_sha and str(recorded_sha) != computed_sha:
+        if recorded_sha != computed_sha:
             raise DeepcutsError(
                 f"Frozen selector bundle integrity failure: recorded SHA {recorded_sha} != {computed_sha}"
             )
+        if verify_code_sha:
+            live_code_sha = compute_selector_pipeline_code_sha256()
+            if code_sha != live_code_sha:
+                raise DeepcutsError(
+                    f"Frozen selector bundle code-drift failure: bundle code SHA {code_sha[:12]} != live {live_code_sha[:12]}"
+                )
         return (bundle, computed_sha)
+
+
+def _count_mask_sources(
+    graphs: list[MultiCandidateSongGraph], masks_by_song: dict[str, list[list[bool]]]
+) -> tuple[int, int, dict[str, int]]:
+    tot = 0
+    gen_tot = 0
+    by_src: dict[str, int] = {}
+    for g in graphs:
+        m = masks_by_song[g.song]
+        for li in range(g.num_lines):
+            for ci, ok in enumerate(m[li]):
+                if not ok:
+                    continue
+                tot += 1
+                src = g.candidate_source(li, ci)
+                by_src[src] = by_src.get(src, 0) + 1
+                if ci >= 2:
+                    gen_tot += 1
+    return (tot, gen_tot, by_src)
 
 
 def run_two_stage_cv(
@@ -2655,10 +3161,13 @@ def run_two_stage_cv(
     *,
     split_mode: Literal["loso", "loao"] = "loso",
     external_examples: list[object] | None = None,
-    min_improve_prob: float = 0.34,
-    gate_threshold: float = 0.08,
+    risk_gate_floor: float = 0.05,
+    macro_selection_margin: float = 2.65,
+    precision_selection_margin: float = 1.65,
 ) -> dict[str, object]:
-    """Run strict Leave-One-Song-Out (`loso`) or Leave-One-Artist-Out (`loao`) CV for `LearnedTwoStageSelector`."""
+    """Run strict Leave-One-Song-Out (`loso`) or Leave-One-Artist-Out (`loao`) CV for `LearnedTwoStageSelector`,
+    recording the complete 5-stage candidate survival & recoverable accuracy funnel at every gate.
+    """
     from deepcuts.evals import score_word_clip_strict
 
     def _artist_of(song_name: str) -> str:
@@ -2691,8 +3200,11 @@ def run_two_stage_cv(
         ]
 
     oof_results: dict[str, MultiCandidateSelectionResult] = {}
+    s1_only_lines: dict[str, list[Line]] = {}
     ora_pco_results: dict[str, MultiCandidateSelectionResult] = {}
     ora_bal_results: dict[str, MultiCandidateSelectionResult] = {}
+    parent_masks: dict[str, list[list[bool]]] = {}
+    risk_masks: dict[str, list[list[bool]]] = {}
     fold_diagnostics: dict[str, dict[str, object]] = {}
 
     for fold_label, train_gs, test_gs in folds:
@@ -2703,24 +3215,44 @@ def run_two_stage_cv(
             assert all(_artist_of(trg.song) not in held_artists for trg in train_gs)
 
         model = LearnedTwoStageSelector(
-            min_improve_prob=min_improve_prob,
-            gate_threshold=gate_threshold,
+            risk_gate_floor=risk_gate_floor,
+            macro_selection_margin=macro_selection_margin,
+            precision_selection_margin=precision_selection_margin,
         ).fit(
             train_gs,
             profiles_by_song,
             clips_by_song,
             external_examples=external_examples,
         )
+        mh = model.stage2_scorer.macro_head
+        ph = model.stage2_scorer.precision_head
         fold_diagnostics[fold_label] = {
-            "improve_bias": model.stage2_scorer.improve_bias,
-            "improve_weights": model.stage2_scorer.improve_weights,
-            "damage_bias": model.stage2_scorer.damage_bias,
-            "damage_weights": model.stage2_scorer.damage_weights,
-            "mae_bias": model.stage2_scorer.mae_bias,
-            "mae_weights": model.stage2_scorer.mae_weights,
+            "macro_head": {
+                "improve_bias": mh.improve_bias,
+                "improve_weights": mh.improve_weights,
+                "damage_bias": mh.damage_bias,
+                "damage_weights": mh.damage_weights,
+                "mae_bias": mh.mae_bias,
+                "mae_weights": mh.mae_weights,
+            },
+            "precision_head": {
+                "improve_bias": ph.improve_bias,
+                "improve_weights": ph.improve_weights,
+                "damage_bias": ph.damage_bias,
+                "damage_weights": ph.damage_weights,
+                "mae_bias": ph.mae_bias,
+                "mae_weights": ph.mae_weights,
+            },
         }
         for tg in test_gs:
-            pred = model.predict(tg, profiles_by_song.get(tg.song))
+            prof_tg = profiles_by_song.get(tg.song)
+            s1_idx, p_mask, r_mask, _ug, _ef = model.evaluate_gate_masks_and_potentials(tg, prof_tg)
+            parent_masks[tg.song] = p_mask
+            risk_masks[tg.song] = r_mask
+            s1_only_lines[tg.song] = [
+                tg.candidate_line(li, ci).model_copy(deep=True) for li, ci in enumerate(s1_idx)
+            ]
+            pred = model.predict(tg, prof_tg)
             assert pred.overlaps == 0, f"Two-stage Viterbi DP overlap on {tg.song}"
             oof_results[tg.song] = pred
             ora_pco_results[tg.song] = oracle_multi_candidate_line_selection(
@@ -2735,6 +3267,70 @@ def run_two_stage_cv(
     oof_map = {g.song: oof_results[g.song].selected_lines for g in graphs}
     ora_pco_map = {g.song: ora_pco_results[g.song].selected_lines for g in graphs}
     ora_bal_map = {g.song: ora_bal_results[g.song].selected_lines for g in graphs}
+
+    # Build 5-stage survival & recoverable accuracy funnel
+    base_masks = {
+        g.song: [
+            [ci == 0 or (ci == 1 and g.has_machine_anchors) for ci in range(g.candidate_count(li))]
+            for li in range(g.num_lines)
+        ]
+        for g in graphs
+    }
+    all_masks = {
+        g.song: [
+            [ci != 1 or g.has_machine_anchors for ci in range(g.candidate_count(li))]
+            for li in range(g.num_lines)
+        ]
+        for g in graphs
+    }
+    chosen_masks = {
+        g.song: [
+            [ci == oof_results[g.song].chosen_indices[li] for ci in range(g.candidate_count(li))]
+            for li in range(g.num_lines)
+        ]
+        for g in graphs
+    }
+
+    funnel_stages: list[dict[str, object]] = []
+    for stage_id, stage_label, mask_map in (
+        ("base_2cand", "0. Base (`COLD + ANCHORED`)", base_masks),
+        ("all_generated", "1. All Generated Candidates", all_masks),
+        ("after_parent_restriction", "2. After Out-of-Fold Parent Restriction", parent_masks),
+        ("after_dual_risk_gate", "3. After Dual-Head Risk Gate (`Macro + 100ms`)", risk_masks),
+        ("actual_viterbi_selection", "4. Actual Global Viterbi Selection", chosen_masks),
+    ):
+        tot_c, gen_c, src_c = _count_mask_sources(graphs, mask_map)
+        if stage_id == "actual_viterbi_selection":
+            pco_lines = oof_map
+            bal_lines = oof_map
+        else:
+            pco_lines = {
+                g.song: oracle_masked_multi_candidate_selection(
+                    g, mask_map[g.song], clips_by_song[g.song], objective="pco_first"
+                ).selected_lines
+                for g in graphs
+            }
+            bal_lines = {
+                g.song: oracle_masked_multi_candidate_selection(
+                    g, mask_map[g.song], clips_by_song[g.song], objective="balanced"
+                ).selected_lines
+                for g in graphs
+            }
+        funnel_stages.append(
+            {
+                "stage_id": stage_id,
+                "stage_label": stage_label,
+                "surviving_total_candidates": tot_c,
+                "surviving_generated_alternatives": gen_c,
+                "surviving_by_source": src_c,
+                "pco_first_recoverable": summarize_dual_pooled_and_macro(
+                    pco_lines, clips_by_song, overlaps_total=0
+                ),
+                "mae_balanced_recoverable": summarize_dual_pooled_and_macro(
+                    bal_lines, clips_by_song, overlaps_total=0
+                ),
+            }
+        )
 
     chosen_source_totals: dict[str, int] = {}
     generated_source_totals: dict[str, int] = {}
@@ -2805,23 +3401,28 @@ def run_two_stage_cv(
 
     return {
         "evaluation": (
-            "3-fold Leave-One-Artist-Out Cross-Validation (Two-Stage Refinement Selector)"
+            "3-fold Leave-One-Artist-Out Cross-Validation (Dual-Head OOF Two-Stage Selector)"
             if split_mode == "loao"
-            else "5-fold Leave-One-Song-Out Cross-Validation (Two-Stage Refinement Selector)"
+            else "5-fold Leave-One-Song-Out Cross-Validation (Dual-Head OOF Two-Stage Selector)"
         ),
         "split_mode": split_mode,
         "external_supervision_count": len(external_examples or []),
         "gate_hyperparameters": {
-            "min_improve_prob": min_improve_prob,
-            "gate_threshold": gate_threshold,
+            "risk_gate_floor": risk_gate_floor,
+            "macro_selection_margin": macro_selection_margin,
+            "precision_selection_margin": precision_selection_margin,
         },
         "total_candidates": sum(g.total_candidates for g in graphs),
         "generated_source_totals": generated_source_totals,
         "chosen_source_totals": chosen_source_totals,
+        "survival_funnel": funnel_stages,
         "fold_diagnostics": fold_diagnostics,
         "summary": {
             "cold": summarize_dual_pooled_and_macro(cold_map, clips_by_song, overlaps_total=0),
             "anchored": summarize_dual_pooled_and_macro(anc_map, clips_by_song, overlaps_total=0),
+            "stage1_only": summarize_dual_pooled_and_macro(
+                s1_only_lines, clips_by_song, overlaps_total=0
+            ),
             "two_stage_selector": summarize_dual_pooled_and_macro(
                 oof_map,
                 clips_by_song,

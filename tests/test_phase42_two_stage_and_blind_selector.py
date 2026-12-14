@@ -28,6 +28,7 @@ from deepcuts.selector import (
     FrozenSelectorBundle,
     LearnedTwoStageSelector,
     build_multi_candidate_song_graph,
+    compute_selector_pipeline_code_sha256,
     count_line_and_word_overlaps,
     summarize_dual_pooled_and_macro,
 )
@@ -126,7 +127,8 @@ def test_external_singing_corpus_and_studio_correction_logger(tmp_path: Path) ->
     assert "Wilkins" in meta["citations"]["vocalset"]  # type: ignore[index]
     assert "Zhang" in meta["citations"]["gtsinger"]  # type: ignore[index]
     assert "JamendoLyrics" in meta["excluded_sealed_benchmarks"]  # type: ignore[index]
-    assert any(ex.dataset == "vocalset_ismir2018" and ex.damaged == 1 for ex in examples)
+    assert len(meta["vocalset_audit"]) >= 10  # type: ignore[arg-type]
+    assert any(ex.dataset == "gtsinger_neurips2024" and ex.damaged == 1 for ex in examples)
     assert any(ex.dataset == "gtsinger_neurips2024" and ex.improved == 1 for ex in examples)
     assert all(len(ex.features) == len(REFINEMENT_FEATURE_NAMES) for ex in examples)
 
@@ -217,8 +219,9 @@ def test_two_stage_selector_gates_refinements_and_frozen_bundle_detects_tamperin
     assert pred.overlaps == 0
 
     bundle = FrozenSelectorBundle(
-        schema_version=1,
-        git_commit="testsha",
+        schema_version=2,
+        trained_parent_git_commit="testsha",
+        selector_pipeline_code_sha256=compute_selector_pipeline_code_sha256(),
         generator_config={
             "enable_41a_repetition": True,
             "enable_41b_detached": True,
@@ -231,11 +234,11 @@ def test_two_stage_selector_gates_refinements_and_frozen_bundle_detects_tamperin
     saved_sha = bundle.save(bpath)
     loaded_bundle, loaded_sha = FrozenSelectorBundle.load(bpath)
     assert saved_sha == loaded_sha
-    assert loaded_bundle.predict if False else loaded_bundle.selector.predict(g, None).overlaps == 0
+    assert loaded_bundle.selector.predict(g, None).overlaps == 0
 
     # Tamper with one weight in JSON -> must raise DeepcutsError
     tampered = json.loads(bpath.read_text(encoding="utf-8"))
-    tampered["stage2_refinement_heads"]["improve_bias"] = 99.0
+    tampered["stage2_dual_regime_heads"]["macro_head"]["improve_bias"] = 99.0
     bpath.write_text(json.dumps(tampered), encoding="utf-8")
     with pytest.raises(DeepcutsError, match="integrity failure"):
         FrozenSelectorBundle.load(bpath)
@@ -327,8 +330,9 @@ def test_blind_eval_selector_mode_synthetic_and_dev_integration(tmp_path: Path) 
     }
     fit_sel = LearnedTwoStageSelector().fit([g_fit], {"Fit": None}, {"Fit": clip_fit})
     f_bundle = FrozenSelectorBundle(
-        schema_version=1,
-        git_commit="synth01",
+        schema_version=2,
+        trained_parent_git_commit="synth01",
+        selector_pipeline_code_sha256=compute_selector_pipeline_code_sha256(),
         generator_config={
             "enable_41a_repetition": True,
             "enable_41b_detached": True,
@@ -337,7 +341,7 @@ def test_blind_eval_selector_mode_synthetic_and_dev_integration(tmp_path: Path) 
         },
         selector=fit_sel,
     )
-    model_p = evals_dir / "models" / "phase42_two_stage_selector_frozen.json"
+    model_p = evals_dir / "models" / "phase425_two_stage_selector_frozen.json"
     expected_sha = f_bundle.save(model_p)
 
     def _stub_align(meta: SongMeta, lyr: Lyrics, stems: StemSet, cfg: Config) -> Alignment:
@@ -397,7 +401,7 @@ def test_blind_eval_selector_mode_synthetic_and_dev_integration(tmp_path: Path) 
         dev_sd = resolve_song("ear - Real Life", real_cfg.library_path)
     except FileNotFoundError:
         dev_sd = None
-    real_frozen = REPO_ROOT / "evals" / "models" / "phase42_two_stage_selector_frozen.json"
+    real_frozen = REPO_ROOT / "evals" / "models" / "phase425_two_stage_selector_frozen.json"
     if dev_sd is not None and real_frozen.exists():
         cold_saved = json.loads(
             (REPO_ROOT / "evals" / "runs" / "phase42_replay" / "phase42b_dev_cold.json").read_text(
@@ -469,9 +473,15 @@ def test_committed_phase42_ledger_replay_uncertainty_and_loao_loso_parity() -> N
         ledger, "evals/runs/phase42_two_stage/phase42_ledger.json"
     )
 
+    import hashlib
+
     froz_info = ledger["frozen_selector_bundle"]
-    _b_obj, b_sha = FrozenSelectorBundle.load(REPO_ROOT / froz_info["path"])
-    assert b_sha == froz_info["bundle_sha256"]
+    hist_b_doc = json.loads((REPO_ROOT / froz_info["path"]).read_text(encoding="utf-8"))
+    rec_sha = hist_b_doc.pop("bundle_sha256")
+    comp_sha = hashlib.sha256(
+        json.dumps(hist_b_doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    assert rec_sha == comp_sha == froz_info["bundle_sha256"]
 
     # Verify real neural boundary uncertainty was recorded in Phase 4.2A Modal GPU replay
     assert ledger["neural_uncertainty_audit"]["cold"]["neural_uncertainty_words"] >= 500

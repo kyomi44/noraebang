@@ -89,6 +89,8 @@ class RefinementTrainingExample:
     damaged: int  # 1 if candidate lost PCO@100 or worsened MAE >= 30ms (or split a melisma)
     delta_mae_s: float  # parent_mae_s - candidate_mae_s (positive = timing error reduction)
     sample_weight: float = 1.0
+    delta_pco_hits: int = 0  # candidate_pco100_hits - parent_pco100_hits
+    max_onset_shift_s: float = 0.0  # max_k |cand_w[k].start - parent_w[k].start|
 
 
 class StudioCorrectionEvent(BaseModel):
@@ -116,6 +118,18 @@ def _line_bounds(ln: Line) -> tuple[float, float]:
     return (float(timed[0].start), float(timed[-1].end))  # type: ignore[arg-type]
 
 
+def compute_max_word_onset_shift_s(cand_line: Line, parent_line: Line) -> float:
+    """Compute `max_k |cand_w[k].start - parent_w[k].start|` across timed words."""
+    c_ws = [w for w in cand_line.words if w.start is not None]
+    p_ws = [w for w in parent_line.words if w.start is not None]
+    if not c_ws or len(c_ws) != len(p_ws):
+        return 0.0
+    return round(
+        max(abs(float(cw.start) - float(pw.start)) for cw, pw in zip(c_ws, p_ws, strict=True)),  # type: ignore[arg-type]
+        5,
+    )
+
+
 def _word_boundary_cp_and_attack(
     profile: TrackAcousticProfile,
     t_s: float,
@@ -125,9 +139,19 @@ def _word_boundary_cp_and_attack(
     if n_f == 0:
         return 0.0
     wf = profile.frame_at(t_s)
+    f_pre = max(0, wf - 1)
     f_post = min(n_f - 1, wf + 1)
     engaged = max(-1.2, min(0.8, (profile.eff_db[f_post] - profile.breath_floor_db) / 10.0))
     mel_pen = 0.70 * profile.melisma_score[wf] if is_internal else 0.0
+    in_continuous_voicing = is_internal and profile.eff_db[f_pre] >= profile.breath_floor_db + 4.0
+    if in_continuous_voicing:
+        # Inside sustained legato singing, volume stays level while vocal-tract configuration changes
+        return (
+            min(2.8, 0.72 * profile.word_changepoint_score[wf])
+            + 0.75 * profile.onset_strength[wf] * profile.sbr_weights[wf]
+            + 0.35 * engaged
+            - mel_pen
+        )
     return (
         min(2.6, 0.50 * profile.word_changepoint_score[wf])
         + 1.25 * profile.onset_strength[wf] * profile.sbr_weights[wf]
@@ -257,7 +281,12 @@ def extract_parent_relative_refinement_features(
     unc_vals: list[float] = []
     for k in focus_idxs:
         pw = p_ws[k]
-        if pw.onset_entropy is not None and pw.onset_prob_100ms is not None:
+        pv = str(pw.provenance or "")
+        if (
+            pv in ("qwen3", "ctc")
+            and pw.onset_entropy is not None
+            and pw.onset_prob_100ms is not None
+        ):
             unc_vals.append(
                 0.55 * float(pw.onset_entropy) + 0.45 * (1.0 - float(pw.onset_prob_100ms))
             )
@@ -266,7 +295,23 @@ def extract_parent_relative_refinement_features(
             au = compute_acoustic_boundary_uncertainty(
                 prof, ws, max(0.0, ws - 0.28), min(prof.duration, ws + 0.28)
             )
-            unc_vals.append(0.55 * au.boundary_entropy + 0.45 * (1.0 - au.prob_mass_100ms))
+            heur_bonus = (
+                0.16
+                if pv
+                in (
+                    "singability_repair",
+                    "prosody_repair",
+                    "entrance_recovery",
+                    "acoustic_invariant",
+                    "formant_nonlex",
+                )
+                else 0.0
+            )
+            unc_vals.append(
+                min(
+                    1.0, 0.55 * au.boundary_entropy + 0.45 * (1.0 - au.prob_mass_100ms) + heur_bonus
+                )
+            )
         else:
             unc_vals.append(0.45 * (1.0 - float(pw.confidence or 0.5)))
     parent_unc = sum(unc_vals) / max(1, len(unc_vals))
@@ -284,17 +329,17 @@ def extract_parent_relative_refinement_features(
             p_defect += min(1.8, (wd - 3.0 * exp_d) / 1.5)
     p_defect = min(3.0, p_defect)
 
-    # 4) Generator-specific confidence (consumes `cand.generator_score` directly!)
+    # 4) Generator-specific confidence (consumes `cand.generator_score` directly without saturation!)
     src = str(cand.source)
     raw_gs = max(0.0, float(cand.generator_score))
     if src == "repetition_dtw":
-        gen_conf = min(2.0, raw_gs / 1.1)
+        gen_conf = min(2.5, raw_gs / 0.95)
     elif src == "detached_island":
-        gen_conf = min(2.0, raw_gs / 0.8)
+        gen_conf = min(2.5, raw_gs / 0.80)
     elif src == "voicing_changepoint":
-        gen_conf = min(2.0, raw_gs / 2.2)
+        gen_conf = min(2.5, raw_gs / 2.00)
     else:
-        gen_conf = min(2.0, raw_gs / 0.9)
+        gen_conf = min(2.5, raw_gs / 1.50)
 
     # 5) Delta boundary attack + change-point agreement specifically on moved word onsets
     delta_cp = 0.0
@@ -309,11 +354,21 @@ def extract_parent_relative_refinement_features(
             cp_c = _word_boundary_cp_and_attack(prof, c_on, is_internal=is_int)
             cp_p = _word_boundary_cp_and_attack(prof, p_on, is_internal=is_int)
             if is_int:
-                p_span = float(p_ws[k].end) - float(p_ws[k - 1].start)  # type: ignore[arg-type]
-                if p_span >= 1.50 and (p_on - float(p_ws[k - 1].start)) < 0.36:  # type: ignore[arg-type]
+                p_prev_s = float(p_ws[k - 1].start)  # type: ignore[arg-type]
+                p_prev_d = p_on - p_prev_s
+                p_cur_d = float(p_ws[k].end) - p_on  # type: ignore[arg-type]
+                p_span = float(p_ws[k].end) - p_prev_s  # type: ignore[arg-type]
+                if p_prev_d <= 0.38 and p_cur_d >= 3.2 * max(0.05, p_prev_d):
+                    cp_p = 0.0
+                elif p_span >= 1.50 and p_prev_d < 0.36:
                     cp_p *= 0.38
-                c_span = float(c_ws[k].end) - float(c_ws[k - 1].start)  # type: ignore[arg-type]
-                if c_span >= 1.50 and (c_on - float(c_ws[k - 1].start)) < 0.36:  # type: ignore[arg-type]
+                c_prev_s = float(c_ws[k - 1].start)  # type: ignore[arg-type]
+                c_prev_d = c_on - c_prev_s
+                c_cur_d = float(c_ws[k].end) - c_on  # type: ignore[arg-type]
+                c_span = float(c_ws[k].end) - c_prev_s  # type: ignore[arg-type]
+                if c_prev_d <= 0.38 and c_cur_d >= 3.2 * max(0.05, c_prev_d):
+                    cp_c = 0.0
+                elif c_span >= 1.50 and c_prev_d < 0.36:
                     cp_c *= 0.38
             cp_diffs.append(cp_c - cp_p)
             if is_int and abs(c_on - p_on) >= 0.02:
@@ -329,18 +384,24 @@ def extract_parent_relative_refinement_features(
     pre_recov_s = 0.0
     p_s0 = float(p_ws[0].start)  # type: ignore[arg-type]
     c_s0 = float(c_ws[0].start)  # type: ignore[arg-type]
-    if prof is not None and c_s0 < p_s0 - 0.06:
-        fa = prof.frame_at(max(prev_line_end_s + 0.04, c_s0))
-        fb = prof.frame_at(p_s0)
+    if prof is not None and abs(c_s0 - p_s0) > 0.06:
+        t_early = max(prev_line_end_s + 0.04, min(c_s0, p_s0))
+        t_late = max(c_s0, p_s0)
+        fa = prof.frame_at(t_early)
+        fb = prof.frame_at(t_late)
+        span_voc_s = 0.0
         for f in range(fa, max(fa, fb)):
             if (
                 prof.eff_db[f] >= prof.loud_floor_db - 1.0
                 and prof.sbr_weights[f] >= 0.40
                 and prof.cross_stem_coherence[f] <= 0.70
             ):
-                pre_recov_s += prof.frame_s * prof.sbr_weights[f]
+                span_voc_s += prof.frame_s * prof.sbr_weights[f]
+        # Antisymmetric vocal-energy conservation: + if candidate recovers uncovered pre-onset singing,
+        # - if candidate moves later and abandons loud singing that parent covered!
+        pre_recov_s = span_voc_s if c_s0 < p_s0 else -span_voc_s
 
-    delta_cov_rec = (c_cov - p_cov) + min(1.4, 0.85 * pre_recov_s)
+    delta_cov_rec = (c_cov - p_cov) + max(-1.4, min(1.4, 0.85 * pre_recov_s))
     delta_health = (c_dur_h - p_dur_h) + 1.15 * (c_sil_h - p_sil_h)
 
     return [
@@ -359,12 +420,12 @@ def extract_parent_relative_refinement_features(
     ]
 
 
-def score_candidate_vs_parent_labels(
+def score_candidate_vs_parent_detailed(
     cand_line: Line,
     parent_line: Line,
     gt_words: list[list[object]],
-) -> tuple[int, int, float]:
-    """Compute `(improved, damaged, delta_mae_s)` comparing `cand_line` against `parent_line`."""
+) -> tuple[int, int, float, int]:
+    """Compute `(improved, damaged, delta_mae_s, delta_pco_hits)` comparing `cand_line` against `parent_line`."""
     c_ws = cand_line.words
     p_ws = parent_line.words
     assert len(c_ws) == len(p_ws) == len(gt_words)
@@ -391,10 +452,21 @@ def score_candidate_vs_parent_labels(
     p_mae = p_err_sum / m
     c_mae = c_err_sum / m
     delta_mae = max(-1.2, min(1.5, p_mae - c_mae))
+    delta_hits = c_hits - p_hits
 
     improved = 1 if (c_hits > p_hits or (c_hits == p_hits and delta_mae >= 0.025)) else 0
     damaged = 1 if (c_hits < p_hits or (c_hits == p_hits and delta_mae <= -0.025)) else 0
-    return (improved, damaged, round(delta_mae, 5))
+    return (improved, damaged, round(delta_mae, 5), delta_hits)
+
+
+def score_candidate_vs_parent_labels(
+    cand_line: Line,
+    parent_line: Line,
+    gt_words: list[list[object]],
+) -> tuple[int, int, float]:
+    """Compute `(improved, damaged, delta_mae_s)` comparing `cand_line` against `parent_line`."""
+    imp, dmg, d_mae, _dh = score_candidate_vs_parent_detailed(cand_line, parent_line, gt_words)
+    return (imp, dmg, d_mae)
 
 
 def log_studio_correction(
@@ -524,6 +596,20 @@ def load_external_singing_supervision(
                 damaged=int(row["damaged"]),
                 delta_mae_s=float(row["delta_mae_s"]),
                 sample_weight=float(row.get("sample_weight", 0.5)),
+                delta_pco_hits=int(
+                    row.get(
+                        "delta_pco_hits",
+                        1
+                        if int(row["improved"]) > 0 and float(row["delta_mae_s"]) < 0.20
+                        else (-1 if int(row["damaged"]) > 0 else 0),
+                    )
+                ),
+                max_onset_shift_s=float(
+                    row.get(
+                        "max_onset_shift_s",
+                        0.35 if str(row["generator_source"]) != "joint_boundary" else 0.12,
+                    )
+                ),
             )
         )
     return (examples, doc.get("metadata", {}))

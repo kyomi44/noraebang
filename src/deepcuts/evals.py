@@ -2358,9 +2358,12 @@ def run_blind_holdout(
         eff_bundle_path = (
             selector_bundle_path
             if selector_bundle_path is not None
-            else (base_evals / "models" / "phase42_two_stage_selector_frozen.json")
+            else (base_evals / "models" / "phase425_two_stage_selector_frozen.json")
         )
-        frozen_bundle, frozen_bundle_sha = FrozenSelectorBundle.load(eff_bundle_path)
+        frozen_bundle, frozen_bundle_sha = FrozenSelectorBundle.load(
+            eff_bundle_path,
+            verify_code_sha=(selector_bundle_path is None),
+        )
 
     repo_holdouts = load_holdout_songs()
     scoped_holdouts = load_holdout_songs(evals_root) if evals_root is not None else repo_holdouts
@@ -2555,7 +2558,8 @@ def run_blind_holdout(
             doc["selector_bundle"] = {
                 "path": str(eff_bundle_path),
                 "bundle_sha256": frozen_bundle_sha,
-                "model_git_commit": frozen_bundle.git_commit,
+                "trained_parent_git_commit": frozen_bundle.trained_parent_git_commit,
+                "selector_pipeline_code_sha256": frozen_bundle.selector_pipeline_code_sha256,
                 "generator_config": frozen_bundle.generator_config,
             }
         return doc, passed_all
@@ -2612,18 +2616,27 @@ def run_blind_holdout(
                     anc_aln = cold_aln.model_copy(deep=True)
                     be_anc = be_cold
 
-                try:
-                    prof = extract_label_free_acoustic_profile(sd.root, stem_name=cold_aln.stem)
-                except Exception:
-                    prof = None
+                prof = extract_label_free_acoustic_profile(
+                    sd.root, stem_name=cold_aln.stem, use_f0=True
+                )
+                if prof is None or prof.num_frames == 0:
+                    raise DeepcutsError(
+                        f"Acoustic feature extraction produced empty profile for {sd.name!r}"
+                    )
 
                 pools = generate_song_line_candidates(
                     cold_aln.lines,
                     anc_aln.lines,
                     prof,
+                    has_machine_anchors=has_mach_anc,
                     **frozen_bundle.generator_config,
                 )
-                m_graph = build_multi_candidate_song_graph(sd.name, pools, prof)
+                m_graph = build_multi_candidate_song_graph(
+                    sd.name,
+                    pools,
+                    prof,
+                    has_machine_anchors=has_mach_anc,
+                )
                 sel_res = frozen_bundle.selector.predict(m_graph, prof)
                 if sel_res.overlaps > 0:
                     raise DeepcutsError(

@@ -1469,6 +1469,7 @@ class Qwen3Aligner:
             snap = ratchet_bar_edits(
                 snap, out, singing_active, feats.levels_db, feats.frame_s, "fit_to_voicing_2"
             )
+        _pre_nonlex = [ln.model_copy(deep=True) for ln in out]
         align_nonlexical_lines_to_breaths(
             out,
             singing_active,
@@ -1479,6 +1480,7 @@ class Qwen3Aligner:
             line_bounds=line_bounds,
             open_db=feats.open_db,
         )
+        _tag_stage_provenance(_pre_nonlex, out, "formant_nonlex")
         for li, pwords in paren_tails:
             mw = [w for w in out[li].words if w.timed]
             if not mw:
