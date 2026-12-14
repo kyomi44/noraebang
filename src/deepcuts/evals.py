@@ -2919,6 +2919,30 @@ def run_blind_holdout(
                         separators=(",", ":"),
                     ).encode("utf-8")
                 )
+
+                def _dump_cand_lines(c_lines: list[Line]) -> list[dict[str, object]]:
+                    return [
+                        {
+                            "anchor": cln.anchor,
+                            "singer": cln.singer,
+                            "stanza": cln.stanza,
+                            "words": [
+                                {
+                                    "text": cw.text,
+                                    "start": cw.start,
+                                    "end": cw.end,
+                                    "confidence": cw.confidence,
+                                    "provenance": cw.provenance,
+                                    "onset_entropy": cw.onset_entropy,
+                                    "onset_prob_100ms": cw.onset_prob_100ms,
+                                    "onset_margin": cw.onset_margin,
+                                }
+                                for cw in cln.words
+                            ],
+                        }
+                        for cln in c_lines
+                    ]
+
                 selector_meta = {
                     "selector_bundle_sha256": frozen_bundle_sha,
                     "generator_config": frozen_bundle.generator_config,
@@ -2930,6 +2954,8 @@ def run_blind_holdout(
                     "overlaps": sel_res.overlaps,
                     "cold_prediction_sha256": cold_sha,
                     "anchored_prediction_sha256": anc_sha,
+                    "cold_lines": _dump_cand_lines(cold_aln.lines),
+                    "anchored_lines": _dump_cand_lines(anc_aln.lines) if has_mach_anc else None,
                 }
             else:
                 pred_aln = run_fn(

@@ -256,6 +256,96 @@ class Pipeline:
             aln = song.load_alignment()
             self._done("align", f"{aln.aligner}/{aln.strategy}", cached=True)
             return aln
+        if self.cfg.align.use_selector:
+            from deepcuts.acoustic_signals import extract_label_free_acoustic_profile
+            from deepcuts.candidates import generate_song_line_candidates
+            from deepcuts.errors import DeepcutsError
+            from deepcuts.selector import FrozenSelectorBundle, build_multi_candidate_song_graph
+
+            sel_p = Path(self.cfg.align.selector_model)
+            if not sel_p.is_absolute():
+                sel_p = Path(__file__).resolve().parents[2] / sel_p
+            frozen_bundle, bundle_sha = FrozenSelectorBundle.load(sel_p, verify_code_sha=True)
+
+            cold_lyr = lyrics.model_copy(deep=True)
+            for cln in cold_lyr.lines:
+                cln.anchor = None
+                cln.anchor_end = None
+            has_mach_anc = any(ln.anchor is not None for ln in lyrics.lines)
+
+            with self._step(
+                f"Aligning COLD candidate to {stem.name} ({self.cfg.align.aligner} + Phase 4.25 selector)"
+            ):
+                cold_aln = run_alignment(
+                    meta.model_copy(deep=True),
+                    cold_lyr,
+                    stems.model_copy(deep=True),
+                    self.cfg,
+                )
+            if has_mach_anc:
+                with self._step(
+                    f"Aligning ANCHORED candidate to {stem.name} ({self.cfg.align.aligner} + Phase 4.25 selector)"
+                ):
+                    anc_aln = run_alignment(
+                        meta.model_copy(deep=True),
+                        lyrics.model_copy(deep=True),
+                        stems.model_copy(deep=True),
+                        self.cfg,
+                    )
+            else:
+                anc_aln = cold_aln.model_copy(deep=True)
+
+            with self._step("Extracting 20ms SwiftF0 acoustic profile & 4.1A-D candidates"):
+                prof = extract_label_free_acoustic_profile(
+                    song.root, stem_name=cold_aln.stem, use_f0=True
+                )
+                if prof is None or prof.num_frames == 0:
+                    raise DeepcutsError(
+                        f"Acoustic feature extraction produced empty profile for {song.name!r}"
+                    )
+                if prof.f0_source != "swift_f0":
+                    raise DeepcutsError(
+                        f"Silent F0 backend substitution forbidden for {song.name!r}: "
+                        f"expected 'swift_f0', got {prof.f0_source!r}"
+                    )
+                pools = generate_song_line_candidates(
+                    cold_aln.lines,
+                    anc_aln.lines,
+                    prof,
+                    has_machine_anchors=has_mach_anc,
+                    **frozen_bundle.generator_config,
+                )
+                m_graph = build_multi_candidate_song_graph(
+                    song.name,
+                    pools,
+                    prof,
+                    has_machine_anchors=has_mach_anc,
+                )
+                sel_res = frozen_bundle.selector.predict(m_graph, prof)
+                if sel_res.overlaps > 0:
+                    raise DeepcutsError(
+                        f"Two-stage selector produced {sel_res.overlaps} overlap(s) on {song.name}"
+                    )
+            aln = Alignment(
+                lines=sel_res.selected_lines,
+                aligner=f"{cold_aln.aligner}+two_stage_selector",
+                stem=cold_aln.stem,
+                strategy="two_stage_k_selector",
+                lrc_offset=anc_aln.lrc_offset,
+                non_vocal_spans=anc_aln.non_vocal_spans or cold_aln.non_vocal_spans,
+                compute_backend=cold_aln.compute_backend,
+            )
+            src_counts: dict[str, int] = {}
+            for s in sel_res.chosen_sources:
+                src_counts[s] = src_counts.get(s, 0) + 1
+            src_summary = ", ".join(f"{k}:{v}" for k, v in sorted(src_counts.items()))
+            song.save_alignment(aln)
+            song.mark("align", fp)
+            self._done(
+                "align",
+                f"{aln.aligner}/{aln.strategy} ({m_graph.total_candidates} cands -> {src_summary}, bundle={bundle_sha[:10]})",
+            )
+            return aln
         with self._step(f"Aligning lyrics to {stem.name} ({self.cfg.align.aligner})"):
             aln = run_alignment(meta, lyrics, stems, self.cfg)
         song.save_alignment(aln)

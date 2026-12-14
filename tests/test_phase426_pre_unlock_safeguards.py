@@ -546,3 +546,86 @@ def test_phase425_selector_pipeline_and_frozen_bundle_strictly_unchanged() -> No
         "Dog Is Dead - Teenage Daughter",
     }
     assert not (REPO_ROOT / "evals" / "blind_eval_registry.json").exists()
+
+
+def test_phase43_score_unseal_gate_blocks_premature_scoring(tmp_path: Path) -> None:
+    """Verify Phase 4.3 `verify_score_unseal_preconditions` blocks score inspection until BOTH
+    JamendoLyrics (20/20) and both blind holdouts are sealed under the identical frozen bundle
+    AND independent `ear_verified=true` human references exist for every blind holdout.
+    """
+    import sys
+
+    if str(REPO_ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    from run_phase43_external_eval import verify_score_unseal_preconditions
+
+    evals_dir = tmp_path / "evals"
+    (evals_dir / "word_clips").mkdir(parents=True)
+    (evals_dir / "holdouts.json").write_text(
+        json.dumps({"holdouts": [{"song": "Holdout A"}, {"song": "Holdout B"}]}),
+        encoding="utf-8",
+    )
+    jam_p = tmp_path / "jamendo_pred.json"
+    blind_p = tmp_path / "blind_pred.json"
+
+    jam_p.write_text(
+        json.dumps(
+            {
+                "status": "completed",
+                "passed_blind_integrity": True,
+                "track_count": 20,
+                "selector_bundle": {
+                    "bundle_sha256": "a" * 64,
+                    "selector_pipeline_code_sha256": "b" * 64,
+                },
+                "tracks": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 1) Missing blind_pred.json -> blocked!
+    with pytest.raises(DeepcutsError, match="missing blind holdout predictions"):
+        verify_score_unseal_preconditions(
+            jamendo_pred_path=jam_p, blind_pred_path=blind_p, evals_root=evals_dir
+        )
+
+    # 2) Mismatched selector bundle SHA between JamendoLyrics and blind holdouts -> blocked!
+    blind_p.write_text(
+        json.dumps(
+            {
+                "status": "completed",
+                "passed_blind_integrity": True,
+                "selector_bundle": {
+                    "bundle_sha256": "c" * 64,
+                    "selector_pipeline_code_sha256": "b" * 64,
+                },
+                "tracks": {"Holdout A": {}, "Holdout B": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(DeepcutsError, match="Release mismatch"):
+        verify_score_unseal_preconditions(
+            jamendo_pred_path=jam_p, blind_pred_path=blind_p, evals_root=evals_dir
+        )
+
+    # 3) Matching bundle SHA, but missing `ear_verified=true` human references -> blocked!
+    blind_p.write_text(
+        json.dumps(
+            {
+                "status": "completed",
+                "passed_blind_integrity": True,
+                "selector_bundle": {
+                    "bundle_sha256": "a" * 64,
+                    "selector_pipeline_code_sha256": "b" * 64,
+                },
+                "tracks": {"Holdout A": {}, "Holdout B": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(DeepcutsError, match="missing frozen ear_verified=true human reference"):
+        verify_score_unseal_preconditions(
+            jamendo_pred_path=jam_p, blind_pred_path=blind_p, evals_root=evals_dir
+        )

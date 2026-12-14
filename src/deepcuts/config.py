@@ -145,6 +145,10 @@ class AlignConfig(BaseModel):
     through active audio (held notes) but never into silence. None = keep raw spans."""
     silence_hangover: float = 0.08
     """Seconds of grace around vocal activity, kept tight so reverb tails don't drag highlights."""
+    use_selector: bool = False
+    """Run the frozen Phase 4.25 multi-candidate two-stage selector (Cold + Anchored + SwiftF0 + 4.1A-D + Dual-Head Viterbi)."""
+    selector_model: str = "evals/models/phase425_two_stage_selector_frozen.json"
+    """Path to the SHA-256-verified FrozenSelectorBundle v2 JSON used when `use_selector=True`."""
 
 
 class DiarizeConfig(BaseModel):

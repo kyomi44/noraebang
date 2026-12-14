@@ -147,6 +147,13 @@ def make(
     separator: Annotated[str | None, typer.Option(help="local | mvsep")] = None,
     aligner: Annotated[str | None, typer.Option(help="qwen3 | ctc | whisperx")] = None,
     stem: Annotated[str | None, typer.Option(help="Align against: lead | vocals")] = None,
+    selector: Annotated[
+        bool | None,
+        typer.Option(
+            "--selector/--no-selector",
+            help="Run frozen Phase 4.25 two-stage K-candidate selector (Cold + Anchored + SwiftF0 + 4.1A-D).",
+        ),
+    ] = None,
     diarize: Annotated[
         bool | None, typer.Option("--diarize/--no-diarize", help="Detect duet parts.")
     ] = None,
@@ -182,6 +189,7 @@ def make(
             "separation.backend": separator,
             "align.aligner": aligner,
             "align.stem": stem,
+            "align.use_selector": selector,
             "diarize.enabled": diarize,
             "lyrics.asr_fallback": True if asr else None,
             "lyrics.mode": lyrics_mode,
@@ -244,6 +252,13 @@ def align(
     aligner: Annotated[str | None, typer.Option(help="qwen3 | ctc | whisperx")] = None,
     stem: Annotated[str | None, typer.Option(help="lead | vocals")] = None,
     strategy: Annotated[str | None, typer.Option(help="islands | auto | global | anchored")] = None,
+    selector: Annotated[
+        bool | None,
+        typer.Option(
+            "--selector/--no-selector",
+            help="Run frozen Phase 4.25 two-stage K-candidate selector (Cold + Anchored + SwiftF0 + 4.1A-D).",
+        ),
+    ] = None,
     compute: ComputeOpt = None,
     force: ForceOpt = [],
     config: ConfigOpt = None,
@@ -252,7 +267,12 @@ def align(
     cfg = _cfg(
         config,
         compute=compute,
-        **{"align.aligner": aligner, "align.stem": stem, "align.strategy": strategy},
+        **{
+            "align.aligner": aligner,
+            "align.stem": stem,
+            "align.strategy": strategy,
+            "align.use_selector": selector,
+        },
     )
     sd = _song(song, cfg)
     pipe = Pipeline(cfg, force, err)
