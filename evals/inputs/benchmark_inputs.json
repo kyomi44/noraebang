@@ -1,0 +1,1675 @@
+{
+  "schema_version": 1,
+  "description": "Timing-clean canonical benchmark lyric inputs (untimed verified words + stanza structure + uncorrected pre-audit machine LRC line anchors; zero ground-truth word timestamps).",
+  "track_count": 5,
+  "total_lines": 132,
+  "total_words": 681,
+  "tracks": {
+    "Cameron Winter - Drinking Age": {
+      "song": "Cameron Winter - Drinking Age",
+      "suite": "DEV-5",
+      "line_count": 19,
+      "word_count": 78,
+      "has_machine_anchors": true,
+      "machine_anchors_source": "lyrics.official.lrc",
+      "lyrics_structure_sha256": "76b4ebd328a84ea35b74750da791a3f9231b60a929e8af078a60f7df74f77807",
+      "lines": [
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 0.01,
+          "words": [
+            "I",
+            "don't",
+            "know",
+            "if",
+            "I'm"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 11.46,
+          "words": [
+            "Ever",
+            "gonna",
+            "stop"
+          ]
+        },
+        {
+          "stanza": 2,
+          "singer": null,
+          "machine_anchor": 22.29,
+          "words": [
+            "Reminding",
+            "myself"
+          ]
+        },
+        {
+          "stanza": 3,
+          "singer": null,
+          "machine_anchor": 34.87,
+          "words": [
+            "Everything",
+            "is",
+            "lying,",
+            "yeah"
+          ]
+        },
+        {
+          "stanza": 4,
+          "singer": null,
+          "machine_anchor": 46.8,
+          "words": [
+            "Today"
+          ]
+        },
+        {
+          "stanza": 4,
+          "singer": null,
+          "machine_anchor": 51.75,
+          "words": [
+            "I",
+            "met",
+            "who",
+            "I'm",
+            "gonna",
+            "be"
+          ]
+        },
+        {
+          "stanza": 4,
+          "singer": null,
+          "machine_anchor": 60.61,
+          "words": [
+            "From",
+            "now",
+            "on"
+          ]
+        },
+        {
+          "stanza": 4,
+          "singer": null,
+          "machine_anchor": 67.02,
+          "words": [
+            "And",
+            "he's",
+            "a",
+            "piece",
+            "of",
+            "shit,",
+            "yeah"
+          ]
+        },
+        {
+          "stanza": 4,
+          "singer": null,
+          "machine_anchor": 74.8,
+          "words": [
+            "Ohh,",
+            "hm"
+          ]
+        },
+        {
+          "stanza": 4,
+          "singer": null,
+          "machine_anchor": 83.71,
+          "words": [
+            "Table",
+            "by",
+            "the",
+            "door"
+          ]
+        },
+        {
+          "stanza": 5,
+          "singer": null,
+          "machine_anchor": 96.22,
+          "words": [
+            "Wallet",
+            "on",
+            "the",
+            "ground"
+          ]
+        },
+        {
+          "stanza": 6,
+          "singer": null,
+          "machine_anchor": 108.0,
+          "words": [
+            "Bag",
+            "of",
+            "rubber",
+            "bands"
+          ]
+        },
+        {
+          "stanza": 7,
+          "singer": null,
+          "machine_anchor": 120.24,
+          "words": [
+            "Everything",
+            "is",
+            "lying"
+          ]
+        },
+        {
+          "stanza": 8,
+          "singer": null,
+          "machine_anchor": 132.95,
+          "words": [
+            "From",
+            "now",
+            "on"
+          ]
+        },
+        {
+          "stanza": 8,
+          "singer": null,
+          "machine_anchor": 139.11,
+          "words": [
+            "This",
+            "is",
+            "who",
+            "I'm",
+            "gonna",
+            "be"
+          ]
+        },
+        {
+          "stanza": 8,
+          "singer": null,
+          "machine_anchor": 147.72,
+          "words": [
+            "This",
+            "way"
+          ]
+        },
+        {
+          "stanza": 8,
+          "singer": null,
+          "machine_anchor": 154.23,
+          "words": [
+            "A,",
+            "a",
+            "piece",
+            "of",
+            "meat,",
+            "yeah"
+          ]
+        },
+        {
+          "stanza": 8,
+          "singer": null,
+          "machine_anchor": 161.76,
+          "words": [
+            "Ohh,",
+            "ohh,",
+            "mblmhmddhlblehbleh"
+          ]
+        },
+        {
+          "stanza": 9,
+          "singer": null,
+          "machine_anchor": 175.13,
+          "words": [
+            "Ohh,",
+            "mah,",
+            "mah,",
+            "mah,",
+            "mah,",
+            "mah,",
+            "mah,",
+            "oh\u2026",
+            "hm,",
+            "hm"
+          ]
+        }
+      ],
+      "entry_sha256": "977d80294b4e914fb0ab211723209a9714107e99ef055401348a782c2d845a40"
+    },
+    "Faye Wong - Eyes On Me": {
+      "song": "Faye Wong - Eyes On Me",
+      "suite": "DEV-5",
+      "line_count": 48,
+      "word_count": 281,
+      "has_machine_anchors": true,
+      "machine_anchors_source": "lyrics.official.lrc",
+      "lyrics_structure_sha256": "5fa40945314c4c9aea41f231c5e7ef1c6d1b61802982e3794149519f2f7d6772",
+      "lines": [
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 26.79,
+          "words": [
+            "Whenever",
+            "sang",
+            "my",
+            "songs"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 32.44,
+          "words": [
+            "On",
+            "the",
+            "stage,",
+            "on",
+            "my",
+            "own"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 38.29,
+          "words": [
+            "Whenever",
+            "said",
+            "my",
+            "words"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 42.97,
+          "words": [
+            "Wishing",
+            "they",
+            "would",
+            "be",
+            "heard"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 48.68,
+          "words": [
+            "I",
+            "saw",
+            "you",
+            "smiling",
+            "at",
+            "me"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 53.48,
+          "words": [
+            "Was",
+            "it",
+            "real",
+            "or",
+            "just",
+            "my",
+            "fantasy"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 59.3,
+          "words": [
+            "You'd",
+            "always",
+            "be",
+            "there",
+            "in",
+            "the",
+            "corner"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 64.33,
+          "words": [
+            "Of",
+            "this",
+            "tiny",
+            "little",
+            "bar"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 70.27,
+          "words": [
+            "My",
+            "last",
+            "night",
+            "here",
+            "for",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 75.36,
+          "words": [
+            "Same",
+            "old",
+            "songs,",
+            "just",
+            "once",
+            "more"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 80.86,
+          "words": [
+            "My",
+            "last",
+            "night",
+            "here",
+            "with",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 85.81,
+          "words": [
+            "Maybe",
+            "yes,",
+            "maybe",
+            "no"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 90.94,
+          "words": [
+            "I",
+            "kind",
+            "of",
+            "liked",
+            "it",
+            "your",
+            "way"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 96.22,
+          "words": [
+            "How",
+            "you",
+            "shyly",
+            "placed",
+            "your",
+            "eyes",
+            "on",
+            "me"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 102.17,
+          "words": [
+            "Oh,",
+            "did",
+            "you",
+            "ever",
+            "know"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 106.91,
+          "words": [
+            "That",
+            "I",
+            "had",
+            "mine",
+            "on",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 113.55,
+          "words": [
+            "Darling,",
+            "so",
+            "there",
+            "you",
+            "are"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 119.48,
+          "words": [
+            "With",
+            "that",
+            "look",
+            "on",
+            "your",
+            "face"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 125.13,
+          "words": [
+            "As",
+            "if",
+            "you're",
+            "never",
+            "hurt"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 130.3,
+          "words": [
+            "As",
+            "if",
+            "you're",
+            "never",
+            "down"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 135.45,
+          "words": [
+            "Shall",
+            "I",
+            "be",
+            "the",
+            "one",
+            "for",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 140.86,
+          "words": [
+            "Who",
+            "pinches",
+            "you",
+            "softly",
+            "but",
+            "sure"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 147.51,
+          "words": [
+            "If",
+            "frown",
+            "is",
+            "shown",
+            "then"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 150.28,
+          "words": [
+            "I",
+            "will",
+            "know",
+            "that",
+            "you",
+            "are",
+            "no",
+            "dreamer"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 184.37,
+          "words": [
+            "So",
+            "let",
+            "me",
+            "come",
+            "to",
+            "you"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 190.09,
+          "words": [
+            "Closest",
+            "I",
+            "wanna",
+            "be"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 195.41,
+          "words": [
+            "Close",
+            "enough",
+            "for",
+            "me"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 200.3,
+          "words": [
+            "To",
+            "feel",
+            "your",
+            "heart",
+            "beating",
+            "fast"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 205.92,
+          "words": [
+            "And",
+            "stay",
+            "there",
+            "as",
+            "I",
+            "whisper"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 211.09,
+          "words": [
+            "How",
+            "I",
+            "love",
+            "your",
+            "peaceful",
+            "eyes",
+            "on",
+            "me"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 216.76,
+          "words": [
+            "Did",
+            "you",
+            "ever",
+            "know"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 221.52,
+          "words": [
+            "That",
+            "I",
+            "had",
+            "mine",
+            "on",
+            "you"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 227.83,
+          "words": [
+            "Darling,",
+            "so",
+            "share",
+            "with",
+            "me"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 234.15,
+          "words": [
+            "Your",
+            "love",
+            "if",
+            "you",
+            "have",
+            "enough"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 239.4,
+          "words": [
+            "Your",
+            "tears",
+            "if",
+            "you're",
+            "holding",
+            "back"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 244.71,
+          "words": [
+            "Or",
+            "pain",
+            "if",
+            "that's",
+            "what",
+            "it",
+            "is"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 249.94,
+          "words": [
+            "How",
+            "can",
+            "I",
+            "let",
+            "you",
+            "know"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 255.6,
+          "words": [
+            "I'm",
+            "more",
+            "than",
+            "the",
+            "dress",
+            "and",
+            "the",
+            "voice"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 262.04,
+          "words": [
+            "Just",
+            "reach",
+            "me",
+            "out",
+            "then"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 265.22,
+          "words": [
+            "You",
+            "will",
+            "know",
+            "that",
+            "you",
+            "are",
+            "not",
+            "dreaming"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 271.87,
+          "words": [
+            "Darling,",
+            "so",
+            "there",
+            "you",
+            "are"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 276.81,
+          "words": [
+            "With",
+            "that",
+            "look",
+            "on",
+            "your",
+            "face"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 282.43,
+          "words": [
+            "As",
+            "if",
+            "you're",
+            "never",
+            "hurt"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 287.62,
+          "words": [
+            "As",
+            "if",
+            "you're",
+            "never",
+            "down"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 292.64,
+          "words": [
+            "Shall",
+            "I",
+            "be",
+            "the",
+            "one",
+            "for",
+            "you"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 298.01,
+          "words": [
+            "Who",
+            "pinches",
+            "you",
+            "softly",
+            "but",
+            "sure"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 304.55,
+          "words": [
+            "If",
+            "frown",
+            "is",
+            "shown",
+            "then"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 307.69,
+          "words": [
+            "I",
+            "will",
+            "know",
+            "that",
+            "you",
+            "are",
+            "no",
+            "dreamer"
+          ]
+        }
+      ],
+      "entry_sha256": "b73b10709a19649cc82ad5903cabff991704efdfdc5cc07a2187b1ecd44db258"
+    },
+    "ear - Real Life": {
+      "song": "ear - Real Life",
+      "suite": "DEV-5",
+      "line_count": 17,
+      "word_count": 62,
+      "has_machine_anchors": true,
+      "machine_anchors_source": "lyrics.gemini.lrc",
+      "lyrics_structure_sha256": "0a7ecfdb2cf38ade0efc033a5217a1002adf3de41180e78bbbe01746c2997225",
+      "lines": [
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 28.08,
+          "words": [
+            "If",
+            "I",
+            "let",
+            "you",
+            "in"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 34.86,
+          "words": [
+            "Will",
+            "we",
+            "start",
+            "again?"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 41.35,
+          "words": [
+            "I",
+            "just",
+            "can't",
+            "believe"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 48.04,
+          "words": [
+            "You'd",
+            "be",
+            "my",
+            "friend"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 54.64,
+          "words": [
+            "I'll",
+            "bite",
+            "my",
+            "tongue"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 57.9,
+          "words": [
+            "Waited",
+            "a",
+            "ton"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 61.38,
+          "words": [
+            "Control",
+            "myself"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 64.84,
+          "words": [
+            "And",
+            "return",
+            "to",
+            "one"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 67.99,
+          "words": [
+            "Say",
+            "all",
+            "the",
+            "time"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 71.24,
+          "words": [
+            "Hate",
+            "it",
+            "if",
+            "I"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 74.58,
+          "words": [
+            "Controlled",
+            "myself"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 77.92,
+          "words": [
+            "In",
+            "a",
+            "real",
+            "life"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 98.0,
+          "words": [
+            "And",
+            "return",
+            "to",
+            "one"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 101.25,
+          "words": [
+            "Say",
+            "all",
+            "the",
+            "time"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 104.6,
+          "words": [
+            "Hate",
+            "it",
+            "if",
+            "I"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 107.95,
+          "words": [
+            "Controlled",
+            "myself"
+          ]
+        },
+        {
+          "stanza": 1,
+          "singer": null,
+          "machine_anchor": 111.3,
+          "words": [
+            "In",
+            "a",
+            "real",
+            "life"
+          ]
+        }
+      ],
+      "entry_sha256": "5851d6ffb980aadcb2fdd8925b6b44f4cbd3d5b9200089bbf40213f3ab96b430"
+    },
+    "ear - The Most Dear and The Future": {
+      "song": "ear - The Most Dear and The Future",
+      "suite": "DEV-5",
+      "line_count": 16,
+      "word_count": 61,
+      "has_machine_anchors": true,
+      "machine_anchors_source": "lyrics.official.lrc",
+      "lyrics_structure_sha256": "6beeaaf0a1dbf19a884e2e5c30d7d1d634cdbc9979ad69031df50588bde14370",
+      "lines": [
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 24.9,
+          "words": [
+            "I",
+            "wanted",
+            "to",
+            "say"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 27.86,
+          "words": [
+            "I",
+            "missed",
+            "you",
+            "when",
+            "you",
+            "walked",
+            "away"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 32.87,
+          "words": [
+            "But",
+            "now",
+            "that",
+            "it's",
+            "fall"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 36.02,
+          "words": [
+            "You",
+            "don't",
+            "cross",
+            "my",
+            "mind",
+            "at",
+            "all"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 40.19,
+          "words": [
+            "Turn",
+            "my",
+            "head"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 42.07,
+          "words": [
+            "Coming",
+            "down"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 44.2,
+          "words": [
+            "River",
+            "bed"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 45.82,
+          "words": [
+            "Open",
+            "mouth"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 47.81,
+          "words": [
+            "I",
+            "won't",
+            "claim"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 49.53,
+          "words": [
+            "To",
+            "recognize"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 51.9,
+          "words": [
+            "Endlessness"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 53.77,
+          "words": [
+            "Sleep",
+            "alone",
+            "at",
+            "night"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 59.83,
+          "words": [
+            "Waste",
+            "your",
+            "breath"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 61.84,
+          "words": [
+            "Learn",
+            "to",
+            "tread",
+            "the",
+            "line"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 64.55,
+          "words": [
+            "I",
+            "wanted",
+            "to",
+            "say"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 67.5,
+          "words": [
+            "I",
+            "missed",
+            "you",
+            "when",
+            "you",
+            "walked",
+            "away"
+          ]
+        }
+      ],
+      "entry_sha256": "af1e172b33e9f99fca650d925f5f39b4103ccc2e41c0b790614731b02a342ddf"
+    },
+    "Cameron Winter - The Rolling Stones": {
+      "song": "Cameron Winter - The Rolling Stones",
+      "suite": "DEV-5",
+      "line_count": 32,
+      "word_count": 199,
+      "has_machine_anchors": true,
+      "machine_anchors_source": "lyrics.lrc",
+      "lyrics_structure_sha256": "9ef577d8deb700a1260bda44059dbb0b858e1dbdf1ba32faded4bd0b1da5b04b",
+      "lines": [
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 13.93,
+          "words": [
+            "I",
+            "will",
+            "keep",
+            "breaking",
+            "cups",
+            "until",
+            "my",
+            "left",
+            "hand",
+            "looks",
+            "wrong"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 20.19,
+          "words": [
+            "Until",
+            "my",
+            "miracle",
+            "drugs",
+            "write",
+            "the",
+            "miracle",
+            "song"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 26.84,
+          "words": [
+            "I",
+            "will",
+            "keep",
+            "rolling",
+            "down",
+            "until",
+            "my",
+            "best",
+            "shirt",
+            "rolls",
+            "off"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 33.2,
+          "words": [
+            "Until",
+            "the",
+            "conga",
+            "line",
+            "behind",
+            "me",
+            "is",
+            "a",
+            "thousand",
+            "chickens",
+            "long"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 40.4,
+          "words": [
+            "Like",
+            "Brian",
+            "Jones,",
+            "I",
+            "was",
+            "born",
+            "to",
+            "swim"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 46.8,
+          "words": [
+            "Towards",
+            "a",
+            "month",
+            "ago,",
+            "towards",
+            "The",
+            "Rolling",
+            "Stones"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 53.6,
+          "words": [
+            "Towards",
+            "me",
+            "and",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 57.1,
+          "words": [
+            "Swimming",
+            "alone"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 59.78,
+          "words": [
+            "And",
+            "I",
+            "will",
+            "keep",
+            "burning",
+            "trash",
+            "until",
+            "the",
+            "master",
+            "comes",
+            "around"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 66.46,
+          "words": [
+            "And",
+            "I",
+            "would",
+            "pound",
+            "my",
+            "masterpiece",
+            "down",
+            "flat",
+            "between",
+            "my",
+            "hands"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 72.09,
+          "words": [
+            "If",
+            "it",
+            "meant",
+            "I",
+            "could",
+            "only",
+            "roll",
+            "again"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 75.8,
+          "words": [
+            "You",
+            "gotta",
+            "let",
+            "me",
+            "roll",
+            "down"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 79.64,
+          "words": [
+            "Like",
+            "Hinckley's",
+            "son,",
+            "I",
+            "was",
+            "born",
+            "to",
+            "dance"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 85.48,
+          "words": [
+            "With",
+            "a",
+            "candy",
+            "gun",
+            "towards",
+            "the",
+            "president's",
+            "ass"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 91.97,
+          "words": [
+            "Towards",
+            "me",
+            "and",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 96.26,
+          "words": [
+            "Me",
+            "and",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 99.54,
+          "words": [
+            "Me",
+            "and",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 102.15,
+          "words": [
+            "Swimming",
+            "alone"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 119.8,
+          "words": [
+            "Send",
+            "me",
+            "the",
+            "basslines",
+            "of",
+            "the",
+            "future"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 122.1,
+          "words": [
+            "My",
+            "good",
+            "sense",
+            "doesn't",
+            "win",
+            "me",
+            "any",
+            "wars"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 125.36,
+          "words": [
+            "And",
+            "crazy",
+            "only",
+            "let",
+            "my",
+            "brown",
+            "hair",
+            "all",
+            "over",
+            "the",
+            "goddamn",
+            "floor"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 131.98,
+          "words": [
+            "Lean",
+            "over",
+            "to",
+            "me,",
+            "baby"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 135.5,
+          "words": [
+            "Look",
+            "over",
+            "a",
+            "little",
+            "more"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 139.11,
+          "words": [
+            "Look",
+            "over",
+            "there"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 142.69,
+          "words": [
+            "Where",
+            "I'm",
+            "standing"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 145.0,
+          "words": [
+            "Where",
+            "the",
+            "police",
+            "can",
+            "see",
+            "me"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 148.7,
+          "words": [
+            "And",
+            "the",
+            "pianos",
+            "are",
+            "landing",
+            "on",
+            "me",
+            "and",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 155.32,
+          "words": [
+            "Me",
+            "and",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 158.53,
+          "words": [
+            "Me",
+            "and",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 161.71,
+          "words": [
+            "Brian",
+            "Jones"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 168.59,
+          "words": [
+            "Me",
+            "and",
+            "you"
+          ]
+        },
+        {
+          "stanza": 0,
+          "singer": null,
+          "machine_anchor": 173.0,
+          "words": [
+            "Mm,",
+            "mm,",
+            "mm"
+          ]
+        }
+      ],
+      "entry_sha256": "afbba6d0c54c962880c288d6b8ee9f87533ab516ca0e1798a4aae9e87efacb5d"
+    }
+  },
+  "manifest_sha256": "f5ce6564be11c07b76d246cdadb693cb2f3ada43af5a0d06ae54bbf7168cd6ff"
+}

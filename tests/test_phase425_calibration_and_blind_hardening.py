@@ -218,6 +218,9 @@ def test_blind_eval_fails_loudly_on_acoustic_extraction_crash_preserving_track1(
                         end=round((0.7 if li == 0 else 2.4) + 0.45 * (wi + 1), 3),
                         confidence=0.92,
                         provenance="ctc",
+                        onset_entropy=0.10,
+                        onset_prob_100ms=0.90,
+                        onset_margin=0.80,
                     )
                     for wi, w in enumerate(ln.words)
                 ],

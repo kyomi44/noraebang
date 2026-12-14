@@ -451,6 +451,9 @@ def test_blind_eval_end_to_end_synthetic_workflow_hashes_lock_and_overwrite_guar
                         end=round(t + 0.30, 3),
                         confidence=0.95,
                         provenance="ctc",
+                        onset_entropy=0.10,
+                        onset_prob_100ms=0.90,
+                        onset_margin=0.80,
                     )
                 )
                 t += 0.36
@@ -609,6 +612,7 @@ def test_blind_eval_end_to_end_synthetic_workflow_hashes_lock_and_overwrite_guar
             "--evals-dir",
             str(evals_dir),
             "--unlock-holdouts",
+            "--overwrite",
             "--out",
             str(interp_out),
             "--config",
@@ -676,6 +680,9 @@ def test_blind_two_track_preflight_and_atomic_partial_persistence(tmp_path: Path
                         end=round(t + 0.30, 3),
                         confidence=0.9,
                         provenance="qwen3",
+                        onset_entropy=0.12,
+                        onset_prob_100ms=0.89,
+                        onset_margin=0.78,
                     )
                 )
                 t += 0.35
@@ -744,6 +751,9 @@ def test_blind_cold_and_anchored_enforce_identical_lyrics(tmp_path: Path) -> Non
                     end=round(t + 0.3 * i + 0.2, 3),
                     confidence=0.9,
                     provenance="ctc",
+                    onset_entropy=0.11,
+                    onset_prob_100ms=0.91,
+                    onset_margin=0.81,
                 )
                 for i, w in enumerate(ln.words)
             ]
@@ -831,6 +841,9 @@ def test_blind_integrity_rejects_all_six_invalid_cases(tmp_path: Path) -> None:
                         end=round(t + 0.25, 3),
                         confidence=0.9,
                         provenance="ctc",
+                        onset_entropy=0.11,
+                        onset_prob_100ms=0.91,
+                        onset_margin=0.81,
                     )
                 )
                 t += 0.35

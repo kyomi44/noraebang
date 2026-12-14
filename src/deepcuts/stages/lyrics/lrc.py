@@ -17,6 +17,10 @@ from deepcuts.text import split_singer, tokenize
 TAG_RE = re.compile(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]")
 WORD_TAG_RE = re.compile(r"<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>")
 META_RE = re.compile(r"^\s*\[[A-Za-z#]+:[^\]]*\]\s*$")
+STRICT_META_RE = re.compile(
+    r"^\s*\[(?:ar|ti|al|au|by|offset|length|re|ve|id|la|tool|#):[^\]]*\]\s*$",
+    re.IGNORECASE,
+)
 HAS_WORDCHAR = re.compile(r"\w", re.UNICODE)
 
 
@@ -53,13 +57,14 @@ def _parse_body(body: str) -> list[Word]:
     return words
 
 
-def parse_lrc(text: str) -> list[Line]:
+def parse_lrc(text: str, *, strict: bool = False) -> list[Line]:
     entries: list[tuple[float, int, str]] = []
+    meta_pat = STRICT_META_RE if strict else META_RE
     for order, raw in enumerate(text.splitlines()):
         s = raw.strip()
         if not s or s.startswith("#"):
             continue
-        if META_RE.match(s) and not TAG_RE.match(s):
+        if meta_pat.match(s) and not TAG_RE.match(s):
             continue
         times: list[float] = []
         pos = 0
@@ -67,6 +72,11 @@ def parse_lrc(text: str) -> list[Line]:
             times.append(_secs(*m.groups()))
             pos = m.end()
         if not times:
+            if strict:
+                raise ValueError(
+                    f"Untimestamped line in strict LRC at line {order + 1}: {s!r} "
+                    "(refusing to silently drop untimestamped lyrics)"
+                )
             continue
         body = s[pos:].strip()
         entries.extend((t, order, body) for t in times)

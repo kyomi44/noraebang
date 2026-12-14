@@ -970,6 +970,7 @@ all = [
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+    { name = "swift-f0" },
 ]
 diarize = [
     { name = "pyannote-audio" },
@@ -1005,6 +1006,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "silero-vad", marker = "extra == 'align-qwen'", specifier = ">=5.1" },
     { name = "swift-f0", marker = "extra == 'align-qwen'", specifier = ">=0.1" },
+    { name = "swift-f0", marker = "extra == 'dev'", specifier = ">=0.3.0" },
     { name = "syncedlyrics", marker = "extra == 'lyrics'", specifier = ">=1.0" },
     { name = "torch", marker = "extra == 'align'", specifier = ">=2.3" },
     { name = "torch", marker = "extra == 'align-qwen'", specifier = ">=2.3" },

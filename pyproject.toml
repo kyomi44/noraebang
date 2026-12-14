@@ -43,7 +43,7 @@ modal = ["modal>=1.0"]
 # Extra lyric providers (Musixmatch, NetEase, ...) on top of the built-in LRCLIB client.
 lyrics = ["syncedlyrics>=1.0"]
 all = ["deepcuts[separate,align,diarize,download,lyrics]"]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "swift-f0>=0.3.0"]
 # WhisperX (ASR fallback + alternative aligner) is deliberately NOT an extra: it pins an older
 # PyTorch, which would hold audio-separator back several releases for everyone. See README.
 

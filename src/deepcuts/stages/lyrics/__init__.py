@@ -9,18 +9,46 @@ import logging
 from pathlib import Path
 
 from deepcuts.config import Config
-from deepcuts.errors import LyricsNotFound
+from deepcuts.errors import DeepcutsError, LyricsNotFound
 from deepcuts.models import Lyrics, SongMeta
-from deepcuts.stages.lyrics.lrc import is_lrc, parse_lrc
+from deepcuts.stages.lyrics.lrc import WORD_TAG_RE, is_lrc, parse_lrc
 from deepcuts.stages.lyrics.lrclib import LrclibClient
-from deepcuts.text import parse_plain
+from deepcuts.text import SECTION_RE, parse_plain, split_singer, tokenize
 
 log = logging.getLogger(__name__)
 
 
-def load_lyrics_file(path: Path, source: str | None = None) -> Lyrics:
+def load_lyrics_file(path: Path, source: str | None = None, *, strict: bool = False) -> Lyrics:
     text = path.read_text(encoding="utf-8")
-    lines = parse_lrc(text) if path.suffix.lower() == ".lrc" or is_lrc(text) else parse_plain(text)
+    suf = path.suffix.lower()
+    if strict:
+        if suf not in (".lrc", ".txt"):
+            raise DeepcutsError(
+                f"Strict lyrics loading requires a .lrc or .txt file, got {path.name!r}"
+            )
+        if suf == ".txt":
+            if is_lrc(text) or WORD_TAG_RE.search(text):
+                raise DeepcutsError(
+                    f"Plain .txt lyrics file {path.name!r} contains LRC timestamp tags; "
+                    "refusing mixed plain/LRC lyrics that could drop untimestamped lines."
+                )
+            for idx, raw in enumerate(text.splitlines(), 1):
+                s = raw.strip()
+                if not s or s.startswith("#") or SECTION_RE.match(s):
+                    continue
+                _singer, body = split_singer(s)
+                if not tokenize(body):
+                    raise DeepcutsError(
+                        f"Empty/unparseable line in strict plain lyrics {path.name!r} at line {idx}: {s!r}"
+                    )
+            lines = parse_plain(text)
+        else:
+            try:
+                lines = parse_lrc(text, strict=True)
+            except ValueError as exc:
+                raise DeepcutsError(f"Malformed strict LRC file {path.name!r}: {exc}") from exc
+    else:
+        lines = parse_lrc(text) if suf == ".lrc" or is_lrc(text) else parse_plain(text)
     if not lines:
         raise LyricsNotFound(f"{path} contains no lyric lines")
     return Lyrics(lines=lines, source=source or f"file:{path.name}", path=path)

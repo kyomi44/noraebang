@@ -1115,6 +1115,9 @@ def blind_eval(
         raise DeepcutsError("--lyrics-file requires targeting exactly one --song.")
     lyr_map = {song[0]: lyrics_file} if (lyrics_file is not None and song) else None
     eff_mode: str = "selector" if selector else ("machine" if anchored else "none")
+    if not evals_dir.exists():
+        err.print(f"[red]✗ blind-eval blocked:[/] Evals directory not found: {evals_dir}")
+        raise typer.Exit(1)
     try:
         payload, all_ok = run_blind_holdout(
             cfg,
@@ -1124,7 +1127,7 @@ def blind_eval(
             selector_bundle_path=selector_model,
             unlock_holdouts=unlock_holdouts,
             overwrite=overwrite,
-            evals_root=evals_dir if evals_dir.exists() else None,
+            evals_root=evals_dir,
             lyrics_files=lyr_map,
         )
     except DeepcutsError as exc:

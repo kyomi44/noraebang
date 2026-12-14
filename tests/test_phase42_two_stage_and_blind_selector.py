@@ -437,6 +437,19 @@ def test_blind_eval_selector_mode_synthetic_and_dev_integration(tmp_path: Path) 
                 compute_backend="modal",
             )
 
+        import shutil
+
+        dev_evals = tmp_path / "dev_evals"
+        (dev_evals / "inputs").mkdir(parents=True, exist_ok=True)
+        (dev_evals / "word_clips").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(
+            REPO_ROOT / "evals" / "inputs" / "benchmark_inputs.json",
+            dev_evals / "inputs" / "benchmark_inputs.json",
+        )
+        shutil.copy2(
+            REPO_ROOT / "evals" / "word_clips" / "real_life_transcribed.json",
+            dev_evals / "word_clips" / "real_life_transcribed.json",
+        )
         dev_out = tmp_path / "dev_real_life_selector_check.json"
         dev_payload, dev_ok = run_blind_holdout(
             real_cfg,
@@ -445,6 +458,7 @@ def test_blind_eval_selector_mode_synthetic_and_dev_integration(tmp_path: Path) 
             anchor_mode="selector",
             selector_bundle_path=real_frozen,
             unlock_holdouts=True,
+            evals_root=dev_evals,
             align_fn=_dev_replay_align,
         )
         assert dev_ok is True

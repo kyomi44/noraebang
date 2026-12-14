@@ -1880,6 +1880,9 @@ _RESERVED_WORKSPACE_FILENAMES = frozenset(
         "lyrics.official.txt",
         "lyrics.official.lrc",
         "lyrics.gemini.lrc",
+        "blind_eval_registry.json",
+        "benchmark_inputs.json",
+        "holdouts.json",
     }
 )
 
@@ -1976,21 +1979,139 @@ def verify_candidate_pair_compatibility(
             )
 
 
+def _load_benchmark_canonical_input(
+    song_name: str,
+    evals_root: Path | None = None,
+) -> tuple[list[Line], str, str] | None:
+    """Load timing-clean canonical benchmark lyrics (+ uncorrected machine anchors) from
+    `evals/inputs/benchmark_inputs.json` when registered, verifying cryptographic SHA-256 hashes.
+    """
+    import json
+
+    from deepcuts.errors import DeepcutsError
+
+    base_evals = (
+        evals_root if evals_root is not None else (Path(__file__).resolve().parents[2] / "evals")
+    )
+    manifest_p = base_evals / "inputs" / "benchmark_inputs.json"
+    if not manifest_p.exists():
+        return None
+    try:
+        doc = json.loads(manifest_p.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise DeepcutsError(f"Invalid JSON in {manifest_p}: {exc}") from exc
+    tracks = doc.get("tracks")
+    if not isinstance(tracks, dict):
+        raise DeepcutsError(f"Malformed tracks map in {manifest_p}")
+    rec_m_sha = doc.get("manifest_sha256")
+    comp_m_sha = _sha256_bytes(
+        json.dumps(tracks, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    )
+    if not isinstance(rec_m_sha, str) or rec_m_sha != comp_m_sha:
+        raise DeepcutsError(
+            f"Benchmark inputs manifest SHA-256 mismatch in {manifest_p}: {rec_m_sha!r} != {comp_m_sha!r}"
+        )
+    if song_name not in tracks:
+        return None
+    entry = tracks[song_name]
+    if not isinstance(entry, dict):
+        raise DeepcutsError(f"Malformed entry for {song_name!r} in {manifest_p}")
+    rec_e_sha = entry.get("entry_sha256")
+    payload_no_sha = {k: v for k, v in entry.items() if k != "entry_sha256"}
+    comp_e_sha = _sha256_bytes(
+        json.dumps(payload_no_sha, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    )
+    if not isinstance(rec_e_sha, str) or rec_e_sha != comp_e_sha:
+        raise DeepcutsError(
+            f"Benchmark input entry SHA-256 mismatch for {song_name!r}: {rec_e_sha!r} != {comp_e_sha!r}"
+        )
+
+    out_lines: list[Line] = []
+    for li, ldoc in enumerate(entry.get("lines", [])):
+        raw_ws = ldoc.get("words", [])
+        ws = [Word(text=str(tok)) for tok in raw_ws if str(tok).strip()]
+        if not ws or len(ws) != len(raw_ws):
+            raise DeepcutsError(f"Benchmark input for {song_name!r} L{li + 1} has empty word token")
+        ma = ldoc.get("machine_anchor")
+        out_lines.append(
+            Line(
+                words=ws,
+                singer=ldoc.get("singer"),
+                anchor=float(ma) if ma is not None else None,
+                stanza=int(ldoc.get("stanza", 0)),
+            )
+        )
+    if not out_lines:
+        raise DeepcutsError(f"Benchmark input for {song_name!r} has 0 lines")
+    comp_struct = lyrics_structure_sha256(out_lines)
+    if comp_struct != entry.get("lyrics_structure_sha256"):
+        raise DeepcutsError(
+            f"Benchmark input structure SHA-256 mismatch for {song_name!r}: "
+            f"{entry.get('lyrics_structure_sha256')!r} != {comp_struct!r}"
+        )
+    src_tag = f"benchmark_inputs:{entry.get('machine_anchors_source', 'canonical')}"
+    return out_lines, src_tag, rec_e_sha
+
+
+def _verify_against_benchmark_word_clip(
+    song_name: str,
+    clean_lines: list[Line],
+    evals_root: Path | None = None,
+) -> None:
+    """If a reference word-clip specification exists for `song_name`, verify exact line & normalized
+    word-sequence parity (reading ONLY word text tokens, never reference timestamps).
+    """
+    import json
+
+    from deepcuts.errors import DeepcutsError
+
+    base_evals = (
+        evals_root if evals_root is not None else (Path(__file__).resolve().parents[2] / "evals")
+    )
+    wc_dir = base_evals / "word_clips"
+    if not wc_dir.exists():
+        return
+    for wp in sorted(wc_dir.glob("*.json")):
+        try:
+            clip = json.loads(wp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(clip, dict) or clip.get("song") != song_name:
+            continue
+        if not clip.get("ear_verified") and "lines" not in clip:
+            continue
+        ref_toks = [
+            [_norm_eval_token(str(w[0])) for w in ln.get("words", [])]
+            for ln in clip.get("lines", [])
+        ]
+        got_toks = [[_norm_eval_token(w.text) for w in ln.words] for ln in clean_lines]
+        if got_toks != ref_toks:
+            got_w = sum(len(x) for x in got_toks)
+            ref_w = sum(len(x) for x in ref_toks)
+            raise DeepcutsError(
+                f"Benchmark lyrics integrity failure for {song_name!r}: selected input lyrics "
+                f"({len(got_toks)} lines / {got_w} words) differ from benchmark reference word "
+                f"sequence in {wp.name} ({len(ref_toks)} lines / {ref_w} words)."
+            )
+
+
 def _load_blind_input_lyrics(
     sd: SongDir,
     *,
     anchor_mode: Literal["none", "machine"],
     explicit_lyrics_file: Path | None = None,
+    evals_root: Path | None = None,
 ) -> tuple[Lyrics, str, str | None]:
     """Load untimed (`none`) or raw machine-LRC (`machine`) lyrics independently of word-clip labels.
 
-    Guarantees identical normalized words, line segmentation, and stanza structure across `none` and
-    `machine` modes:
-    - If both an `.lrc` file and a `.txt` file exist in `sd.root` and disagree on normalized words,
-      line segmentation, or stanza structure, raises `DeepcutsError` so cold and anchored can never
-      silently evaluate different lyrics.
-    - Prefers the canonical `.lrc` source for *both* `machine` (retaining `anchor`) and `none`
-      (stripping `anchor=None`) whenever an `.lrc` file is present.
+    Guarantees:
+    - Strict parsing (`strict=True`): untimestamped lyric lines inside `.lrc` files and LRC timestamp
+      tags inside plain `.txt` files raise `DeepcutsError` instead of silently dropping words.
+    - Registered benchmark tracks load their SHA-256-verified canonical timing-clean input from
+      `evals/inputs/benchmark_inputs.json` (verified against `word_clips` text tokens if present).
+    - Unregistered workspaces check *all* lyric files in `sd.root` (`lyrics.lrc`, `lyrics.txt`,
+      `lyrics.gemini.lrc`, `lyrics.official.lrc`, `lyrics.official.txt`) and reject any pairwise
+      disagreement in normalized words, line segmentation, or stanza structure.
     - Never reads anchors from `alignment.json` in `machine` mode, and always strips 100% of word
       timestamps (`start=None, end=None`).
     """
@@ -2008,73 +2129,88 @@ def _load_blind_input_lyrics(
             raise DeepcutsError(
                 f"BLIND-ANCHORED requires a raw .lrc file, got {explicit_lyrics_file.name!r}"
             )
-        loaded = load_lyrics_file(explicit_lyrics_file, source=f"file:{explicit_lyrics_file.name}")
+        loaded = load_lyrics_file(
+            explicit_lyrics_file,
+            source=f"file:{explicit_lyrics_file.name}",
+            strict=True,
+        )
         raw_lines = loaded.lines
         src_label = f"file:{explicit_lyrics_file.name}"
         raw_file_sha = _sha256_file(explicit_lyrics_file)
     else:
-        best_lrc: Path | None = None
-        for cand_name in ("lyrics.gemini.lrc", "lyrics.official.lrc", "lyrics.lrc"):
-            cand = sd.root / cand_name
-            if cand.exists():
-                best_lrc = cand
-                break
-        if best_lrc is None:
-            lf = sd.lyrics_file()
-            if lf is not None and lf.exists() and lf.suffix.lower() == ".lrc":
-                best_lrc = lf
-
-        best_txt: Path | None = None
-        for cand_name in ("lyrics.txt", "lyrics.official.txt"):
-            cand = sd.root / cand_name
-            if cand.exists():
-                best_txt = cand
-                break
-        if best_txt is None:
-            lf = sd.lyrics_file()
-            if lf is not None and lf.exists() and lf.suffix.lower() == ".txt":
-                best_txt = lf
-
-        lrc_loaded_lines: list[Line] | None = None
-        txt_loaded_lines: list[Line] | None = None
-        if best_lrc is not None:
-            lrc_loaded_lines = load_lyrics_file(best_lrc, source=best_lrc.name).lines
-        if best_txt is not None:
-            txt_loaded_lines = load_lyrics_file(best_txt, source=best_txt.name).lines
-
-        if lrc_loaded_lines is not None and txt_loaded_lines is not None:
-            assert best_lrc is not None and best_txt is not None
-            lrc_sig = lyrics_structure_signature(
-                _canonical_clean_lines(lrc_loaded_lines, keep_anchors=False)
-            )
-            txt_sig = lyrics_structure_signature(
-                _canonical_clean_lines(txt_loaded_lines, keep_anchors=False)
-            )
-            if lrc_sig != txt_sig:
+        canon_bench = _load_benchmark_canonical_input(sd.name, evals_root)
+        if canon_bench is not None:
+            bench_lines, bench_src, bench_sha = canon_bench
+            if anchor_mode == "machine" and not any(ln.anchor is not None for ln in bench_lines):
                 raise DeepcutsError(
-                    f"Conflicting lyrics files in {sd.name!r}: {best_txt.name} and {best_lrc.name} "
-                    "differ in normalized words, line segmentation, or stanza structure; reconcile "
-                    "them or pass an explicit --lyrics-file so cold and anchored evaluate identical lyrics."
+                    f"BLIND-ANCHORED on {sd.name!r} requires a raw .lrc file with machine anchors "
+                    "(canonical benchmark input has no machine anchors)."
                 )
-
-        if best_lrc is not None and lrc_loaded_lines is not None:
-            raw_lines = lrc_loaded_lines
-            src_label = best_lrc.name
-            raw_file_sha = _sha256_file(best_lrc)
-        elif anchor_mode == "machine":
-            raise DeepcutsError(
-                f"BLIND-ANCHORED on {sd.name!r} requires a raw .lrc file in {sd.root} "
-                "(refusing to read line anchors from alignment.json or plain .txt)."
+            raw_lines = bench_lines
+            src_label = bench_src
+            raw_file_sha = bench_sha
+        else:
+            cand_names = (
+                "lyrics.lrc",
+                "lyrics.txt",
+                "lyrics.gemini.lrc",
+                "lyrics.official.lrc",
+                "lyrics.official.txt",
             )
-        elif best_txt is not None and txt_loaded_lines is not None:
-            raw_lines = txt_loaded_lines
-            src_label = best_txt.name
-            raw_file_sha = _sha256_file(best_txt)
-        elif sd.alignment_path.exists():
-            aln_doc = sd.load_alignment()
-            raw_lines = aln_doc.lines
-            src_label = "alignment_text_only"
-            raw_file_sha = _sha256_file(sd.alignment_path)
+            cand_paths: list[Path] = []
+            seen_p: set[Path] = set()
+            for cname in cand_names:
+                cp = sd.root / cname
+                if cp.exists() and cp.resolve() not in seen_p:
+                    seen_p.add(cp.resolve())
+                    cand_paths.append(cp)
+            lf = sd.lyrics_file()
+            if lf is not None and lf.exists() and lf.resolve() not in seen_p:
+                seen_p.add(lf.resolve())
+                cand_paths.insert(0, lf)
+
+            parsed_files: list[tuple[Path, list[Line], list[dict[str, object]]]] = []
+            for cp in cand_paths:
+                loaded_cp = load_lyrics_file(cp, source=cp.name, strict=True)
+                sig_cp = lyrics_structure_signature(
+                    _canonical_clean_lines(loaded_cp.lines, keep_anchors=False)
+                )
+                parsed_files.append((cp, loaded_cp.lines, sig_cp))
+
+            if len(parsed_files) >= 2:
+                ref_p, _ref_lns, ref_sig = parsed_files[0]
+                for other_p, _other_lns, other_sig in parsed_files[1:]:
+                    if other_sig != ref_sig:
+                        raise DeepcutsError(
+                            f"Conflicting lyrics files in {sd.name!r}: {ref_p.name} and {other_p.name} "
+                            "differ in normalized words, line segmentation, or stanza structure; "
+                            "reconcile them, register canonical input in evals/inputs/benchmark_inputs.json, "
+                            "or pass an explicit --lyrics-file so cold and anchored evaluate identical lyrics."
+                        )
+
+            lrc_candidates = [item for item in parsed_files if item[0].suffix.lower() == ".lrc"]
+            txt_candidates = [item for item in parsed_files if item[0].suffix.lower() == ".txt"]
+
+            if lrc_candidates:
+                best_lrc, lrc_loaded_lines, _ = lrc_candidates[0]
+                raw_lines = lrc_loaded_lines
+                src_label = best_lrc.name
+                raw_file_sha = _sha256_file(best_lrc)
+            elif anchor_mode == "machine":
+                raise DeepcutsError(
+                    f"BLIND-ANCHORED on {sd.name!r} requires a raw .lrc file in {sd.root} "
+                    "(refusing to read line anchors from alignment.json or plain .txt)."
+                )
+            elif txt_candidates:
+                best_txt, txt_loaded_lines, _ = txt_candidates[0]
+                raw_lines = txt_loaded_lines
+                src_label = best_txt.name
+                raw_file_sha = _sha256_file(best_txt)
+            elif sd.alignment_path.exists():
+                aln_doc = sd.load_alignment()
+                raw_lines = aln_doc.lines
+                src_label = "alignment_text_only"
+                raw_file_sha = _sha256_file(sd.alignment_path)
 
     if not raw_lines:
         raise DeepcutsError(f"No input lyrics available for blind validation of {sd.name!r}")
@@ -2082,6 +2218,7 @@ def _load_blind_input_lyrics(
     clean_lines = _canonical_clean_lines(raw_lines, keep_anchors=(anchor_mode == "machine"))
     if not clean_lines:
         raise DeepcutsError(f"Input lyrics for {sd.name!r} contain 0 non-empty words")
+    _verify_against_benchmark_word_clip(sd.name, clean_lines, evals_root)
     return (
         Lyrics(lines=clean_lines, source=f"blind_eval:{anchor_mode}:{src_label}"),
         src_label,
@@ -2188,6 +2325,8 @@ def _check_blind_prediction_integrity(
             "untimed_words": in_word_total,
             "out_of_bounds_words": 0,
             "missing_provenance_words": 0,
+            "missing_neural_uncertainty_words": in_word_total,
+            "neural_uncertainty_words": 0,
             "mismatched_words": in_word_total,
             "interpolated_words": 0,
             "provenance_counts": {"missing": in_word_total},
@@ -2198,6 +2337,8 @@ def _check_blind_prediction_integrity(
     untimed = 0
     out_of_bounds = 0
     missing_prov = 0
+    missing_neural_unc = 0
+    neural_unc_words = 0
     mismatched = 0
     interp = 0
     prov_counts: dict[str, int] = {}
@@ -2278,13 +2419,51 @@ def _check_blind_prediction_integrity(
                     errors.append(f"L{li + 1}W{wi + 1}: invalid provenance {prov!r}")
             prov_counts[prov] = prov_counts.get(prov, 0) + 1
 
+            unc_triple = (pw.onset_entropy, pw.onset_prob_100ms, pw.onset_margin)
+            any_unc_present = any(u is not None for u in unc_triple)
+            all_unc_present = all(u is not None for u in unc_triple)
+            if all_unc_present:
+                u_floats = [float(u) for u in unc_triple]  # type: ignore[arg-type]
+                if all(math.isfinite(uv) and -1e-6 <= uv <= 1.0 + 1e-6 for uv in u_floats):
+                    neural_unc_words += 1
+                else:
+                    missing_neural_unc += 1
+                    errors.append(
+                        f"L{li + 1}W{wi + 1}: non-finite or out-of-range neural uncertainty {unc_triple!r}"
+                    )
+            elif any_unc_present:
+                missing_neural_unc += 1
+                errors.append(
+                    f"L{li + 1}W{wi + 1}: incomplete neural uncertainty tuple {unc_triple!r}"
+                )
+            elif prov in ("qwen3", "ctc"):
+                missing_neural_unc += 1
+                errors.append(
+                    f"L{li + 1}W{wi + 1}: missing neural uncertainty "
+                    f"(onset_entropy/onset_prob_100ms/onset_margin) on {prov!r} word"
+                )
+
     if interp > 0:
         errors.append(f"{interp} word(s) synthetically interpolated by fill_missing()")
+    if (
+        in_word_total > 0
+        and untimed == 0
+        and missing_prov == 0
+        and interp == 0
+        and missing_neural_unc == 0
+        and neural_unc_words == 0
+    ):
+        missing_neural_unc = in_word_total
+        errors.append(
+            "0 words carry neural uncertainty (onset_entropy/onset_prob_100ms/onset_margin); "
+            "silent acoustic uncertainty substitution is forbidden in blind validation"
+        )
 
     passed = (
         untimed == 0
         and out_of_bounds == 0
         and missing_prov == 0
+        and missing_neural_unc == 0
         and mismatched == 0
         and interp == 0
         and not errors
@@ -2297,11 +2476,33 @@ def _check_blind_prediction_integrity(
         "untimed_words": untimed,
         "out_of_bounds_words": out_of_bounds,
         "missing_provenance_words": missing_prov,
+        "missing_neural_uncertainty_words": missing_neural_unc,
+        "neural_uncertainty_words": neural_unc_words,
         "mismatched_words": mismatched,
         "interpolated_words": interp,
         "provenance_counts": prov_counts,
         "errors": errors,
     }
+
+
+def _load_blind_eval_registry(reg_path: Path) -> dict[str, object]:
+    import json
+
+    from deepcuts.errors import DeepcutsError
+
+    if not reg_path.exists():
+        return {"schema_version": 1, "sealed": {}, "attempt_history": []}
+    try:
+        doc = json.loads(reg_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise DeepcutsError(f"Corrupted blind execution registry {reg_path}: {exc}") from exc
+    if (
+        not isinstance(doc, dict)
+        or not isinstance(doc.get("sealed"), dict)
+        or not isinstance(doc.get("attempt_history"), list)
+    ):
+        raise DeepcutsError(f"Malformed blind execution registry {reg_path}")
+    return doc
 
 
 def run_blind_holdout(
@@ -2344,25 +2545,27 @@ def run_blind_holdout(
             f"Blind holdout runner only permits anchor_mode 'none', 'machine', or 'selector', got {anchor_mode!r}"
         )
 
+    base_evals = (
+        evals_root if evals_root is not None else (Path(__file__).resolve().parents[2] / "evals")
+    )
+    registry_path = base_evals / "blind_eval_registry.json"
+
     frozen_bundle = None
     frozen_bundle_sha: str | None = None
     eff_bundle_path: Path | None = None
     if anchor_mode == "selector":
         from deepcuts.selector import FrozenSelectorBundle
 
-        base_evals = (
-            evals_root
-            if evals_root is not None
-            else (Path(__file__).resolve().parents[2] / "evals")
-        )
         eff_bundle_path = (
             selector_bundle_path
             if selector_bundle_path is not None
             else (base_evals / "models" / "phase425_two_stage_selector_frozen.json")
         )
+        # Unconditionally verify both canonical bundle SHA-256 AND live selector pipeline code SHA-256
+        # even when `--selector-model` (`selector_bundle_path`) is explicitly specified.
         frozen_bundle, frozen_bundle_sha = FrozenSelectorBundle.load(
             eff_bundle_path,
-            verify_code_sha=(selector_bundle_path is None),
+            verify_code_sha=True,
         )
 
     repo_holdouts = load_holdout_songs()
@@ -2406,6 +2609,17 @@ def run_blind_holdout(
         resolved_sds.append(sd)
 
     _validate_blind_output_path(out_path, cfg.library_path, resolved_sds)
+    blind_registry = _load_blind_eval_registry(registry_path)
+    sealed_map: dict[str, dict[str, object]] = blind_registry["sealed"]  # type: ignore[assignment]
+    for sd in resolved_sds:
+        seal_key = f"{sd.name}::{anchor_mode}"
+        if seal_key in sealed_map and not overwrite:
+            prev_rec = sealed_map[seal_key]
+            raise DeepcutsError(
+                f"Blind holdout {sd.name!r} has already been validated in mode {anchor_mode!r} "
+                f"(sealed at {prev_rec.get('sealed_at_utc')} -> {prev_rec.get('out_path')}); "
+                "refusing repeated blind evaluation under a new output filename without explicit --overwrite."
+            )
 
     for q, sd in zip(target_queries, resolved_sds, strict=True):
         if not sd.meta_path.exists() or not sd.stems_path.exists():
@@ -2428,17 +2642,26 @@ def run_blind_holdout(
         if anchor_mode == "selector":
             try:
                 blind_lyr, lyr_src, lyr_file_sha = _load_blind_input_lyrics(
-                    sd, anchor_mode="machine", explicit_lyrics_file=exp_lyr
+                    sd,
+                    anchor_mode="machine",
+                    explicit_lyrics_file=exp_lyr,
+                    evals_root=evals_root,
                 )
             except DeepcutsError as exc:
                 if "requires a raw .lrc file" not in str(exc):
                     raise
                 blind_lyr, lyr_src, lyr_file_sha = _load_blind_input_lyrics(
-                    sd, anchor_mode="none", explicit_lyrics_file=exp_lyr
+                    sd,
+                    anchor_mode="none",
+                    explicit_lyrics_file=exp_lyr,
+                    evals_root=evals_root,
                 )
         else:
             blind_lyr, lyr_src, lyr_file_sha = _load_blind_input_lyrics(
-                sd, anchor_mode=anchor_mode, explicit_lyrics_file=exp_lyr
+                sd,
+                anchor_mode=anchor_mode,
+                explicit_lyrics_file=exp_lyr,
+                evals_root=evals_root,
             )
         assert all(w.start is None and w.end is None for ln in blind_lyr.lines for w in ln.words)
         if anchor_mode == "none":
@@ -2616,12 +2839,39 @@ def run_blind_holdout(
                     anc_aln = cold_aln.model_copy(deep=True)
                     be_anc = be_cold
 
+                cold_base_integ = _check_blind_prediction_integrity(
+                    frozen_spec,  # type: ignore[arg-type]
+                    cold_aln.lines,
+                    max_duration_s=eff_dur,
+                )
+                if not cold_base_integ["passed"]:
+                    raise DeepcutsError(
+                        f"Cold base alignment failed blind integrity / neural uncertainty check on "
+                        f"{sd.name!r}: {'; '.join(cold_base_integ['errors'][:3])}"  # type: ignore[index]
+                    )
+                if has_mach_anc:
+                    anc_base_integ = _check_blind_prediction_integrity(
+                        frozen_spec,  # type: ignore[arg-type]
+                        anc_aln.lines,
+                        max_duration_s=eff_dur,
+                    )
+                    if not anc_base_integ["passed"]:
+                        raise DeepcutsError(
+                            f"Anchored base alignment failed blind integrity / neural uncertainty check on "
+                            f"{sd.name!r}: {'; '.join(anc_base_integ['errors'][:3])}"  # type: ignore[index]
+                        )
+
                 prof = extract_label_free_acoustic_profile(
                     sd.root, stem_name=cold_aln.stem, use_f0=True
                 )
                 if prof is None or prof.num_frames == 0:
                     raise DeepcutsError(
                         f"Acoustic feature extraction produced empty profile for {sd.name!r}"
+                    )
+                if prof.f0_source != "swift_f0":
+                    raise DeepcutsError(
+                        f"Silent F0 backend substitution forbidden in blind validation for {sd.name!r}: "
+                        f"expected 'swift_f0', got {prof.f0_source!r}"
                     )
 
                 pools = generate_song_line_candidates(
@@ -2673,6 +2923,7 @@ def run_blind_holdout(
                     "selector_bundle_sha256": frozen_bundle_sha,
                     "generator_config": frozen_bundle.generator_config,
                     "has_machine_anchors": has_mach_anc,
+                    "f0_source": prof.f0_source,
                     "total_candidates": m_graph.total_candidates,
                     "chosen_sources": sel_res.chosen_sources,
                     "chosen_marginal_probs": sel_res.chosen_marginal_probs,
@@ -2808,6 +3059,26 @@ def run_blind_holdout(
         # Persist checkpoint atomically immediately after each track finishes!
         partial_doc, _ = _build_payload(complete=False)
         _atomic_write_json(out_path, partial_doc)
+        if bool(integ["passed"]):
+            cur_reg = _load_blind_eval_registry(registry_path)
+            cur_sealed: dict[str, dict[str, object]] = cur_reg["sealed"]  # type: ignore[assignment]
+            cur_hist: list[dict[str, object]] = cur_reg["attempt_history"]  # type: ignore[assignment]
+            seal_key = f"{sd.name}::{anchor_mode}"
+            seal_record: dict[str, object] = {
+                "attempt_number": len(cur_hist) + 1,
+                "song": sd.name,
+                "anchor_mode": anchor_mode,
+                "benchmark": bench_name,
+                "sealed_at_utc": dt.datetime.now(dt.UTC).isoformat(),
+                "out_path": str(out_path.resolve()),
+                "git_commit": git_meta.get("git_commit"),
+                "selector_bundle_sha256": frozen_bundle_sha,
+                "lyrics_structure_sha256": input_hashes.get("lyrics_structure_sha256"),  # type: ignore[union-attr]
+                "overwrite_used": bool(overwrite),
+            }
+            cur_sealed[seal_key] = seal_record
+            cur_hist.append(seal_record)
+            _atomic_write_json(registry_path, cur_reg)
 
     final_payload, all_ok = _build_payload(complete=True)
     _atomic_write_json(out_path, final_payload)
