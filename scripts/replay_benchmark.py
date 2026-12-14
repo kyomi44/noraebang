@@ -171,6 +171,9 @@ try:
                                     "end": w.end,
                                     "confidence": w.confidence,
                                     "provenance": getattr(w, "provenance", None),
+                                    "onset_entropy": getattr(w, "onset_entropy", None),
+                                    "onset_prob_100ms": getattr(w, "onset_prob_100ms", None),
+                                    "onset_margin": getattr(w, "onset_margin", None),
                                 }
                                 for w in ln.words
                             ],

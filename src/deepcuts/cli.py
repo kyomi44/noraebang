@@ -1063,6 +1063,20 @@ def blind_eval(
             help="Run BLIND-ANCHORED using raw .lrc timestamps (default: BLIND-COLD untimed text).",
         ),
     ] = False,
+    selector: Annotated[
+        bool,
+        typer.Option(
+            "--selector",
+            help="Run BLIND-SELECTOR K-candidate two-stage selector using frozen model weights.",
+        ),
+    ] = False,
+    selector_model: Annotated[
+        Path | None,
+        typer.Option(
+            "--selector-model",
+            help="Frozen selector bundle JSON path for --selector (defaults to evals/models/phase42_two_stage_selector_frozen.json).",
+        ),
+    ] = None,
     unlock_holdouts: Annotated[
         bool,
         typer.Option(
@@ -1094,15 +1108,20 @@ def blind_eval(
     from deepcuts.evals import run_blind_holdout
 
     cfg = _cfg(config)
+    if anchored and selector:
+        err.print("[red]✗ blind-eval blocked:[/] Pass at most one of --anchored or --selector.")
+        raise typer.Exit(1)
     if lyrics_file is not None and (not song or len(song) != 1):
         raise DeepcutsError("--lyrics-file requires targeting exactly one --song.")
     lyr_map = {song[0]: lyrics_file} if (lyrics_file is not None and song) else None
+    eff_mode: str = "selector" if selector else ("machine" if anchored else "none")
     try:
         payload, all_ok = run_blind_holdout(
             cfg,
             out_file,
             songs=song,
-            anchor_mode="machine" if anchored else "none",
+            anchor_mode=eff_mode,  # type: ignore[arg-type]
+            selector_bundle_path=selector_model,
             unlock_holdouts=unlock_holdouts,
             overwrite=overwrite,
             evals_root=evals_dir if evals_dir.exists() else None,

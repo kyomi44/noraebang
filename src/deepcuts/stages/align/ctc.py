@@ -11,6 +11,7 @@ Emissions are computed once for the whole track; global and per-line passes just
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 from pathlib import Path
@@ -124,7 +125,7 @@ class CtcAligner:
             feats.active,
             feats.levels_db,
             feats.vad_probs if feats.has_vad else None,
-            feats.f0_voiced if feats.has_f0 else None,
+            feats.f0_voiced if (feats.has_f0 and not feats.has_vad) else None,
             feats.frame_s,
             merge_gap=self.cfg.island_merge_gap,
             min_dur=self.cfg.island_min_dur,
@@ -195,7 +196,7 @@ class CtcAligner:
             feats.active,
             feats.f0_voiced,
             feats.frame_s,
-            has_f0=feats.has_f0,
+            has_f0=feats.has_f0 and not feats.has_vad,
             levels_db=feats.levels_db,
             onset_strength=feats.onset_strength,
         )
@@ -209,7 +210,12 @@ class CtcAligner:
         if self.cfg.legato_gap_close:
             close_legato_gaps(out, feats.active, feats.frame_s)
         calibrate_confidence(
-            out, matches, feats.active, feats.f0_voiced, feats.frame_s, has_f0=feats.has_f0
+            out,
+            matches,
+            feats.active,
+            feats.f0_voiced,
+            feats.frame_s,
+            has_f0=feats.has_f0 and not feats.has_vad,
         )
         return out, offset
 
@@ -369,6 +375,10 @@ class CtcAligner:
             return False
         offset = a / fps
         mapping = match_words([w.text for w in targets], [str(r.get("text", "")) for r in results])
+        blank_id = 0
+        with contextlib.suppress(Exception):
+            vocab = self.tokenizer.get_vocab()
+            blank_id = int(vocab.get("<blank>", self.tokenizer.pad_token_id) or 0)
         for w, ri in zip(targets, mapping, strict=True):
             if ri is None:
                 continue
@@ -377,4 +387,24 @@ class CtcAligner:
             w.end = offset + float(r["end"])
             w.confidence = confidence(r.get("score"))
             w.provenance = "ctc"
+            try:
+                from deepcuts.acoustic_signals import compute_ctc_frame_boundary_uncertainty
+
+                bf_abs = max(a, min(b - 1, int(round(w.start * fps))))
+                sl_lo = max(a, bf_abs - 15)
+                sl_hi = min(b, bf_abs + 16)
+                if sl_hi - sl_lo >= 2:
+                    sub_em = emissions[sl_lo:sl_hi].detach().float().cpu().tolist()
+                    unc = compute_ctc_frame_boundary_uncertainty(
+                        sub_em,
+                        bf_abs - sl_lo,
+                        blank_id=blank_id,
+                        search_radius_frames=15,
+                        frame_s=self.stride_ms / 1000.0,
+                    )
+                    w.onset_entropy = unc.boundary_entropy
+                    w.onset_prob_100ms = unc.prob_mass_100ms
+                    w.onset_margin = unc.top2_margin
+            except Exception as exc:
+                log.debug("ctc frame uncertainty skipped: %s", exc)
         return True

@@ -554,9 +554,17 @@ def extract_vocal_features(
     hangover_s: float = 0.08,
     use_vad: bool = True,
     use_f0: bool = True,
+    f0_island_fusion: bool = False,
     instrumental_path: Path | None = None,
 ) -> VocalFeatures:
-    """Extract RMS levels, neural VAD, vocal F0 voicing, and onset strength from a stem."""
+    """Extract RMS levels, neural VAD, vocal F0 voicing, and onset strength from a stem.
+
+    When `Silero VAD` (`vad_probs`) is available and `f0_island_fusion=False` (default),
+    `Silero VAD` serves as the primary vocal-vs-instrument gate for `active` so residual
+    pitched accompaniment bleed (piano, cello, strings) cannot bypass VAD via monophonic `F0`,
+    while continuous `f0_hz / f0_midi / f0_confidence / f0_voiced` are still retained on
+    `VocalFeatures` for SBR-weighted candidate generation and selector ranking.
+    """
     samples, sr = _load_mono_16k(audio_path)
     hop = max(1, round(sr * frame_s))
     n_frames = max(1, math.ceil(len(samples) / hop))
@@ -608,7 +616,7 @@ def extract_vocal_features(
     active = fuse_activity(
         levels_db,
         vad_probs,
-        f0_voiced,
+        f0_voiced if (f0_island_fusion or vad_probs is None) else None,
         rel_db=rel_db,
         floor_db=floor_db,
         hangover=hangover,

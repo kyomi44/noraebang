@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "git_commit": "249192a",
+  "generator_config": {
+    "enable_41a_repetition": true,
+    "enable_41b_detached": true,
+    "enable_41c_changepoint": true,
+    "enable_41d_joint_boundary": true
+  },
+  "gate_hyperparameters": {
+    "min_improve_prob": 0.34,
+    "gate_threshold": 0.08
+  },
+  "stage1_base_crf": {
+    "feature_names": [
+      "voiced_sbr_clean_coverage",
+      "f0_harmonic_support",
+      "boundary_changepoint_agreement",
+      "silence_cleanliness",
+      "duration_plausibility",
+      "neural_conf_and_provenance",
+      "disagree_x_quality",
+      "delta_vs_best_base_acoustic",
+      "is_anchored_small_disagree",
+      "is_anchored_large_disagree",
+      "is_generated_refinement",
+      "is_repetition_dtw",
+      "neg_log_uncovered_sbr_vocal",
+      "neg_legato_origin_switch"
+    ],
+    "l2_reg": 16.0,
+    "oracle_temp_s": 0.2,
+    "unary_means": [
+      0.7815046220874714,
+      0.7142399614613731,
+      1.2345546642845149,
+      -0.010984848484848484,
+      -0.01607142857142851,
+      0.7979948300100572,
+      -0.03263287480254383,
+      -0.07592428023958396
+    ],
+    "unary_stds": [
+      0.14431799362768094,
+      0.1677975914720293,
+      0.5883190143502245,
+      0.0948112946257639,
+      0.19643718005535798,
+      0.1822253178974606,
+      0.1876141757868698,
+      0.21448937729859735
+    ],
+    "weights": [
+      0.049026,
+      0.029692,
+      0.0,
+      0.061089,
+      0.057518,
+      0.266832,
+      0.295834,
+      0.027896,
+      0.083954,
+      -0.044344,
+      0.0,
+      0.0,
+      0.1166,
+      0.031954
+    ]
+  },
+  "stage2_refinement_heads": {
+    "feature_names": [
+      "parent_disagreement_norm",
+      "parent_neural_uncertainty",
+      "parent_duration_defect",
+      "generator_specific_confidence",
+      "delta_moved_boundary_attack_cp",
+      "delta_voiced_sbr_and_pre_recovery",
+      "delta_duration_and_canyon_health",
+      "moved_boundary_melisma_hazard",
+      "is_repetition_dtw",
+      "is_detached_island",
+      "is_voicing_changepoint",
+      "is_joint_boundary"
+    ],
+    "l2_reg": 2.5,
+    "ref_means": [
+      0.271893,
+      0.542171,
+      0.538232,
+      1.604974,
+      1.288121,
+      0.037624,
+      0.048218,
+      0.044229
+    ],
+    "ref_stds": [
+      0.543064,
+      0.211755,
+      0.755122,
+      0.568516,
+      0.999669,
+      0.072121,
+      0.394831,
+      0.169331
+    ],
+    "improve_bias": -1.713051,
+    "improve_weights": [
+      0.23476,
+      -0.156743,
+      0.096414,
+      0.125653,
+      0.214239,
+      0.747085,
+      0.095965,
+      0.0,
+      0.265967,
+      0.026871,
+      -0.133269,
+      -0.178662
+    ],
+    "damage_bias": 0.928109,
+    "damage_weights": [
+      -0.446145,
+      0.318438,
+      0.114622,
+      -0.257463,
+      0.0,
+      -0.304861,
+      -0.130771,
+      0.015552,
+      -0.209592,
+      -0.022418,
+      0.237422,
+      -0.004115
+    ],
+    "mae_bias": -0.068448,
+    "mae_weights": [
+      0.037314,
+      -0.003306,
+      -0.017698,
+      0.007548,
+      0.015261,
+      0.025076,
+      0.0,
+      0.0,
+      0.035077,
+      0.014326,
+      -0.051468,
+      0.019895
+    ]
+  },
+  "bundle_sha256": "8db822bbc50abc764370ffe233a872e5a522553f0e8cec83306aa596df7e1c32"
+}

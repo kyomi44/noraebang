@@ -20,6 +20,12 @@ class Word(BaseModel):
     """Optional piecewise intra-word syllable wipe keypoints `[(time_s, pct_0_100), ...]`."""
     provenance: str | None = None
     """Stage that produced this word's timestamp (e.g. 'qwen3', 'ctc', 'acoustic_invariant', 'interpolated')."""
+    onset_entropy: float | None = None
+    """0..1 normalized neural timestamp/phonetic boundary entropy (Qwen3 timestamp logits or CTC posteriors)."""
+    onset_prob_100ms: float | None = None
+    """0..1 neural posterior probability mass within +-100ms of `start`."""
+    onset_margin: float | None = None
+    """0..1 top-1 minus top-2 non-adjacent peak margin in neural boundary distribution."""
 
     @property
     def timed(self) -> bool:

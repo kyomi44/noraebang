@@ -673,13 +673,20 @@ def generate_detached_island_candidates(
                         new_ends[0] = min(new_ends[0], new_starts[1])
             else:
                 # Lexical line with uncovered entrance island after a quiet rest:
+                # Guard against detaching word 0 across a multi-second intra-phrase silent chasm
+                # (e.g. an instrumental intro/interlude vocal effect 3-5s before word 1).
                 if m_words == 1:
                     new_starts[0] = first_pre_s
-                elif pre_islands[0][1] <= new_starts[1] - 0.02:
-                    new_starts[0] = first_pre_s
-                    new_ends[0] = max(first_pre_s + 0.10, min(new_starts[1], pre_islands[0][1]))
                 else:
-                    new_starts[0] = first_pre_s
+                    has_clause_punc = ln.words[idxs[0]].text.endswith((",", ";", ":", "—", "-"))
+                    max_intra_gap_s = 1.35 if has_clause_punc else 0.65
+                    if new_starts[1] - pre_islands[0][1] > max_intra_gap_s:
+                        continue
+                    if pre_islands[0][1] <= new_starts[1] - 0.02:
+                        new_starts[0] = first_pre_s
+                        new_ends[0] = max(first_pre_s + 0.10, min(new_starts[1], pre_islands[0][1]))
+                    else:
+                        new_starts[0] = first_pre_s
 
             cand_ln = _clone_with_boundaries(
                 ln, new_starts, new_ends, provenance_tag="cand_detached_island"
@@ -800,9 +807,9 @@ def generate_voicing_changepoint_candidates(
             ends = [float(ln.words[wi].end) for wi in idxs]  # type: ignore[arg-type]
 
             # Inspect shared boundaries `b_k = (w_{k-1}.end, w_k.start)` (`k = 1 .. m_words - 1`)
-            # where EITHER `w_{k-1}` OR `w_k` triggers the adaptive duration threshold and the two
-            # words are contiguous/near-contiguous inside continuous singing (`gap <= 0.25s`).
-            boundary_proposals: list[tuple[float, int, float]] = []
+            # where an interior word overran (`dur_prev >= trig_prev`) OR `w_k` started prematurely
+            # inside `w_{k-1}`'s sustain (avoiding false splits on normal 1.2-2.4s phrase-final notes).
+            per_boundary_best: list[tuple[float, int, float]] = []
             for k in range(1, m_words):
                 w_prev = ln.words[idxs[k - 1]]
                 w_cur = ln.words[idxs[k]]
@@ -812,39 +819,79 @@ def generate_voicing_changepoint_candidates(
                 if gap > 0.28:
                     continue
 
+                exp_prev = max(0.18, _est_word_syllables(w_prev.text) * tau_syl)
+                exp_cur = max(0.18, _est_word_syllables(w_cur.text) * tau_syl)
                 trig_prev = adaptive_word_trigger_threshold_s(w_prev.text, tau_syl)
                 trig_cur = adaptive_word_trigger_threshold_s(w_cur.text, tau_syl)
-                if dur_prev < trig_prev and dur_cur < trig_cur:
+
+                prev_overlong = dur_prev >= trig_prev
+                swallowed_prev = (
+                    dur_cur >= max(1.45, trig_cur)
+                    and dur_prev <= max(0.40, 0.85 * exp_prev)
+                    and dur_cur >= 3.2 * max(0.05, dur_prev)
+                )
+                if k < m_words - 1:
+                    cur_overlong = swallowed_prev or (
+                        dur_cur >= trig_cur and dur_cur >= 2.4 * max(0.08, dur_prev)
+                    )
+                else:
+                    # Phrase-final sustained notes (1.2-2.5s) are natural in singing; only trigger
+                    # when the final word is severely runaway or crushed the preceding word.
+                    cur_overlong = swallowed_prev or dur_cur >= max(2.65, 6.0 * exp_cur)
+
+                if not (prev_overlong or cur_overlong):
                     continue
 
-                # Search across the joint 2-word interval `[starts[k-1] + min_prev, ends[k] - min_cur]`
-                min_prev = max(0.10, min(0.24, 0.45 * _est_word_syllables(w_prev.text) * tau_syl))
-                min_cur = max(0.10, min(0.24, 0.45 * _est_word_syllables(w_cur.text) * tau_syl))
+                # Search across the joint 2-word interval `[starts[k-1] + min_prev, ends[k] - min_cur]`.
+                # When the combined 2-word span exceeds 1.5s, guard the first ~280-360ms of `w_{k-1}`
+                # so `w_{k-1}`'s own initial consonant->vowel release (e.g. `/sh/ -> /i/` in "shit"
+                # at +200ms) is never mistaken for the onset of `w_k`.
+                total_pair_span = ends[k] - starts[k - 1]
+                if total_pair_span >= 1.50:
+                    min_prev = max(0.28, min(0.40, 1.15 * exp_prev))
+                    min_cur = max(0.18, min(0.32, 0.85 * exp_cur))
+                else:
+                    min_prev = max(0.12, min(0.24, 0.55 * exp_prev))
+                    min_cur = max(0.12, min(0.24, 0.55 * exp_cur))
                 t_lo = starts[k - 1] + min_prev
                 t_hi = ends[k] - min_cur
                 if t_hi - t_lo < 0.22:
                     continue
 
                 cur_bf = profile.frame_at(starts[k])
-                cur_sc = (
+                raw_cur_sc = (
                     profile.word_changepoint_score[cur_bf]
                     + 0.55 * profile.onset_strength[cur_bf] * profile.sbr_weights[cur_bf]
                 )
+                # If `starts[k]` was parked within 420ms of `w_{k-1}`'s own attack while `w_k` ran
+                # 3.2x+ longer (`Drinking Age` L8 `shit,[0.32s] | yeah[4.72s]`), `raw_cur_sc` is
+                # contaminated by `w_{k-1}`'s 240ms multi-scale onset halo.
+                in_prev_attack_halo = dur_prev <= 0.42 and dur_cur >= 3.2 * max(0.05, dur_prev)
+
                 peaks = _pick_changepoint_peaks(profile, t_lo, t_hi, w_cur.text, max_peaks=2)
+                best_for_k: tuple[float, int, float] | None = None
                 for pk_sc, pk_t in peaks:
                     if abs(pk_t - starts[k]) < 0.08:
                         continue
-                    # Require clear acoustic evidence improvement over current boundary placement
-                    if pk_sc >= max(0.75, cur_sc + 0.25):
-                        boundary_proposals.append((pk_sc - cur_sc, k, pk_t))
+                    eff_cur_sc = (
+                        min(raw_cur_sc, 0.90)
+                        if (in_prev_attack_halo and pk_t >= starts[k] + 0.35)
+                        else raw_cur_sc
+                    )
+                    if pk_sc >= max(0.85, eff_cur_sc + 0.25):
+                        cand_tuple = (pk_sc - eff_cur_sc, k, pk_t)
+                        if best_for_k is None or cand_tuple[0] > best_for_k[0]:
+                            best_for_k = cand_tuple
+                if best_for_k is not None:
+                    per_boundary_best.append(best_for_k)
 
-            if not boundary_proposals:
+            if not per_boundary_best:
                 continue
 
-            boundary_proposals.sort(reverse=True)
-            # Emit top individual shared-boundary proposals (up to 2 distinct candidates per base)
+            per_boundary_best.sort(reverse=True)
+            # Emit top proposal per triggered anomalous boundary (up to 3 distinct boundaries per line)
             emitted_for_origin = 0
-            for gain, k_idx, new_b in boundary_proposals:
+            for gain, k_idx, new_b in per_boundary_best:
                 cand_s = list(starts)
                 cand_e = list(ends)
                 cand_e[k_idx - 1] = new_b
@@ -866,7 +913,7 @@ def generate_voicing_changepoint_candidates(
                     )
                 )
                 emitted_for_origin += 1
-                if emitted_for_origin >= 2:
+                if emitted_for_origin >= 3:
                     break
 
     return out

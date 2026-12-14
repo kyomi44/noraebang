@@ -2309,7 +2309,8 @@ def run_blind_holdout(
     out_path: Path,
     *,
     songs: list[str] | None = None,
-    anchor_mode: Literal["none", "machine"] = "none",
+    anchor_mode: Literal["none", "machine", "selector"] = "none",
+    selector_bundle_path: Path | None = None,
     unlock_holdouts: bool = False,
     overwrite: bool = False,
     evals_root: Path | None = None,
@@ -2320,7 +2321,9 @@ def run_blind_holdout(
 
     Guarantees:
     - Complete upfront preflight across *all* target tracks (locks, duplicate detection, output-path
-      isolation, stems, duration, canonical unified lyrics, immutable snapshots) before Track 1 starts.
+      isolation, stems, duration, canonical unified lyrics, frozen selector bundle hash verification,
+      immutable snapshots) before Track 1 starts.
+    - Supports single-mode (`none`, `machine`) and frozen multi-candidate two-stage selection (`selector`).
     - Deep-copied inputs passed to inference + immutable input comparison so in-place aligner
       mutations cannot fool integrity checks or touch song workspace files.
     - Incremental atomic persistence (`tempfile` + `fsync` + `os.replace`) after *each* track finishes
@@ -2336,10 +2339,28 @@ def run_blind_holdout(
     from deepcuts.stages.align import run_alignment
     from deepcuts.workspace import resolve_song
 
-    if anchor_mode not in ("none", "machine"):
+    if anchor_mode not in ("none", "machine", "selector"):
         raise DeepcutsError(
-            f"Blind holdout runner only permits anchor_mode 'none' or 'machine', got {anchor_mode!r}"
+            f"Blind holdout runner only permits anchor_mode 'none', 'machine', or 'selector', got {anchor_mode!r}"
         )
+
+    frozen_bundle = None
+    frozen_bundle_sha: str | None = None
+    eff_bundle_path: Path | None = None
+    if anchor_mode == "selector":
+        from deepcuts.selector import FrozenSelectorBundle
+
+        base_evals = (
+            evals_root
+            if evals_root is not None
+            else (Path(__file__).resolve().parents[2] / "evals")
+        )
+        eff_bundle_path = (
+            selector_bundle_path
+            if selector_bundle_path is not None
+            else (base_evals / "models" / "phase42_two_stage_selector_frozen.json")
+        )
+        frozen_bundle, frozen_bundle_sha = FrozenSelectorBundle.load(eff_bundle_path)
 
     repo_holdouts = load_holdout_songs()
     scoped_holdouts = load_holdout_songs(evals_root) if evals_root is not None else repo_holdouts
@@ -2401,12 +2422,34 @@ def run_blind_holdout(
         exp_lyr = None
         if lyrics_files:
             exp_lyr = lyrics_files.get(sd.name) or lyrics_files.get(q)
-        blind_lyr, lyr_src, lyr_file_sha = _load_blind_input_lyrics(
-            sd, anchor_mode=anchor_mode, explicit_lyrics_file=exp_lyr
-        )
+        if anchor_mode == "selector":
+            try:
+                blind_lyr, lyr_src, lyr_file_sha = _load_blind_input_lyrics(
+                    sd, anchor_mode="machine", explicit_lyrics_file=exp_lyr
+                )
+            except DeepcutsError as exc:
+                if "requires a raw .lrc file" not in str(exc):
+                    raise
+                blind_lyr, lyr_src, lyr_file_sha = _load_blind_input_lyrics(
+                    sd, anchor_mode="none", explicit_lyrics_file=exp_lyr
+                )
+        else:
+            blind_lyr, lyr_src, lyr_file_sha = _load_blind_input_lyrics(
+                sd, anchor_mode=anchor_mode, explicit_lyrics_file=exp_lyr
+            )
         assert all(w.start is None and w.end is None for ln in blind_lyr.lines for w in ln.words)
         if anchor_mode == "none":
             assert all(ln.anchor is None and ln.anchor_end is None for ln in blind_lyr.lines)
+
+        cold_pair_lyr: Lyrics | None = None
+        if anchor_mode == "selector":
+            cold_pair_lyr = blind_lyr.model_copy(deep=True)
+            for cln in cold_pair_lyr.lines:
+                cln.anchor = None
+                cln.anchor_end = None
+            assert lyrics_structure_sha256(cold_pair_lyr.lines) == lyrics_structure_sha256(
+                blind_lyr.lines
+            )
 
         frozen_spec: tuple[tuple[int, tuple[str, ...]], ...] = tuple(
             (int(ln.stanza), tuple(w.text for w in ln.words)) for ln in blind_lyr.lines
@@ -2436,6 +2479,7 @@ def run_blind_holdout(
                 "meta": meta,
                 "stems": stems,
                 "blind_lyr": blind_lyr,
+                "cold_pair_lyr": cold_pair_lyr,
                 "frozen_spec": frozen_spec,
                 "duration_s": eff_dur,
                 "input_hashes": input_hashes,
@@ -2450,7 +2494,11 @@ def run_blind_holdout(
         json.dumps(cfg_dump, sort_keys=True, separators=(",", ":")).encode("utf-8")
     )
     git_meta = _git_repo_provenance()
-    bench_name = "BLIND-ANCHORED" if anchor_mode == "machine" else "BLIND-COLD"
+    bench_name = (
+        "BLIND-SELECTOR"
+        if anchor_mode == "selector"
+        else ("BLIND-ANCHORED" if anchor_mode == "machine" else "BLIND-COLD")
+    )
     created_utc = dt.datetime.now(dt.UTC).isoformat()
 
     tracks_out: dict[str, dict[str, object]] = {}
@@ -2503,6 +2551,13 @@ def run_blind_holdout(
             "acoustic_tracks_passed": f"{ac_ok_count}/{len(tracks_out)}",
             "tracks": tracks_out,
         }
+        if frozen_bundle is not None and eff_bundle_path is not None:
+            doc["selector_bundle"] = {
+                "path": str(eff_bundle_path),
+                "bundle_sha256": frozen_bundle_sha,
+                "model_git_commit": frozen_bundle.git_commit,
+                "generator_config": frozen_bundle.generator_config,
+            }
         return doc, passed_all
 
     for bundle in preflight_bundles:
@@ -2510,6 +2565,7 @@ def run_blind_holdout(
         meta = bundle["meta"]
         stems = bundle["stems"]
         blind_lyr = bundle["blind_lyr"]
+        cold_pair_lyr = bundle["cold_pair_lyr"]
         frozen_spec = bundle["frozen_spec"]
         eff_dur = float(bundle["duration_s"])  # type: ignore[arg-type]
         input_hashes = bundle["input_hashes"]
@@ -2519,13 +2575,105 @@ def run_blind_holdout(
         t0 = time.monotonic()
         pred_aln: Alignment | None = None
         align_err: str | None = None
+        selector_meta: dict[str, object] | None = None
         try:
-            pred_aln = run_fn(
-                meta.model_copy(deep=True),  # type: ignore[union-attr]
-                blind_lyr.model_copy(deep=True),  # type: ignore[union-attr]
-                stems.model_copy(deep=True),  # type: ignore[union-attr]
-                cfg.model_copy(deep=True),
-            )
+            if (
+                anchor_mode == "selector"
+                and frozen_bundle is not None
+                and cold_pair_lyr is not None
+            ):
+                from deepcuts.acoustic_signals import extract_label_free_acoustic_profile
+                from deepcuts.candidates import generate_song_line_candidates
+                from deepcuts.selector import build_multi_candidate_song_graph
+
+                cold_aln = run_fn(
+                    meta.model_copy(deep=True),  # type: ignore[union-attr]
+                    cold_pair_lyr.model_copy(deep=True),  # type: ignore[union-attr]
+                    stems.model_copy(deep=True),  # type: ignore[union-attr]
+                    cfg.model_copy(deep=True),
+                )
+                be_cold = (
+                    cold_aln.compute_backend
+                    or get_executed_backend()
+                    or (str(cfg.compute) if str(cfg.compute) != "auto" else None)
+                    or ("custom_align_fn" if align_fn is not None else None)
+                )
+                has_mach_anc = any(ln.anchor is not None for ln in blind_lyr.lines)  # type: ignore[union-attr]
+                if has_mach_anc:
+                    reset_executed_backend()
+                    anc_aln = run_fn(
+                        meta.model_copy(deep=True),  # type: ignore[union-attr]
+                        blind_lyr.model_copy(deep=True),  # type: ignore[union-attr]
+                        stems.model_copy(deep=True),  # type: ignore[union-attr]
+                        cfg.model_copy(deep=True),
+                    )
+                    be_anc = anc_aln.compute_backend or get_executed_backend() or be_cold
+                else:
+                    anc_aln = cold_aln.model_copy(deep=True)
+                    be_anc = be_cold
+
+                try:
+                    prof = extract_label_free_acoustic_profile(sd.root, stem_name=cold_aln.stem)
+                except Exception:
+                    prof = None
+
+                pools = generate_song_line_candidates(
+                    cold_aln.lines,
+                    anc_aln.lines,
+                    prof,
+                    **frozen_bundle.generator_config,
+                )
+                m_graph = build_multi_candidate_song_graph(sd.name, pools, prof)
+                sel_res = frozen_bundle.selector.predict(m_graph, prof)
+                if sel_res.overlaps > 0:
+                    raise DeepcutsError(
+                        f"Two-stage selector produced {sel_res.overlaps} overlap(s) on {sd.name}"
+                    )
+                joint_be = (
+                    be_cold
+                    if be_cold == be_anc
+                    else ",".join(sorted({str(x) for x in (be_cold, be_anc) if x}))
+                )
+                pred_aln = Alignment(
+                    lines=sel_res.selected_lines,
+                    aligner=f"{cold_aln.aligner}+two_stage_selector",
+                    stem=cold_aln.stem,
+                    strategy="two_stage_k_selector",
+                    lrc_offset=anc_aln.lrc_offset,
+                    compute_backend=joint_be,
+                )
+                cold_sha = _sha256_bytes(
+                    json.dumps(
+                        [ln.model_dump(mode="json") for ln in cold_aln.lines],
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                )
+                anc_sha = _sha256_bytes(
+                    json.dumps(
+                        [ln.model_dump(mode="json") for ln in anc_aln.lines],
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                )
+                selector_meta = {
+                    "selector_bundle_sha256": frozen_bundle_sha,
+                    "generator_config": frozen_bundle.generator_config,
+                    "has_machine_anchors": has_mach_anc,
+                    "total_candidates": m_graph.total_candidates,
+                    "chosen_sources": sel_res.chosen_sources,
+                    "chosen_marginal_probs": sel_res.chosen_marginal_probs,
+                    "overlaps": sel_res.overlaps,
+                    "cold_prediction_sha256": cold_sha,
+                    "anchored_prediction_sha256": anc_sha,
+                }
+            else:
+                pred_aln = run_fn(
+                    meta.model_copy(deep=True),  # type: ignore[union-attr]
+                    blind_lyr.model_copy(deep=True),  # type: ignore[union-attr]
+                    stems.model_copy(deep=True),  # type: ignore[union-attr]
+                    cfg.model_copy(deep=True),
+                )
         except Exception as exc:
             align_err = str(exc)
         elapsed_s = round(time.monotonic() - t0, 2)
@@ -2614,6 +2762,7 @@ def run_blind_holdout(
                 "configured_compute": cfg.compute,
                 "executed_compute_backend": exec_backend,
                 "compute_backend": exec_backend,
+                **({"selector": selector_meta} if selector_meta is not None else {}),
             },
             "integrity": integ,
             "acoustic_health": ac_summary,
@@ -2630,6 +2779,9 @@ def run_blind_holdout(
                                 "end": w.end,
                                 "confidence": w.confidence,
                                 "provenance": w.provenance,
+                                "onset_entropy": w.onset_entropy,
+                                "onset_prob_100ms": w.onset_prob_100ms,
+                                "onset_margin": w.onset_margin,
                             }
                             for w in ln.words
                         ],

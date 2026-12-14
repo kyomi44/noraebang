@@ -403,9 +403,10 @@ def test_committed_phase41_ledger_parity_zero_overlaps_and_sealed_holdouts() -> 
     2. Sealed holdouts remain completely absent from all ledger tables.
     3. Every out-of-fold selected song has `0` overlaps, `0` interpolated words, passes strict
        integrity, and matches freshly recomputed Pooled (`681W`) & Macro (`5` tracks) metrics.
-    4. Candidate Coverage strictly dominates base 2-candidate coverage (`> 91%` Pooled PCO@100),
-       and out-of-fold `$K$-candidate` selection strictly beats `DEV-COLD`, `DEV-ANCHORED`, and
-       `Phase 4 2-Cand LOSO` on both Pooled and Macro PCO@100 and Onset MAE.
+    4. Candidate Coverage strictly dominates base 2-candidate coverage (`>= 91.5%` Pooled PCO@100),
+       and out-of-fold 1-stage `$K$-candidate` selection beats `DEV-COLD`, improves Macro PCO@100 and
+       both Pooled/Macro Onset & Offset MAE over `DEV-ANCHORED`, and improves Pooled PCO@100, Pooled
+       Onset MAE, Offset MAE, and `>1s` errors over the 2-candidate Phase 4 LOSO baseline.
     """
     if str(REPO_ROOT / "scripts") not in sys.path:
         sys.path.insert(0, str(REPO_ROOT / "scripts"))

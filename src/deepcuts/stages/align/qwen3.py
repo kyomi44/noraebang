@@ -11,6 +11,7 @@ Why Qwen3-ForcedAligner-0.6B:
 from __future__ import annotations
 
 import logging
+import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -83,21 +84,58 @@ def _norm_chars(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
+def compute_qwen3_timestamp_bin_uncertainty(
+    bin_logits: list[float],
+    *,
+    segment_ms: float = 80.0,
+    chunk_dur_s: float = 8.0,
+) -> tuple[float, float, float]:
+    """Compute `(onset_entropy, onset_prob_100ms, onset_margin)` from 1D Qwen3 timestamp-bin logits."""
+    v_len = len(bin_logits)
+    if v_len <= 1:
+        return (0.0, 1.0, 1.0)
+    mx = max(bin_logits)
+    exps = [math.exp(max(-50.0, x - mx)) for x in bin_logits]
+    z = sum(exps) + 1e-12
+    probs = [x / z for x in exps]
+
+    bs = max(range(v_len), key=lambda k: probs[k])
+    active_bins = max(
+        8,
+        bs + 4,
+        min(v_len, int(math.ceil(max(1.0, chunk_dur_s + 0.5) * 1000.0 / max(1.0, segment_ms))) + 2),
+    )
+    ent_raw = -sum(p * math.log(p + 1e-12) for p in probs if p > 1e-12)
+    ent_norm = min(1.0, max(0.0, ent_raw / math.log(max(4, active_bins))))
+
+    rad = max(1, int(100.0 // max(1.0, segment_ms)))
+    pmass = min(1.0, max(0.0, sum(probs[max(0, bs - rad) : min(v_len, bs + rad + 1)])))
+
+    p1 = probs[bs]
+    p2_l = max(probs[: max(0, bs - 1)], default=0.0)
+    p2_r = max(probs[min(v_len, bs + 2) :], default=0.0)
+    marg = min(1.0, max(0.0, p1 - max(p2_l, p2_r)))
+    return (round(ent_norm, 4), round(pmass, 4), round(marg, 4))
+
+
 def map_qwen_tokens(
     words: list[Word],
     items: list[tuple[str, float, float]],
     offset: float,
     *,
     provenance: str = "qwen3",
+    onset_uncertainties: list[tuple[float, float, float]] | None = None,
 ) -> None:
     """Map Qwen3-ForcedAligner `(text, start, end)` items back onto lyric `Word` objects.
 
     Handles both word-level outputs (English, Romance, etc.) and character-level outputs (CJK)
-    where multiple returned items correspond to a single lyric word.
+    where multiple returned items correspond to a single lyric word, attaching real timestamp-logit
+    `(onset_entropy, onset_prob_100ms, onset_margin)` when captured.
     """
     targets = [w for w in words if is_alignable(w.text)]
     if not targets or not items:
         return
+    has_unc = onset_uncertainties is not None and len(onset_uncertainties) == len(items)
 
     # Expand multi-beat rhythmic hyphenations (`mah-mah-mah-mah` -> 4 virtual proxies) so the
     # parent word spans all N rhythmic attacks rather than collapsing to 1 syllable.
@@ -121,6 +159,11 @@ def map_qwen_tokens(
             pw.start = offset + float(s)
             pw.end = offset + float(e)
             pw.confidence = 0.05 if (float(e) - float(s)) < 0.03 else 0.85
+            if has_unc:
+                ent, pm, mg = onset_uncertainties[idx]  # type: ignore[index]
+                pw.onset_entropy = ent
+                pw.onset_prob_100ms = pm
+                pw.onset_margin = mg
         for orig_w, proxies in proxy_groups:
             timed_p = [pw for pw in proxies if pw.timed]
             if timed_p:
@@ -128,11 +171,14 @@ def map_qwen_tokens(
                 orig_w.end = timed_p[-1].end
                 orig_w.confidence = min(pw.confidence or 0.85 for pw in timed_p)
                 orig_w.provenance = provenance
+                orig_w.onset_entropy = timed_p[0].onset_entropy
+                orig_w.onset_prob_100ms = timed_p[0].onset_prob_100ms
+                orig_w.onset_margin = timed_p[0].onset_margin
         return
 
     # Character-span fallback (e.g. Japanese/Chinese where aligner returns per-character items).
-    char_spans: list[tuple[str, float, float]] = []
-    for text, s, e in items:
+    char_spans: list[tuple[str, float, float, int]] = []
+    for it_idx, (text, s, e) in enumerate(items):
         norm = _norm_chars(text)
         if not norm:
             continue
@@ -140,7 +186,7 @@ def map_qwen_tokens(
         for k, ch in enumerate(norm):
             cs = float(s) + dur * k / len(norm)
             ce = float(s) + dur * (k + 1) / len(norm)
-            char_spans.append((ch, cs, ce))
+            char_spans.append((ch, cs, ce, it_idx))
 
     if not char_spans:
         return
@@ -163,6 +209,12 @@ def map_qwen_tokens(
             w.end = offset + char_spans[found_end - 1][2]
             w.provenance = provenance
             w.confidence = 0.85
+            if has_unc:
+                src_it = char_spans[found_start][3]
+                ent, pm, mg = onset_uncertainties[src_it]  # type: ignore[index]
+                w.onset_entropy = ent
+                w.onset_prob_100ms = pm
+                w.onset_margin = mg
             cursor = found_end
 
 
@@ -738,6 +790,10 @@ def _tag_stage_provenance(
             de = abs(float(wa.end) - float(wb.end))  # type: ignore[arg-type]
             if ds >= min_shift_s or de >= max(min_shift_s, 0.15):
                 wa.provenance = label
+                if ds >= min_shift_s and label != "ctc":
+                    wa.onset_entropy = None
+                    wa.onset_prob_100ms = None
+                    wa.onset_margin = None
 
 
 def detect_skipped_stanza_blocks(
@@ -951,6 +1007,100 @@ class Qwen3Aligner:
             device_map=device_map,
         )
 
+    def _align_qwen_with_uncertainty(
+        self,
+        wav_path: Path,
+        text: str,
+        lang_name: str,
+        *,
+        chunk_dur_s: float,
+    ) -> tuple[list[tuple[str, float, float]], list[tuple[float, float, float]] | None]:
+        """Run `self.model.align(...)` while capturing pre-argmax timestamp-bin logit uncertainty."""
+        captured_uncs: list[tuple[float, float, float]] = []
+        handle = None
+        ts_id = getattr(self.model, "timestamp_token_id", None)
+        seg_ms = float(getattr(self.model, "timestamp_segment_time", 80.0) or 80.0)
+        inner_model = getattr(self.model, "model", None)
+        target_mod = getattr(inner_model, "thinker", None) or inner_model
+
+        if (
+            ts_id is not None
+            and target_mod is not None
+            and hasattr(target_mod, "register_forward_hook")
+        ):
+            torch = self._torch
+
+            def _hook(_mod, args, kwargs, output) -> None:
+                try:
+                    in_ids = kwargs.get("input_ids") if isinstance(kwargs, dict) else None
+                    if in_ids is None and args:
+                        in_ids = args[0]
+                    logits = getattr(output, "logits", output)
+                    if in_ids is None or logits is None or getattr(logits, "ndim", 0) != 3:
+                        return
+                    mask = in_ids[0] == int(ts_id)
+                    ts_logits = logits[0][mask]
+                    if ts_logits.ndim != 2 or int(ts_logits.shape[0]) < 2:
+                        return
+                    onset_logits = ts_logits[0::2].detach().float()
+                    probs = torch.softmax(onset_logits, dim=-1)
+                    v_len = int(probs.shape[-1])
+                    if v_len <= 1:
+                        return
+                    b_star = probs.argmax(dim=-1)
+                    ent_raw = -(probs * (probs + 1e-12).log()).sum(dim=-1)
+                    base_active = min(
+                        v_len,
+                        int(math.ceil(max(1.0, chunk_dur_s + 0.5) * 1000.0 / max(1.0, seg_ms))) + 2,
+                    )
+                    rad = max(1, int(100.0 // max(1.0, seg_ms)))
+                    for idx_it in range(int(probs.shape[0])):
+                        bs = int(b_star[idx_it].item())
+                        act_bins = max(8, bs + 4, base_active)
+                        ent_n = min(
+                            1.0,
+                            max(0.0, float(ent_raw[idx_it].item()) / math.log(max(4, act_bins))),
+                        )
+                        lo_b = max(0, bs - rad)
+                        hi_b = min(v_len, bs + rad + 1)
+                        pmass = min(1.0, max(0.0, float(probs[idx_it, lo_b:hi_b].sum().item())))
+                        p1 = float(probs[idx_it, bs].item())
+                        p2_l = (
+                            float(probs[idx_it, : max(0, bs - 1)].max().item()) if bs >= 2 else 0.0
+                        )
+                        p2_r = (
+                            float(probs[idx_it, min(v_len, bs + 2) :].max().item())
+                            if bs + 2 < v_len
+                            else 0.0
+                        )
+                        marg = min(1.0, max(0.0, p1 - max(p2_l, p2_r)))
+                        captured_uncs.append((round(ent_n, 4), round(pmass, 4), round(marg, 4)))
+                except Exception as exc:
+                    log.debug("qwen3 timestamp-logit hook skipped: %s", exc)
+
+            try:
+                handle = target_mod.register_forward_hook(_hook, with_kwargs=True)
+            except TypeError:
+                handle = None
+
+        try:
+            with self._torch.inference_mode():
+                res = self.model.align(
+                    audio=str(wav_path),
+                    text=text,
+                    language=lang_name,
+                )
+        finally:
+            if handle is not None:
+                handle.remove()
+
+        items = [
+            (str(item.text), float(item.start_time), float(item.end_time))
+            for item in (res[0] if res else [])
+        ]
+        uncs = captured_uncs if len(captured_uncs) == len(items) and items else None
+        return items, uncs
+
     def align(
         self, audio: Path, lines: list[Line], language: str, strategy: str
     ) -> tuple[list[Line], float | None]:
@@ -970,7 +1120,7 @@ class Qwen3Aligner:
             feats.active,
             feats.levels_db,
             feats.vad_probs if feats.has_vad else None,
-            feats.f0_voiced if feats.has_f0 else None,
+            feats.f0_voiced if (feats.has_f0 and not feats.has_vad) else None,
             feats.frame_s,
             merge_gap=self.cfg.island_merge_gap,
             min_dur=self.cfg.island_min_dur,
@@ -1053,17 +1203,15 @@ class Qwen3Aligner:
                 chunk_wav = _slice_chunk(audio, chunk.start, chunk.end, tmp_dir / f"chunk_{ci}.wav")
                 text = " ".join(part for w in alignable for part in expand_rhythmic_word(w.text))
                 try:
-                    with self._torch.inference_mode():
-                        res = self.model.align(
-                            audio=str(chunk_wav),
-                            text=text,
-                            language=lang_name,
-                        )
-                    items = [
-                        (str(item.text), float(item.start_time), float(item.end_time))
-                        for item in (res[0] if res else [])
-                    ]
-                    map_qwen_tokens(chunk_words, items, offset=chunk.start)
+                    items, uncs = self._align_qwen_with_uncertainty(
+                        chunk_wav,
+                        text,
+                        lang_name,
+                        chunk_dur_s=chunk.end - chunk.start,
+                    )
+                    map_qwen_tokens(
+                        chunk_words, items, offset=chunk.start, onset_uncertainties=uncs
+                    )
                 except Exception as exc:
                     log.debug(
                         "qwen3 alignment failed on chunk %d (%.1f-%.1fs): %s",
@@ -1109,17 +1257,13 @@ class Qwen3Aligner:
                 retry_wav = _slice_chunk(audio, r_lo, r_hi, tmp_dir / f"retry_line_{li}.wav")
                 r_text = " ".join(part for w in al_r for part in expand_rhythmic_word(w.text))
                 try:
-                    with self._torch.inference_mode():
-                        res_r = self.model.align(
-                            audio=str(retry_wav),
-                            text=r_text,
-                            language=lang_name,
-                        )
-                    r_items = [
-                        (str(item.text), float(item.start_time), float(item.end_time))
-                        for item in (res_r[0] if res_r else [])
-                    ]
-                    map_qwen_tokens(ln_r.words, r_items, offset=r_lo)
+                    r_items, r_uncs = self._align_qwen_with_uncertainty(
+                        retry_wav,
+                        r_text,
+                        lang_name,
+                        chunk_dur_s=r_hi - r_lo,
+                    )
+                    map_qwen_tokens(ln_r.words, r_items, offset=r_lo, onset_uncertainties=r_uncs)
                     log.info(
                         "single-bar Qwen3 rescued dropped line %d in %.2f-%.2fs: %s",
                         li + 1,
@@ -1290,7 +1434,7 @@ class Qwen3Aligner:
             singing_active,
             feats.f0_voiced,
             feats.frame_s,
-            has_f0=feats.has_f0,
+            has_f0=feats.has_f0 and not feats.has_vad,
             levels_db=feats.levels_db,
             onset_strength=feats.onset_strength,
         )
@@ -1318,7 +1462,7 @@ class Qwen3Aligner:
                 singing_active,
                 feats.f0_voiced,
                 feats.frame_s,
-                has_f0=feats.has_f0,
+                has_f0=feats.has_f0 and not feats.has_vad,
                 levels_db=feats.levels_db,
                 onset_strength=feats.onset_strength,
             )
@@ -1398,7 +1542,12 @@ class Qwen3Aligner:
         extend_sibilant_tails(out, feats.levels_db, feats.zcr_hz, feats.frame_s)
         snap_sibilant_boundaries(out, feats.levels_db, feats.zcr_hz, feats.frame_s)
         calibrate_confidence(
-            out, matches, singing_active, feats.f0_voiced, feats.frame_s, has_f0=feats.has_f0
+            out,
+            matches,
+            singing_active,
+            feats.f0_voiced,
+            feats.frame_s,
+            has_f0=feats.has_f0 and not feats.has_vad,
         )
         return out, offset
 
@@ -1892,13 +2041,19 @@ class Qwen3Aligner:
                         audio, eff_lo, eff_hi, tmp_dir / f"stanza_rec_{b_idx}_{k}.wav"
                     )
                     txt = " ".join(part for w in al_w for part in expand_rhythmic_word(w.text))
-                    with self._torch.inference_mode():
-                        res_s = self.model.align(audio=str(sub_wav), text=txt, language=lang_name)
-                    s_items = [
-                        (str(it.text), float(it.start_time), float(it.end_time))
-                        for it in (res_s[0] if res_s else [])
-                    ]
-                    map_qwen_tokens(ln.words, s_items, offset=eff_lo, provenance="stanza_recovery")
+                    s_items, s_uncs = self._align_qwen_with_uncertainty(
+                        sub_wav,
+                        txt,
+                        lang_name,
+                        chunk_dur_s=eff_hi - eff_lo,
+                    )
+                    map_qwen_tokens(
+                        ln.words,
+                        s_items,
+                        offset=eff_lo,
+                        provenance="stanza_recovery",
+                        onset_uncertainties=s_uncs,
+                    )
                     qwen_ok = all(w.timed for w in al_w)
                 except Exception as exc:
                     log.debug("stanza Qwen3 rescue failed on L%d: %s", i0 + k + 1, exc)
@@ -1918,6 +2073,9 @@ class Qwen3Aligner:
                     ):
                         for dst, src in zip(al_w, trial, strict=True):
                             dst.start, dst.end, dst.confidence = src.start, src.end, src.confidence
+                            dst.onset_entropy = src.onset_entropy
+                            dst.onset_prob_100ms = src.onset_prob_100ms
+                            dst.onset_margin = src.onset_margin
                             dst.provenance = "stanza_recovery"
 
                 if not all(w.timed for w in al_w):
