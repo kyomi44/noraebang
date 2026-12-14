@@ -143,13 +143,14 @@ class RemoteAligner:
             if (audio_path.name != "instrumental.wav" and inst_cand.exists())
             else None
         )
+        extra_kw = {"inst_flac": inst_bytes} if inst_bytes is not None else {}
         res = remote.align.remote(
             flac_bytes(audio_path),
             [line.model_dump(mode="json") for line in lines],
             language,
             strategy,
             self.cfg.align.model_dump(mode="json"),
-            inst_flac=inst_bytes,
+            **extra_kw,
         )
         for note in res.get("log", []):
             log.debug("modal: %s", note)

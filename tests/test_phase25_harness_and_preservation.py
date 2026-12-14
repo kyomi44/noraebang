@@ -527,17 +527,11 @@ def test_preservation_silence_canyons_and_invariants_zero_golden_mutations(
         assert max_on3 <= 20.0, f"{sname} fit_to_voicing shifted golden onset by {max_on3}ms"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Phase 3.5 target (Astra Finding #4): post-ratchet sibilant repairs currently displace "
-        "7 interior golden word boundaries (up to 220ms on Eyes On Me L41 'Darling,|so') and "
-        "extend 1 final word ('face' +180ms on L42)."
-    ),
-)
 def test_preservation_sibilant_repairs_do_not_displace_golden_timings_beyond_60ms(
     real_golden_stem_features,
 ) -> None:
+    """P5: Must preserve all 681 verified words within <=60ms AND recover displaced sibilants."""
+    # 1) Preservation across all 5 golden tracks (681 words)
     max_on = 0.0
     max_off = 0.0
     for _sname, (_sd, _clip, gold_lines, feats) in real_golden_stem_features.items():
@@ -548,6 +542,31 @@ def test_preservation_sibilant_repairs_do_not_displace_golden_timings_beyond_60m
         max_on = max(max_on, mon)
         max_off = max(max_off, moff)
     assert max_on <= 60.0 and max_off <= 60.0
+
+    # 2) Recovery on real Eyes On Me stem (cannot pass if either sibilant repair is a no-op!):
+    _sd_e, _clip_e, eom_gold, eom_feats = real_golden_stem_features["Faye Wong - Eyes On Me"]
+    degraded = [ln.model_copy(deep=True) for ln in eom_gold]
+    # (a) Cut L1 'songs' (gold end 32.34s) -140ms early mid-sibilant at 32.20s
+    gold_songs_end = float(eom_gold[0].words[3].end)  # type: ignore[arg-type]
+    degraded[0].words[3].end = round(gold_songs_end - 0.14, 3)
+    # (b) Displace L1 'my | songs' (gold 30.76s) +120ms late into sibilant/vowel at 30.88s
+    gold_songs_start = float(eom_gold[0].words[3].start)  # type: ignore[arg-type]
+    degraded[0].words[2].end = degraded[0].words[3].start = round(gold_songs_start + 0.12, 3)
+    # (c) Displace L26 'Closest | I' (gold 192.02s) +160ms late deep into vowel 'I' at 192.18s
+    gold_closest_end = float(eom_gold[25].words[0].end)  # type: ignore[arg-type]
+    degraded[25].words[0].end = degraded[25].words[1].start = round(gold_closest_end + 0.16, 3)
+
+    n_tail = extend_sibilant_tails(
+        degraded, eom_feats.levels_db, eom_feats.zcr_hz, eom_feats.frame_s
+    )
+    n_snap = snap_sibilant_boundaries(
+        degraded, eom_feats.levels_db, eom_feats.zcr_hz, eom_feats.frame_s
+    )
+    assert n_tail >= 1
+    assert n_snap >= 2
+    assert abs(float(degraded[0].words[3].end) - gold_songs_end) <= 0.06  # type: ignore[arg-type]
+    assert abs(float(degraded[0].words[3].start) - gold_songs_start) <= 0.08  # type: ignore[arg-type]
+    assert abs(float(degraded[25].words[1].start) - gold_closest_end) <= 0.06  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------

@@ -402,7 +402,8 @@ def extend_sibilant_tails(
     frame_s: float,
 ) -> int:
     """In place: extend line-final sibilant/fricative words (`songs`, `words`, `voice`) through
-    their unvoiced high-ZCR release (`>= 7.5 kHz` at 16 kHz SR) where F0 pitch trackers drop out.
+    their unvoiced high-ZCR release (`>= 8.5 kHz` at 16 kHz SR) where F0 pitch trackers drop out,
+    requiring a real post-sibilant energy release so steady accompaniment hiss is never absorbed.
     """
     if not levels_db or not zcr_hz or frame_s <= 0:
         return 0
@@ -425,13 +426,16 @@ def extend_sibilant_tails(
             for nw in nl.words
             if nw.start is not None
         ]
-        hi_t = min(nxt_starts[0] - 0.28 if nxt_starts else n * frame_s, e0 + 0.62)
+        hi_t = min(nxt_starts[0] - 0.28 if nxt_starts else n * frame_s, e0 + 0.56)
         if hi_t <= e0 + 0.04:
             continue
         f0 = max(0, int(round(e0 / frame_s)))
         f1 = min(n, int(round(hi_t / frame_s)))
+        already_entered_sib = max(zcr_hz[max(0, f0 - 4) : min(n, f0 + 1)], default=0.0) >= 5800.0
         quiet_run = 0
+        non_sib_run = 0
         last_sib: int | None = None
+        sib_peak_db = -100.0
         for f in range(f0, f1):
             if levels_db[f] < -45.0:
                 quiet_run += 1
@@ -439,21 +443,34 @@ def extend_sibilant_tails(
                     break
             else:
                 quiet_run = 0
-            if zcr_hz[f] >= 8000.0 and levels_db[f] >= -33.5:
+            if already_entered_sib:
+                if zcr_hz[f] < 7200.0:
+                    non_sib_run += 1
+                    if non_sib_run >= 2:
+                        break
+                else:
+                    non_sib_run = 0
+            if zcr_hz[f] >= 8500.0 and levels_db[f] >= -33.5:
                 has_pair = (
-                    f + 1 < f1 and zcr_hz[f + 1] >= 7000.0 and levels_db[f + 1] >= -41.0
-                ) or (f > f0 and zcr_hz[f - 1] >= 7000.0)
+                    f + 1 < f1 and zcr_hz[f + 1] >= 8000.0 and levels_db[f + 1] >= -40.0
+                ) or (f > f0 and zcr_hz[f - 1] >= 8000.0 and levels_db[f - 1] >= -40.0)
                 if has_pair:
                     last_sib = f
+                    sib_peak_db = max(sib_peak_db, levels_db[f])
         if last_sib is not None:
             end_f = last_sib + 1
-            if end_f < f1 and zcr_hz[end_f] >= 7000.0 and levels_db[end_f] >= -41.5:
+            if end_f < f1 and zcr_hz[end_f] >= 7500.0 and levels_db[end_f] >= -41.5:
                 end_f += 1
-            new_e = round(end_f * frame_s, 3)
-            if new_e - e0 >= 0.06:
-                w.end = new_e
-                w.provenance = "sibilant_tail"
-                touched += 1
+            # Verify the sibilant actually releases afterward (distinguishes vocal /s/ release from
+            # continuous -29 dB accompaniment hi-hat/cymbal noise as on Eyes On Me L42 'face').
+            post_hi = min(n, end_f + max(3, int(round(0.22 / frame_s))))
+            post_min_db = min(levels_db[end_f:post_hi], default=-60.0)
+            if post_min_db <= min(-37.0, sib_peak_db - 4.5) or post_min_db <= sib_peak_db - 6.0:
+                new_e = round(end_f * frame_s, 3)
+                if new_e - e0 >= 0.06:
+                    w.end = new_e
+                    w.provenance = "sibilant_tail"
+                    touched += 1
     return touched
 
 
@@ -463,8 +480,9 @@ def snap_sibilant_boundaries(
     zcr_hz: list[float] | None,
     frame_s: float,
 ) -> int:
-    """In place: snap adjacent intra-line word boundaries (`Closest | I`, `missed | you`,
-    `Darling, | so`, `we | start`) to exact 20ms sibilant ZCR transitions.
+    """In place: snap genuinely displaced adjacent intra-line word boundaries (`Closest | I`,
+    `my | songs`) to 20ms sibilant ZCR transitions while preserving boundaries already seated
+    at the transition and rejecting pre-word breath-hiss false positives.
     """
     if not levels_db or not zcr_hz or frame_s <= 0:
         return 0
@@ -479,47 +497,82 @@ def snap_sibilant_boundaries(
             if not aa or not ab:
                 continue
             tb = float(b.start)  # type: ignore[arg-type]
-            lo_t = max(float(a.start) + 0.16, tb - 0.34)  # type: ignore[arg-type]
-            hi_t = min(float(b.end) - 0.12, tb + 0.18)  # type: ignore[arg-type]
-            if hi_t <= lo_t + 0.04:
-                continue
-            f_lo = max(2, int(round(lo_t / frame_s)))
-            f_hi = min(n - 2, int(round(hi_t / frame_s)))
+            f_tb = max(2, min(n - 3, int(round(tb / frame_s))))
 
             if aa.endswith(_SIB_ENDINGS) and ab[0] in "aeiouy" and not ab.startswith(_SIB_STARTS):
+                # Preservation gate: if `tb` is already seated at the low-ZCR vowel onset right
+                # after high-ZCR sibilant frication (within <=60ms), do not perturb it.
+                if (
+                    zcr_hz[f_tb] <= 4500.0
+                    and max(zcr_hz[max(0, f_tb - 4) : f_tb + 1], default=0.0) >= 7200.0
+                ):
+                    continue
+                lo_t = max(float(a.start) + 0.16, tb - 0.34)  # type: ignore[arg-type]
+                hi_t = min(float(b.end) - 0.12, tb + 0.18)  # type: ignore[arg-type]
+                if hi_t <= lo_t + 0.04:
+                    continue
+                f_lo = max(2, int(round(lo_t / frame_s)))
+                f_hi = min(n - 2, int(round(hi_t / frame_s)))
                 best_f: int | None = None
                 for f in range(f_hi, f_lo - 1, -1):
                     if zcr_hz[f] <= 4200.0 and levels_db[f] >= -28.0:
                         sib_prev = sum(
                             1
                             for k in range(max(0, f - 4), f)
-                            if zcr_hz[k] >= 8000.0 and levels_db[k] >= -36.0
+                            if zcr_hz[k] >= 8200.0 and levels_db[k] >= -35.0
                         )
-                        if sib_prev >= 2 and max(zcr_hz[f - 1], zcr_hz[f - 2]) >= 8000.0:
+                        if sib_prev >= 2 and max(zcr_hz[f - 1], zcr_hz[f - 2]) >= 8500.0:
                             best_f = f
                             break
                 if best_f is not None:
                     nt = round(best_f * frame_s, 3)
-                    if abs(nt - tb) >= 0.05:
+                    if abs(nt - tb) >= 0.08:
                         a.end = b.start = nt
                         a.provenance = b.provenance = "sibilant_snap"
                         touched += 1
                 continue
 
             if not aa.endswith(_SIB_ENDINGS) and ab.startswith(_SIB_STARTS):
+                # Preservation gate: if `tb` already sits on the directional /V/ (low ZCR left) ->
+                # /s/ (high ZCR right) step (within +-40ms), leave the boundary untouched.
+                if (
+                    min(zcr_hz[max(0, f_tb - 3) : f_tb + 1], default=99999.0) <= 5500.0
+                    and max(zcr_hz[f_tb : min(n, f_tb + 2)], default=0.0) >= 7800.0
+                ):
+                    continue
+                lo_t = max(float(a.start) + 0.16, tb - 0.22)  # type: ignore[arg-type]
+                hi_t = min(float(b.end) - 0.12, tb + 0.16)  # type: ignore[arg-type]
+                if hi_t <= lo_t + 0.04:
+                    continue
+                f_lo = max(2, int(round(lo_t / frame_s)))
+                f_hi = min(n - 2, int(round(hi_t / frame_s)))
+                f_b_end = min(n, max(f_hi + 2, int(round(float(b.end) / frame_s))))  # type: ignore[arg-type]
+                b_peak_db = max(levels_db[f_tb:f_b_end], default=-20.0)
                 best_f = None
                 for f in range(f_lo, f_hi + 1):
+                    sib_burst_db = max(levels_db[f : min(n, f + 4)], default=levels_db[f])
                     if (
-                        zcr_hz[f - 1] <= 4500.0
-                        and zcr_hz[f] >= 8000.0
-                        and zcr_hz[f + 1] >= 7500.0
-                        and levels_db[f] >= -30.0
+                        zcr_hz[f - 1] <= 4800.0
+                        and zcr_hz[f] >= 8500.0
+                        and zcr_hz[f + 1] >= 8000.0
+                        and levels_db[f] >= -32.0
+                        and sib_burst_db >= max(-27.0, b_peak_db - 13.5)
                     ):
+                        # Genuine word-initial /s/ transitions directly from high-ZCR frication
+                        # into the voiced vowel (at most 1 transitional frame); detached pre-word
+                        # breath intakes drop out of high ZCR while remaining well below vowel peak.
+                        sib_end = f + 1
+                        while sib_end < f_b_end and zcr_hz[sib_end] >= 7200.0:
+                            sib_end += 1
+                        vowel_thresh = max(-28.0, b_peak_db - 12.0)
+                        post_end = min(f_b_end, sib_end + 2)
+                        if max(levels_db[sib_end:post_end], default=-80.0) < vowel_thresh:
+                            continue
                         best_f = f
                         break
                 if best_f is not None:
                     nt = round(best_f * frame_s, 3)
-                    if abs(nt - tb) >= 0.05:
+                    if abs(nt - tb) >= 0.08:
                         a.end = b.start = nt
                         a.provenance = b.provenance = "sibilant_snap"
                         touched += 1

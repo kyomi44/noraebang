@@ -20,9 +20,9 @@ class _Method:
         self.fn = fn
         self.calls = []
 
-    def remote(self, *args):
+    def remote(self, *args, **kwargs):
         self.calls.append(args)
-        return self.fn(*args)
+        return self.fn(*args, **kwargs)
 
 
 class FakeWorker:
@@ -42,8 +42,9 @@ class FakeWorker:
         }
 
     @staticmethod
-    def _align(stem_flac, lines, language, strategy, align_cfg):
+    def _align(stem_flac, lines, language, strategy, align_cfg, inst_flac=None):
         assert stem_flac[:4] == b"fLaC"
+        assert inst_flac is None or inst_flac[:4] == b"fLaC"
         out = [Line.model_validate(x) for x in lines]
         for i, line in enumerate(out):
             for j, w in enumerate(line.words):
