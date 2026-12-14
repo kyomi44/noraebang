@@ -401,11 +401,7 @@ def bar_defect_score(
         elif c_iss.code == "silent_word_onset":
             score += 14.0 if c_iss.severity == "error" else 5.0
 
-    if (
-        len(ws) >= 3
-        and not is_nonlexical_word(ws[0].text)
-        and estimate_syllables(ws[0].text) == 1
-    ):
+    if len(ws) >= 3 and not is_nonlexical_word(ws[0].text) and estimate_syllables(ws[0].text) == 1:
         d0 = float(ws[0].end) - float(ws[0].start)  # type: ignore[arg-type]
         d1 = max(0.02, float(ws[1].end) - float(ws[1].start))  # type: ignore[arg-type]
         if d0 >= 1.25 and d0 >= 4.5 * d1:

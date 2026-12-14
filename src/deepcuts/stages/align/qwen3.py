@@ -399,7 +399,9 @@ def align_nonlexical_lines_to_breaths(
                 if len(sung_after) * frame_s < 0.6:
                     break
                 closed_ratio = sum(
-                    1 for k in sung_after if (levels_db[k] - open_db[k]) >= 7.0  # type: ignore[index]
+                    1
+                    for k in sung_after
+                    if (levels_db[k] - open_db[k]) >= 7.0  # type: ignore[index]
                 ) / len(sung_after)
                 sung_before = [
                     k
@@ -547,10 +549,7 @@ def align_nonlexical_lines_to_breaths(
                     pre_pk = max(open_db[max(fs_a, fv - rad_f) : fv])  # type: ignore[index]
                     post_pk = max(open_db[fv + 1 : min(fs_b, fv + rad_f + 1)])  # type: ignore[index]
                     dip_db = min(pre_pk - ov, post_pk - ov)
-                    if (
-                        dip_db >= 3.0
-                        and max(levels_db[fv : fv + rad_f]) >= sung_floor + 3.5
-                    ):
+                    if dip_db >= 3.0 and max(levels_db[fv : fv + rad_f]) >= sung_floor + 3.5:
                         tv = round(fv * frame_s, 3)
                         if tv - sp_s >= 0.24 and (not valleys or tv - valleys[-1][0] >= 0.24):
                             closure_db = max(0.0, float(levels_db[fv]) - float(ov))
@@ -595,7 +594,9 @@ def align_nonlexical_lines_to_breaths(
                         wb.end = round(
                             best_seq[jb + 1]
                             if jb + 1 < k_beats
-                            else min(sp_e - (0.25 if shared_post else 0.0), best_seq[jb] + tail_hold),
+                            else min(
+                                sp_e - (0.25 if shared_post else 0.0), best_seq[jb] + tail_hold
+                            ),
                             3,
                         )
                         wb.confidence = 0.80
@@ -718,7 +719,6 @@ def _distribute_words_over_subphrases(
         w.provenance = "formant_nonlex"
 
 
-
 def _tag_stage_provenance(
     before: list[Line],
     after: list[Line],
@@ -790,9 +790,7 @@ def detect_skipped_stanza_blocks(
             loud_frames = [
                 f
                 for f in range(f0, max(f0, f1))
-                if active[f]
-                and levels_db[f] >= lf
-                and (not has_sbr or sbr_weights[f] >= 0.35)  # type: ignore[index]
+                if active[f] and levels_db[f] >= lf and (not has_sbr or sbr_weights[f] >= 0.35)  # type: ignore[index]
             ]
             uncovered_s = len(loud_frames) * frame_s
             if uncovered_s >= min_uncovered_s:
@@ -890,9 +888,9 @@ def partition_stanza_window_at_breaths(
         best_f = min(
             range(f_a, f_b),
             key=lambda f: (
-                sum(levels_db[f : min(n_f, f + 8)]) / max(1, min(n_f, f + 8) - f)
-            )
-            + 1.2 * abs(f * frame_s - target),
+                (sum(levels_db[f : min(n_f, f + 8)]) / max(1, min(n_f, f + 8) - f))
+                + 1.2 * abs(f * frame_s - target)
+            ),
         )
         cut_t = round(min(win_hi - 0.4 * rem, max(cuts[-1] + 0.5, (best_f + 4) * frame_s)), 3)
         cuts.append(cut_t)
@@ -923,9 +921,7 @@ def realign_skipped_stanza_by_breaths(
             al_w = [w for w in ln.words if is_alignable(w.text)]
             if not al_w:
                 continue
-            realign_words_with_prosody(
-                al_w, s_k, e_k, active, levels_db, onset_strength, frame_s
-            )
+            realign_words_with_prosody(al_w, s_k, e_k, active, levels_db, onset_strength, frame_s)
             for w in al_w:
                 w.provenance = "stanza_recovery"
             recovered += 1
@@ -1716,8 +1712,12 @@ class Qwen3Aligner:
                 attack_f = None
                 run = 0
                 for f in range(last_c_end, f_hi):
-                    if bool(eff_db) and eff_db[f] >= loud_floor and (
-                        not has_sbr or sbr_weights[f] >= 0.35  # type: ignore[index]
+                    if (
+                        bool(eff_db)
+                        and eff_db[f] >= loud_floor
+                        and (
+                            not has_sbr or sbr_weights[f] >= 0.35  # type: ignore[index]
+                        )
                     ):
                         run += 1
                         if run >= min_burst_f:
@@ -1891,20 +1891,14 @@ class Qwen3Aligner:
                     sub_wav = _slice_chunk(
                         audio, eff_lo, eff_hi, tmp_dir / f"stanza_rec_{b_idx}_{k}.wav"
                     )
-                    txt = " ".join(
-                        part for w in al_w for part in expand_rhythmic_word(w.text)
-                    )
+                    txt = " ".join(part for w in al_w for part in expand_rhythmic_word(w.text))
                     with self._torch.inference_mode():
-                        res_s = self.model.align(
-                            audio=str(sub_wav), text=txt, language=lang_name
-                        )
+                        res_s = self.model.align(audio=str(sub_wav), text=txt, language=lang_name)
                     s_items = [
                         (str(it.text), float(it.start_time), float(it.end_time))
                         for it in (res_s[0] if res_s else [])
                     ]
-                    map_qwen_tokens(
-                        ln.words, s_items, offset=eff_lo, provenance="stanza_recovery"
-                    )
+                    map_qwen_tokens(ln.words, s_items, offset=eff_lo, provenance="stanza_recovery")
                     qwen_ok = all(w.timed for w in al_w)
                 except Exception as exc:
                     log.debug("stanza Qwen3 rescue failed on L%d: %s", i0 + k + 1, exc)

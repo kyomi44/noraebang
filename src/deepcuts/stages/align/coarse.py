@@ -226,11 +226,7 @@ def estimate_lrc_island_offset(
                 if isl.start - 0.35 <= t <= isl.end:
                     if t >= isl.start - 0.15:
                         in_count += 1
-                    base = (
-                        0.65 + 0.35 * ((t - (isl.start - 0.35)) / 0.35)
-                        if t < isl.start
-                        else 1.0
-                    )
+                    base = 0.65 + 0.35 * ((t - (isl.start - 0.35)) / 0.35) if t < isl.start else 1.0
                     att_t = min(isl.end, isl.start + onset_pad)
                     w_on = 0.45 if is_opener[idx] else 0.06
                     onset_bonus = w_on * max(0.0, 1.0 - abs(t - att_t) / 0.75)
@@ -812,7 +808,9 @@ def build_silent_stanza_chunks(
 
         _, breath_floor = _vfloors(levels_db[:n_frames])
 
-    def _find_bridge_silence_run(t_lo: float, t_hi: float, min_bridge_s: float = 2.2) -> tuple[float, float] | None:
+    def _find_bridge_silence_run(
+        t_lo: float, t_hi: float, min_bridge_s: float = 2.2
+    ) -> tuple[float, float] | None:
         if n_frames == 0 or frame_s <= 0 or t_hi - t_lo < min_bridge_s:
             return None
         f0 = max(0, int(t_lo / frame_s))
@@ -870,7 +868,9 @@ def build_silent_stanza_chunks(
                             rf += 1
                         if rf - rc0 >= min_canyon_f:
                             prev_hi = min(cur_s - 0.70, max(prev_lo + 0.2, prev_s + 14.0))
-                            bleed_release_cut = _find_quietest_valley(prev_lo, prev_hi, prev_s + 9.5)
+                            bleed_release_cut = _find_quietest_valley(
+                                prev_lo, prev_hi, prev_s + 9.5
+                            )
                             break
                     else:
                         rf += 1

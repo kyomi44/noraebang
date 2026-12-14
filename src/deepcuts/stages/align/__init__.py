@@ -126,7 +126,9 @@ def find_pure_backing_choir_spans(
     return spans
 
 
-def _build_choir_gated_wav(vocals_wav: Path, lead_wav: Path, spans: list[tuple[float, float]], dst: Path) -> Path:
+def _build_choir_gated_wav(
+    vocals_wav: Path, lead_wav: Path, spans: list[tuple[float, float]], dst: Path
+) -> Path:
     """Crossfade pure backing-choir spans from `vocals.wav` to `lead.wav` (80ms cosine ramps)."""
     import array
     import math
@@ -204,9 +206,7 @@ def run_alignment(meta: SongMeta, lyrics: Lyrics, stems: StemSet, cfg: Config) -
 
                 lf = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
                 bf = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
-                choir_spans = find_pure_backing_choir_spans(
-                    lf.levels_db, bf.levels_db, lf.frame_s
-                )
+                choir_spans = find_pure_backing_choir_spans(lf.levels_db, bf.levels_db, lf.frame_s)
                 if choir_spans:
                     import os
 

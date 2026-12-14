@@ -542,8 +542,22 @@ def test_estimate_lrc_island_offset_stays_at_zero_on_continuous_shoegaze_islands
         Island(start=87.51, end=103.69),
     ]
     anchors = [
-        24.72, 27.76, 32.62, 35.98, 39.76, 41.82, 43.82, 45.92,
-        47.90, 49.48, 52.00, 53.70, 60.00, 61.98, 64.74, 67.78,
+        24.72,
+        27.76,
+        32.62,
+        35.98,
+        39.76,
+        41.82,
+        43.82,
+        45.92,
+        47.90,
+        49.48,
+        52.00,
+        53.70,
+        60.00,
+        61.98,
+        64.74,
+        67.78,
     ]
     shift = estimate_lrc_island_offset(anchors, islands)
     assert abs(shift) <= 0.30
@@ -564,8 +578,13 @@ def test_build_silent_stanza_chunks_excises_long_instrumental_bridge():
         levels[f] = -46.0
 
     lines = [
-        Line(words=[W("In", None, None), W("real", None, None), W("life", None, None)], anchor=77.92),
-        Line(words=[W("And", None, None), W("return", None, None), W("one", None, None)], anchor=97.92),
+        Line(
+            words=[W("In", None, None), W("real", None, None), W("life", None, None)], anchor=77.92
+        ),
+        Line(
+            words=[W("And", None, None), W("return", None, None), W("one", None, None)],
+            anchor=97.92,
+        ),
     ]
     chunks, _ = build_silent_stanza_chunks(lines, 0.0, active, levels, fs, 115.0)
     assert len(chunks) == 2
@@ -655,4 +674,3 @@ def test_nonlexical_mumble_and_sibilant_tail_and_boundary_snapping():
     assert snap_sibilant_boundaries(lines, levels, zcr, fs) == 1
     assert 3.70 <= lines[1].words[0].end <= 3.74
     assert lines[1].words[1].start == lines[1].words[0].end
-

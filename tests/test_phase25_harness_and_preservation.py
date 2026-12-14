@@ -142,12 +142,13 @@ def test_three_benchmark_modes_zero_anchor_leakage() -> None:
         with pytest.raises(ValueError, match="DEV-ANCHORED requires exact pre-audit lrc_anchors"):
             strip_to_cold_lyrics(gold_lines, anchor_mode="machine", lrc_anchors=None)
 
-        anchored = strip_to_cold_lyrics(
-            gold_lines, anchor_mode="machine", lrc_anchors=machine_ancs
-        )
+        anchored = strip_to_cold_lyrics(gold_lines, anchor_mode="machine", lrc_anchors=machine_ancs)
         for ln_a, ln_g in zip(anchored.lines, gold_lines, strict=True):
             total_lines += 1
-            if ln_a.anchor is not None and abs(float(ln_a.anchor) - float(ln_g.words[0].start)) < 1e-3:
+            if (
+                ln_a.anchor is not None
+                and abs(float(ln_a.anchor) - float(ln_g.words[0].start)) < 1e-3
+            ):
                 exact_machine_matches += 1
 
         # 3) DEV-ORACLE: exact human first-word starts, untimed words
@@ -222,9 +223,7 @@ def test_cli_cold_eval_never_falls_back_to_cached_golden_when_stems_missing(tmp_
         strategy="golden",
         ear_verified=True,
     )
-    (song_dir / "alignment.json").write_text(
-        gold_aln.model_dump_json(indent=2), encoding="utf-8"
-    )
+    (song_dir / "alignment.json").write_text(gold_aln.model_dump_json(indent=2), encoding="utf-8")
 
     cfg_path = tmp_path / "deepcuts.toml"
     cfg_path.write_text(f'library = "{lib_dir.as_posix()}"\n', encoding="utf-8")
@@ -388,7 +387,9 @@ def test_cli_exits_nonzero_when_reference_word_clip_removed(tmp_path: Path) -> N
     evals_tmp = tmp_path / "evals"
     shutil.copytree(GOLDEN_SPECS_DIR, evals_tmp / "golden")
     shutil.copytree(WORD_CLIPS_DIR, evals_tmp / "word_clips")
-    shutil.copy2(REPO_ROOT / "evals" / "benchmark_manifest.json", evals_tmp / "benchmark_manifest.json")
+    shutil.copy2(
+        REPO_ROOT / "evals" / "benchmark_manifest.json", evals_tmp / "benchmark_manifest.json"
+    )
     (evals_tmp / "word_clips" / "real_life_transcribed.json").unlink()
 
     lib_dir = tmp_path / "library"
@@ -584,7 +585,10 @@ def test_regression_drinking_age_l19_mah_sequence_ranking(real_golden_stem_featu
     for k, w in enumerate(piled[18].words):
         w.start = round(176.24 + 0.02 * k, 3)
         w.end = round(176.26 + 0.02 * k, 3)
-    assert score_mirex_onsets([float(w.start) for w in piled[18].words[1:7]], gold_mah).pco_200ms == 0.0  # type: ignore[arg-type]
+    assert (
+        score_mirex_onsets([float(w.start) for w in piled[18].words[1:7]], gold_mah).pco_200ms
+        == 0.0
+    )  # type: ignore[arg-type]
 
     align_nonlexical_lines_to_breaths(
         piled,
@@ -611,7 +615,8 @@ def test_regression_drinking_age_l19_mah_sequence_ranking(real_golden_stem_featu
         open_db=da_feats.open_db,
     )
     m_pres = score_mirex_onsets(
-        [float(w.start) for w in pres[18].words[1:7]], gold_mah  # type: ignore[arg-type]
+        [float(w.start) for w in pres[18].words[1:7]],
+        gold_mah,  # type: ignore[arg-type]
     )
     assert m_pres.median_ae_ms <= 80.0 and m_pres.pco_200ms == 100.0
 
@@ -766,7 +771,11 @@ def test_p1_coarse_asr_prunes_weak_1word_jump_and_subdivides_unmatched_stanza() 
         Line(words=[Word(text=t) for t in ["Close", "enough", "for", "me"]]),
         Line(words=[Word(text=t) for t in ["To", "feel", "your", "heart", "beating", "fast"]]),
         Line(words=[Word(text=t) for t in ["And", "stay", "there", "as", "I", "whisper"]]),
-        Line(words=[Word(text=t) for t in ["How", "I", "love", "your", "peaceful", "eyes", "on", "me"]]),
+        Line(
+            words=[
+                Word(text=t) for t in ["How", "I", "love", "your", "peaceful", "eyes", "on", "me"]
+            ]
+        ),
         Line(words=[Word(text=t) for t in ["Did", "you", "ever", "know"]]),
         Line(words=[Word(text=t) for t in ["That", "I", "had", "mine", "on", "you"]]),
     ]
@@ -932,7 +941,10 @@ def test_committed_replay_ledgers_match_markdown_and_pass_regression_gates() -> 
         doc = json.loads((p35_dir / f"155f461_{mslug}.json").read_text(encoding="utf-8"))
         reps = [
             score_word_clip_strict(
-                [Line(words=[Word.model_validate(w) for w in ld["words"]]) for ld in doc["tracks"][s]["lines"]],
+                [
+                    Line(words=[Word.model_validate(w) for w in ld["words"]])
+                    for ld in doc["tracks"][s]["lines"]
+                ],
                 clip,
             )
             for s, clip in clips.items()

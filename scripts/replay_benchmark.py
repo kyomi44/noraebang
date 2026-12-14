@@ -305,8 +305,7 @@ def score_runs(
                     )
                     struct_ok = eval_res.passed
                     struct_issues = [
-                        f"L{iss.line_idx + 1}:{iss.code}({iss.severity})"
-                        for iss in eval_res.issues
+                        f"L{iss.line_idx + 1}:{iss.code}({iss.severity})" for iss in eval_res.issues
                     ]
                     anchors_ok = sum(1 for r in eval_res.line_results if r.passed)
                     anchors_tot = len(eval_res.line_results)
@@ -389,7 +388,9 @@ def score_runs(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for run JSONs")
+    parser.add_argument(
+        "--out-dir", type=Path, required=True, help="Output directory for run JSONs"
+    )
     parser.add_argument(
         "--commit",
         action="append",

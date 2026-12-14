@@ -160,9 +160,7 @@ class EvalResult:
         ):
             return False
         gated_codes = set(counts.keys())
-        return not any(
-            x.severity == "error" and x.code not in gated_codes for x in self.issues
-        )
+        return not any(x.severity == "error" and x.code not in gated_codes for x in self.issues)
 
 
 # ---- Tier 1: Pure alignment invariants -------------------------------------------------
@@ -457,7 +455,9 @@ def load_benchmark_manifest(manifest_path: Path | None = None) -> dict | None:
     """Load `evals/benchmark_manifest.json` if present."""
     import json
 
-    mp = manifest_path or (Path(__file__).resolve().parents[2] / "evals" / "benchmark_manifest.json")
+    mp = manifest_path or (
+        Path(__file__).resolve().parents[2] / "evals" / "benchmark_manifest.json"
+    )
     if not mp.exists():
         return None
     return json.loads(mp.read_text(encoding="utf-8"))
@@ -543,7 +543,9 @@ def evaluate_song(
                     aln.lines,
                     non_vocal_spans=aln.non_vocal_spans,
                     lead_wav=stems.lead if (stems.lead and stems.lead.exists()) else None,
-                    backing_wav=stems.backing if (stems.backing and stems.backing.exists()) else None,
+                    backing_wav=stems.backing
+                    if (stems.backing and stems.backing.exists())
+                    else None,
                 )
             )
 
@@ -863,16 +865,8 @@ def _check_song_uncovered_vocals(
             non_vocal_spans=non_vocal_spans,
         )
     )
-    issues.extend(
-        check_late_line_onsets(
-            lines, masked_active, masked_db, target_feats.frame_s
-        )
-    )
-    issues.extend(
-        check_prosody_and_cutoffs(
-            lines, masked_active, masked_db, target_feats.frame_s
-        )
-    )
+    issues.extend(check_late_line_onsets(lines, masked_active, masked_db, target_feats.frame_s))
+    issues.extend(check_prosody_and_cutoffs(lines, masked_active, masked_db, target_feats.frame_s))
     issues.extend(check_silence_canyons(lines, masked_db, target_feats.frame_s))
     return issues
 
@@ -1354,11 +1348,11 @@ def check_silence_canyons(
     error_canyon_s: float = 0.45,
 ) -> list[HealthIssue]:
     """Catch two silence-boundary timing errors on `lead.wav` (or `vocals.wav`):
-      1. `silent_word_onset`: a word (`>= 0.45s`) starts `>= 240ms` inside deep silence (`<= -42 dB`)
-         before its actual vocal attack (e.g. 'Swimming' starting 0.58s early in a -63 dB pause).
-      2. `silence_canyon_bridge`: a single word (`>= 0.90s`) bridges across an internal `>= 350ms`
-         deep silence canyon (`<= -45 dB`) into a separate post-silence vocal attack (e.g. 'there'
-         stretching across a 0.90s -72 dB gap into 'Where').
+    1. `silent_word_onset`: a word (`>= 0.45s`) starts `>= 240ms` inside deep silence (`<= -42 dB`)
+       before its actual vocal attack (e.g. 'Swimming' starting 0.58s early in a -63 dB pause).
+    2. `silence_canyon_bridge`: a single word (`>= 0.90s`) bridges across an internal `>= 350ms`
+       deep silence canyon (`<= -45 dB`) into a separate post-silence vocal attack (e.g. 'there'
+       stretching across a 0.90s -72 dB gap into 'Where').
     """
     n = len(levels_db)
     if n == 0 or frame_s <= 0 or not lines:
@@ -1389,7 +1383,9 @@ def check_silence_canyons(
                     else:
                         break
                 lead_sil_s = lead_sil_f * frame_s
-                has_voiced_body = any(levels_db[f] >= voice_floor for f in range(f0 + lead_sil_f, f1))
+                has_voiced_body = any(
+                    levels_db[f] >= voice_floor for f in range(f0 + lead_sil_f, f1)
+                )
                 if lead_sil_s >= warn_head_s and has_voiced_body:
                     sev: Literal["error", "warn"] = (
                         "error" if lead_sil_s >= error_head_s else "warn"
@@ -1420,7 +1416,9 @@ def check_silence_canyons(
                         if v >= voice_floor:
                             saw_pre_voice = True
                             sil_run = 0
-                        elif saw_pre_voice and f0 + pad_f <= f < f1 - pad_f and v <= canyon_sil_floor:
+                        elif (
+                            saw_pre_voice and f0 + pad_f <= f < f1 - pad_f and v <= canyon_sil_floor
+                        ):
                             sil_run += 1
                             if sil_run >= min_canyon_f:
                                 in_canyon = True
@@ -1550,15 +1548,13 @@ def score_word_clip_strict(
         li = int(entry["line"]) - 1
         gt_words = entry["words"]
         p_words = (
-            pred_lines[li].words
-            if (pred_lines is not None and 0 <= li < len(pred_lines))
-            else []
+            pred_lines[li].words if (pred_lines is not None and 0 <= li < len(pred_lines)) else []
         )
         if len(p_words) > len(gt_words):
             extra += len(p_words) - len(gt_words)
-            errs_notes.append(f"L{li+1}: {len(p_words)} predicted words vs {len(gt_words)} gold")
+            errs_notes.append(f"L{li + 1}: {len(p_words)} predicted words vs {len(gt_words)} gold")
         elif len(p_words) < len(gt_words) and pred_lines is not None:
-            errs_notes.append(f"L{li+1}: {len(p_words)} predicted words vs {len(gt_words)} gold")
+            errs_notes.append(f"L{li + 1}: {len(p_words)} predicted words vs {len(gt_words)} gold")
 
         for wi, (gt_txt, gs, ge) in enumerate(gt_words):
             if wi >= len(p_words):
@@ -1580,10 +1576,10 @@ def score_word_clip_strict(
                 mismatched += 1
                 prov_counts["mismatch"] = prov_counts.get("mismatch", 0) + 1
                 if not txt_match:
-                    errs_notes.append(f"L{li+1}W{wi+1}: text {pw.text!r} != {gt_txt!r}")
+                    errs_notes.append(f"L{li + 1}W{wi + 1}: text {pw.text!r} != {gt_txt!r}")
                 elif pw.start is not None or pw.end is not None:
                     errs_notes.append(
-                        f"L{li+1}W{wi+1}: invalid/non-finite timestamp ({pw.start!r}..{pw.end!r})"
+                        f"L{li + 1}W{wi + 1}: invalid/non-finite timestamp ({pw.start!r}..{pw.end!r})"
                     )
                 onset_errs.append(eff_pen)
                 offset_errs.append(eff_pen)

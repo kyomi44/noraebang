@@ -536,9 +536,8 @@ def eval_cmd(
                 continue
             try:
                 sd_v = resolve_song(s.song, cfg.library_path)
-                if (
-                    sd_v.name in verified_clip_songs
-                    or (sd_v.alignment_path.exists() and sd_v.load_alignment().ear_verified)
+                if sd_v.name in verified_clip_songs or (
+                    sd_v.alignment_path.exists() and sd_v.load_alignment().ear_verified
                 ):
                     filtered.append(s)
             except FileNotFoundError:
@@ -597,7 +596,9 @@ def eval_cmd(
                     else ("DEV-ANCHORED pre-audit LRC" if cold_anchored else "DEV-COLD unanchored")
                 )
             )
-            out.print(f"[cyan]· cold-align[/] {sd_target.name} ({len(cold_lyr.lines)} lines, {mode_desc})…")
+            out.print(
+                f"[cyan]· cold-align[/] {sd_target.name} ({len(cold_lyr.lines)} lines, {mode_desc})…"
+            )
             c_aln = run_alignment(sd_target.load_meta(), cold_lyr, sd_target.load_stems(), cfg)
         except Exception as exc:
             err.print(f"[red]✗ cold-align failed on {sd_target.name}: {exc}[/]")

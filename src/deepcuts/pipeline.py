@@ -242,7 +242,11 @@ class Pipeline:
         if song.alignment_path.exists() and not self.forced("ear_verified"):
             existing = song.load_alignment()
             if existing.ear_verified:
-                self._done("align", f"{existing.aligner}/{existing.strategy} [ear-verified locked]", cached=True)
+                self._done(
+                    "align",
+                    f"{existing.aligner}/{existing.strategy} [ear-verified locked]",
+                    cached=True,
+                )
                 return existing
         meta = song.load_meta()
         stem = alignment_stem(stems, self.cfg.align)

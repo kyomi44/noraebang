@@ -102,7 +102,9 @@ def render_markdown(run_dir: Path, title: str | None = None) -> str:
             for m in modes:
                 bname = m.upper().replace("_", "-")
                 pc = ledger[c][m]["dev_avg"].get("provenance_counts", {})
-                kv = ", ".join(f"`{k}={v}`" for k, v in sorted(pc.items(), key=lambda x: (-x[1], x[0])))
+                kv = ", ".join(
+                    f"`{k}={v}`" for k, v in sorted(pc.items(), key=lambda x: (-x[1], x[0]))
+                )
                 out.append(f"  - `{bname}`: {kv}")
     out.append("")
     return "\n".join(out)
@@ -111,7 +113,9 @@ def render_markdown(run_dir: Path, title: str | None = None) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path, help="Directory containing summary_ledger.json")
-    parser.add_argument("--out", type=Path, default=None, help="Output Markdown path (default: <run_dir>/README.md)")
+    parser.add_argument(
+        "--out", type=Path, default=None, help="Output Markdown path (default: <run_dir>/README.md)"
+    )
     parser.add_argument("--title", type=str, default=None, help="Optional Markdown H1 title")
     args = parser.parse_args()
     md = render_markdown(args.run_dir, title=args.title)

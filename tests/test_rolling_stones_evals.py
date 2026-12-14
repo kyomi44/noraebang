@@ -99,10 +99,7 @@ def test_golden_the_most_dear_word_clip_is_clean():
         Path("evals/word_clips/the_most_dear_and_the_future_transcribed.json").read_text()
     )
     assert clip["ear_verified"] is True
-    lines = [
-        Line(words=[W(w[0], w[1], w[2]) for w in entry["words"]])
-        for entry in clip["lines"]
-    ]
+    lines = [Line(words=[W(w[0], w[1], w[2]) for w in entry["words"]]) for entry in clip["lines"]]
     assert len(lines) == 16
     ok, blocking = ready_for_publish(lines)
     assert ok and blocking == []
@@ -111,10 +108,7 @@ def test_golden_the_most_dear_word_clip_is_clean():
 def test_golden_real_life_word_clip_is_clean():
     clip = json.loads(Path("evals/word_clips/real_life_transcribed.json").read_text())
     assert clip["ear_verified"] is True
-    lines = [
-        Line(words=[W(w[0], w[1], w[2]) for w in entry["words"]])
-        for entry in clip["lines"]
-    ]
+    lines = [Line(words=[W(w[0], w[1], w[2]) for w in entry["words"]]) for entry in clip["lines"]]
     assert len(lines) == 17
     ok, blocking = ready_for_publish(lines)
     assert ok and blocking == []
@@ -123,10 +117,7 @@ def test_golden_real_life_word_clip_is_clean():
 def test_golden_eyes_on_me_word_clip_is_clean():
     clip = json.loads(Path("evals/word_clips/eyes_on_me_transcribed.json").read_text())
     assert clip["ear_verified"] is True
-    lines = [
-        Line(words=[W(w[0], w[1], w[2]) for w in entry["words"]])
-        for entry in clip["lines"]
-    ]
+    lines = [Line(words=[W(w[0], w[1], w[2]) for w in entry["words"]]) for entry in clip["lines"]]
     assert len(lines) == 48
     ok, blocking = ready_for_publish(lines)
     assert ok and blocking == []
@@ -294,7 +285,13 @@ def test_strip_to_cold_lyrics_and_alignment_override(tmp_path):
 
     sd = SongDir(tmp_path / "Cameron Winter - The Rolling Stones").create()
     sd.save_alignment(
-        Alignment(lines=gold_lines, aligner="qwen3", stem="lead.wav", strategy="islands", ear_verified=True)
+        Alignment(
+            lines=gold_lines,
+            aligner="qwen3",
+            stem="lead.wav",
+            strategy="islands",
+            ear_verified=True,
+        )
     )
     shifted = Alignment(
         lines=[Line(words=[W("First", 10.4, 10.9), W("line", 10.9, 11.6)])],
@@ -302,10 +299,11 @@ def test_strip_to_cold_lyrics_and_alignment_override(tmp_path):
         stem="vocals.wav",
         strategy="islands",
     )
-    spec = GoldenSpec(song="Cameron Winter - The Rolling Stones", lines=[GoldenLine(line=1, start=10.0, tol=0.2)])
+    spec = GoldenSpec(
+        song="Cameron Winter - The Rolling Stones", lines=[GoldenLine(line=1, start=10.0, tol=0.2)]
+    )
     # Saved golden passes; cold shifted override fails without mutating disk
     assert evaluate_song(sd, spec, check_stems=False).passed is True
     res_cold = evaluate_song(sd, spec, check_stems=False, alignment_override=shifted)
     assert res_cold.passed is False and res_cold.mae_ms == 400.0
     assert sd.load_alignment().lines[0].start == 10.0
-
