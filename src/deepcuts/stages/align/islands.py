@@ -52,8 +52,42 @@ class VocalFeatures:
     active: list[bool]
     open_db: list[float] = field(default_factory=list)
     zcr_hz: list[float] = field(default_factory=list)
+    sbr_weights: list[float] = field(default_factory=list)
     has_vad: bool = False
     has_f0: bool = False
+
+
+def compute_soft_sbr_weights(
+    vocal_levels_db: list[float],
+    inst_levels_db: list[float] | None,
+) -> list[float]:
+    """Compute soft 0..1 Signal-to-Background/Instrumental Ratio (SBR) confidence weights.
+
+    Preserves weak genuine vocal entrances (`SBR >= -2 dB -> 1.0`, `SBR = -9 dB -> 0.5`) while
+    smoothly down-weighting accompaniment-dominated stem bleed (`SBR <= -16 dB -> 0.0`).
+    """
+    n = len(vocal_levels_db)
+    if not inst_levels_db:
+        return [1.0] * n
+    m = len(inst_levels_db)
+    out: list[float] = []
+    for f in range(n):
+        ib = inst_levels_db[f] if f < m else -100.0
+        sbr = vocal_levels_db[f] - ib
+        out.append(round(max(0.0, min(1.0, (sbr + 16.0) / 14.0)), 4))
+    return out
+
+
+def apply_sbr_confidence_db(
+    levels_db: list[float],
+    sbr_weights: list[float] | None,
+    *,
+    max_atten_db: float = 12.0,
+) -> list[float]:
+    """Attenuate stem dB levels smoothly where soft cross-stem SBR confidence is low."""
+    if not sbr_weights or len(sbr_weights) < len(levels_db):
+        return levels_db
+    return [db - (1.0 - w) * max_atten_db for db, w in zip(levels_db, sbr_weights, strict=False)]
 
 
 @dataclass(frozen=True)
@@ -387,6 +421,7 @@ def extract_vocal_features(
     hangover_s: float = 0.08,
     use_vad: bool = True,
     use_f0: bool = True,
+    instrumental_path: Path | None = None,
 ) -> VocalFeatures:
     """Extract RMS levels, neural VAD, vocal F0 voicing, and onset strength from a stem."""
     samples, sr = _load_mono_16k(audio_path)
@@ -442,6 +477,28 @@ def extract_vocal_features(
         hangover=hangover,
     )
     onset_strength = compute_onset_strength(levels_db, floor_db=floor_db)
+    inst_cand = instrumental_path
+    if inst_cand is None and audio_path.name != "instrumental.wav":
+        sibling_inst = audio_path.parent / "instrumental.wav"
+        if sibling_inst.exists():
+            inst_cand = sibling_inst
+    sbr_weights: list[float] = [1.0] * n_frames
+    if inst_cand is not None and inst_cand.exists():
+        try:
+            inst_samples, inst_sr = _load_mono_16k(inst_cand)
+            inst_hop = max(1, round(inst_sr * frame_s))
+            inst_db: list[float] = []
+            for f in range(n_frames):
+                ichunk = inst_samples[f * inst_hop : (f + 1) * inst_hop]
+                if not ichunk:
+                    inst_db.append(-100.0)
+                else:
+                    isq = sum(x * x for x in ichunk)
+                    inst_db.append(10.0 * math.log10(isq / len(ichunk) + 1e-10))
+            sbr_weights = compute_soft_sbr_weights(levels_db, inst_db)
+        except Exception as exc:
+            log.debug("soft SBR extraction skipped (%s)", exc)
+
     log.debug(
         "vocal features: %d/%d frames active (vad=%s, f0=%s)",
         sum(active),
@@ -459,6 +516,7 @@ def extract_vocal_features(
         active=active,
         open_db=open_db,
         zcr_hz=zcr_hz,
+        sbr_weights=sbr_weights,
         has_vad=vad_probs is not None,
         has_f0=f0_voiced is not None,
     )

@@ -1145,6 +1145,7 @@ class Qwen3Aligner:
                 feats.frame_s,
                 lang_name=lang_name,
                 tmp_dir=tmp_dir,
+                sbr_weights=feats.sbr_weights,
             )
 
         # Free VRAM before loading 20ms CTC refinement (crucial on 8GB cards like RTX 2080).
@@ -1233,7 +1234,7 @@ class Qwen3Aligner:
         # attention collapse strictly inside the tail half of an island, leaving >=2.8s of loud
         # singing uncovered immediately before a compressed block, re-align across the full span.
         if not per_line_chunks and detect_skipped_stanza_blocks(
-            out, singing_active, feats.levels_db, feats.frame_s
+            out, singing_active, feats.levels_db, feats.frame_s, sbr_weights=feats.sbr_weights
         ):
             with tempfile.TemporaryDirectory() as td_post:
                 self._recover_skipped_stanzas(
@@ -1246,6 +1247,7 @@ class Qwen3Aligner:
                     lang_name=lang_name,
                     tmp_dir=Path(td_post),
                     ctc_repair=ctc_repair,
+                    sbr_weights=feats.sbr_weights,
                 )
             snap = [ln.model_copy(deep=True) for ln in out]
 
@@ -1259,10 +1261,17 @@ class Qwen3Aligner:
             nuclei,
             feats.frame_s,
             ctc_repair=ctc_repair,
+            sbr_weights=feats.sbr_weights,
         )
         _pre_recover_entrances = [ln.model_copy(deep=True) for ln in snap]
         snap = ratchet_bar_edits(
-            snap, out, feats.active, feats.levels_db, feats.frame_s, "recover_entrances"
+            snap,
+            out,
+            feats.active,
+            feats.levels_db,
+            feats.frame_s,
+            "recover_entrances",
+            sbr_weights=feats.sbr_weights,
         )
         _tag_stage_provenance(_pre_recover_entrances, out, "entrance_recovery")
 
@@ -1371,11 +1380,22 @@ class Qwen3Aligner:
             close_legato_gaps(out, singing_active, feats.frame_s)
         snap_paren = [ln.model_copy(deep=True) for ln in out]
         enforce_acoustic_bar_invariants(
-            out, singing_active, feats.levels_db, feats.onset_strength, feats.frame_s
+            out,
+            singing_active,
+            feats.levels_db,
+            feats.onset_strength,
+            feats.frame_s,
+            sbr_weights=feats.sbr_weights,
         )
         _pre_acoustic_invariants = [ln.model_copy(deep=True) for ln in snap_paren]
         ratchet_bar_edits(
-            snap_paren, out, singing_active, feats.levels_db, feats.frame_s, "acoustic_invariants"
+            snap_paren,
+            out,
+            singing_active,
+            feats.levels_db,
+            feats.frame_s,
+            "acoustic_invariants",
+            sbr_weights=feats.sbr_weights,
         )
         _tag_stage_provenance(_pre_acoustic_invariants, out, "acoustic_invariant")
         clamp_silence_canyons(out, feats.levels_db, feats.frame_s)
@@ -1572,12 +1592,16 @@ class Qwen3Aligner:
         frame_s: float,
         *,
         ctc_repair=None,
+        sbr_weights: list[float] | None = None,
     ) -> None:
         """Snap/realign any post-silence line entrance that lags a sustained vocal burst by >240ms."""
+        from deepcuts.stages.align.islands import apply_sbr_confidence_db
 
         n = min(len(active), len(levels_db)) if levels_db else len(active)
         if n == 0 or frame_s <= 0 or not lines:
             return
+        eff_db = apply_sbr_confidence_db(levels_db, sbr_weights) if levels_db else []
+        has_sbr = sbr_weights is not None and len(sbr_weights) >= n
         loud_floor = -30.0
         if levels_db:
             ranked = sorted(levels_db[:n])
@@ -1609,15 +1633,19 @@ class Qwen3Aligner:
                     sil_end_f: int | None = None
                     f = f_prev
                     while f < f_cur:
-                        is_quiet = (not active[f]) or (
-                            bool(levels_db) and levels_db[f] < breath_floor
+                        is_quiet = (
+                            (not active[f])
+                            or (has_sbr and sbr_weights[f] < 0.30)  # type: ignore[index]
+                            or (bool(eff_db) and eff_db[f] < breath_floor)
                         )
                         if not is_quiet:
                             f += 1
                             continue
                         r0 = f
                         while f < f_cur and (
-                            (not active[f]) or (bool(levels_db) and levels_db[f] < breath_floor)
+                            (not active[f])
+                            or (has_sbr and sbr_weights[f] < 0.30)  # type: ignore[index]
+                            or (bool(eff_db) and eff_db[f] < breath_floor)
                         ):
                             f += 1
                         if f - r0 >= min_sil_f:
@@ -1656,7 +1684,11 @@ class Qwen3Aligner:
             attack_f: int | None = None
             run = 0
             for f in range(f_lo, f_hi):
-                is_loud = (levels_db[f] >= loud_floor) if levels_db else active[f]
+                is_loud = (
+                    (eff_db[f] >= loud_floor and (not has_sbr or sbr_weights[f] >= 0.35))  # type: ignore[index]
+                    if eff_db
+                    else active[f]
+                )
                 if is_loud:
                     run += 1
                     if run >= min_burst_f:
@@ -1666,6 +1698,35 @@ class Qwen3Aligner:
                     run = 0
             if attack_f is None:
                 continue
+            # Ensure no internal silence/bleed canyon separates attack_f from s0
+            canyon_floor = min(breath_floor - 2.5, -38.0)
+            min_canyon_f = max(2, int(round(0.14 / frame_s)))
+            c_run = 0
+            last_c_end: int | None = None
+            for f in range(attack_f + 2, max(attack_f + 2, f_hi - 2)):
+                if (bool(eff_db) and eff_db[f] <= canyon_floor) or (
+                    has_sbr and sbr_weights[f] < 0.25  # type: ignore[index]
+                ):
+                    c_run += 1
+                    if c_run >= min_canyon_f:
+                        last_c_end = f + 1
+                else:
+                    c_run = 0
+            if last_c_end is not None:
+                attack_f = None
+                run = 0
+                for f in range(last_c_end, f_hi):
+                    if bool(eff_db) and eff_db[f] >= loud_floor and (
+                        not has_sbr or sbr_weights[f] >= 0.35  # type: ignore[index]
+                    ):
+                        run += 1
+                        if run >= min_burst_f:
+                            attack_f = f - run + 1
+                            break
+                    else:
+                        run = 0
+                if attack_f is None:
+                    continue
             t_attack = attack_f * frame_s
             lag = s0 - t_attack
             if lag <= 0.24 or lag > 4.0:

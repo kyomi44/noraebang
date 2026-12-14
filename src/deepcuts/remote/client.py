@@ -137,12 +137,19 @@ class RemoteAligner:
         self, audio_path: Path, lines: list[Line], language: str, strategy: str
     ) -> tuple[list[Line], float | None]:
         remote = self._remote or worker(self.cfg)
+        inst_cand = audio_path.parent / "instrumental.wav"
+        inst_bytes = (
+            flac_bytes(inst_cand)
+            if (audio_path.name != "instrumental.wav" and inst_cand.exists())
+            else None
+        )
         res = remote.align.remote(
             flac_bytes(audio_path),
             [line.model_dump(mode="json") for line in lines],
             language,
             strategy,
             self.cfg.align.model_dump(mode="json"),
+            inst_flac=inst_bytes,
         )
         for note in res.get("log", []):
             log.debug("modal: %s", note)

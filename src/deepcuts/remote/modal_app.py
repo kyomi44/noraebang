@@ -85,7 +85,13 @@ class Worker:
 
     @modal.method()
     def align(
-        self, stem_flac: bytes, lines: list[dict], language: str, strategy: str, align_cfg: dict
+        self,
+        stem_flac: bytes,
+        lines: list[dict],
+        language: str,
+        strategy: str,
+        align_cfg: dict,
+        inst_flac: bytes | None = None,
     ) -> dict:
         """-> {"lines": [...], "offset": float | None, "log": [deepcuts INFO messages]}"""
         from deepcuts import audio
@@ -104,6 +110,10 @@ class Worker:
             src = Path(td) / "stem.flac"
             src.write_bytes(stem_flac)
             wav = audio.to_wav(src, Path(td) / "stem.wav")
+            if inst_flac is not None:
+                inst_src = Path(td) / "inst.flac"
+                inst_src.write_bytes(inst_flac)
+                audio.to_wav(inst_src, Path(td) / "instrumental.wav")
             out, offset = aligner.align(
                 wav, [Line.model_validate(x) for x in lines], language, strategy
             )

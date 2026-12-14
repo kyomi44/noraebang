@@ -341,8 +341,11 @@ def bar_defect_score(
     *,
     loud_floor: float | None = None,
     breath_floor: float | None = None,
+    sbr_weights: list[float] | None = None,
 ) -> float:
     """Unified per-bar defect penalty (`0.0` = healthy) for the monotonic post-processing ratchet."""
+    from deepcuts.evals import check_silence_canyons
+    from deepcuts.stages.align.islands import apply_sbr_confidence_db
     from deepcuts.stages.align.singability import is_alignable
 
     al = [w for w in line.words if is_alignable(w.text) and not w.text.lstrip().startswith("(")]
@@ -377,8 +380,9 @@ def bar_defect_score(
     if flat_fallback_reason(line) is not None:
         score += 22.0
 
+    eff_db = apply_sbr_confidence_db(levels_db, sbr_weights)
     for code, detail in line_prosody_defects(
-        ws, active, levels_db, frame_s, loud_floor=loud_floor, breath_floor=breath_floor
+        ws, active, eff_db, frame_s, loud_floor=loud_floor, breath_floor=breath_floor
     ):
         if code == "intra_voiced_hole":
             m_l = re.search(r"\((\d+(?:\.\d+)?)s loud singing\)", detail)
@@ -389,6 +393,23 @@ def bar_defect_score(
             score += 2.5
         else:
             score += 2.0
+
+    # Penalize pulling word onsets into silence/low-SBR bleed or bridging internal silence canyons.
+    for c_iss in check_silence_canyons([line], eff_db, frame_s):
+        if c_iss.code == "silence_canyon_bridge":
+            score += 18.0 if c_iss.severity == "error" else 8.0
+        elif c_iss.code == "silent_word_onset":
+            score += 14.0 if c_iss.severity == "error" else 5.0
+
+    if (
+        len(ws) >= 3
+        and not is_nonlexical_word(ws[0].text)
+        and estimate_syllables(ws[0].text) == 1
+    ):
+        d0 = float(ws[0].end) - float(ws[0].start)  # type: ignore[arg-type]
+        d1 = max(0.02, float(ws[1].end) - float(ws[1].start))  # type: ignore[arg-type]
+        if d0 >= 1.25 and d0 >= 4.5 * d1:
+            score += 16.0
     return score
 
 
@@ -399,14 +420,20 @@ def ratchet_bar_edits(
     levels_db: list[float],
     frame_s: float,
     stage_name: str = "",
+    *,
+    sbr_weights: list[float] | None = None,
 ) -> list[Line]:
     """Monotonic per-bar A/B quality ratchet: reject any post-processor mutation on bar `i` that
     worsens `bar_defect_score` (e.g. replacing real word timings with flat spacing or chopping
     >=0.65s of loud singing) whenever reverting bar `i` preserves strict inter-bar monotonicity.
     """
+    from deepcuts.stages.align.islands import apply_sbr_confidence_db
+
     if len(snapshot) != len(current) or not current:
         return [ln.model_copy(deep=True) for ln in current]
     n = min(len(active), len(levels_db))
+    eff_db = apply_sbr_confidence_db(levels_db, sbr_weights)
+    has_sbr = sbr_weights is not None and len(sbr_weights) >= n
     lf, bf = vocal_floors(levels_db[:n]) if (levels_db and n > 0) else (-28.0, -35.5)
 
     def _loud_cov(ln: Line) -> float:
@@ -414,7 +441,14 @@ def ratchet_bar_edits(
             return 0.0
         fa = max(0, int(float(ln.start) / frame_s))
         fb = min(n, int(round(float(ln.end) / frame_s)))
-        return sum(1 for f in range(fa, fb) if levels_db[f] >= lf) * frame_s
+        return (
+            sum(
+                1
+                for f in range(fa, fb)
+                if eff_db[f] >= lf and (not has_sbr or sbr_weights[f] >= 0.35)  # type: ignore[index]
+            )
+            * frame_s
+        )
 
     for i in range(len(current)):
         prev_ln = snapshot[i]
@@ -424,10 +458,22 @@ def ratchet_bar_edits(
         if all(is_nonlexical_word(w.text) for w in cur_ln.words if w.text.strip()):
             continue  # non-lexical breath/anchor layout owns pure vocalization bars
         pen_before = bar_defect_score(
-            prev_ln, active, levels_db, frame_s, loud_floor=lf, breath_floor=bf
+            prev_ln,
+            active,
+            levels_db,
+            frame_s,
+            loud_floor=lf,
+            breath_floor=bf,
+            sbr_weights=sbr_weights,
         )
         pen_after = bar_defect_score(
-            cur_ln, active, levels_db, frame_s, loud_floor=lf, breath_floor=bf
+            cur_ln,
+            active,
+            levels_db,
+            frame_s,
+            loud_floor=lf,
+            breath_floor=bf,
+            sbr_weights=sbr_weights,
         )
         cov_delta = _loud_cov(cur_ln) - _loud_cov(prev_ln)
         # Credit genuine vocal-onset / pre-breath cutoff recovery; penalize chopping loud singing
@@ -1051,6 +1097,8 @@ def enforce_acoustic_bar_invariants(
     levels_db: list[float],
     onset_strength: list[float],
     frame_s: float,
+    *,
+    sbr_weights: list[float] | None = None,
 ) -> int:
     """Final post-voicing acoustic invariant pass (immune to speech-VAD dropouts & reattack chops):
 
@@ -1059,14 +1107,22 @@ def enforce_acoustic_bar_invariants(
        a stale unvoiced anchor when the anchor window is silent).
     3. Absorbs any remaining `early_line_cutoff` tail directly without re-chopping.
     4. Pulls back any remaining `late_line_onset` (both post-silence entrance lag and 0.55-2.4s
-       uncovered inter-line legato pickups).
+       uncovered inter-line legato pickups) while propagating soft cross-stem SBR confidence and
+       refusing to pull opening words across internal silence canyons onto instrumental bleed.
     """
     from deepcuts.evals import check_alignment, check_late_line_onsets
+    from deepcuts.stages.align.islands import apply_sbr_confidence_db
 
     n = min(len(active), len(levels_db))
     if n == 0 or frame_s <= 0 or not lines:
         return 0
     loud_floor, breath_floor = vocal_floors(levels_db[:n])
+    eff_db = apply_sbr_confidence_db(levels_db, sbr_weights)
+    has_sbr = sbr_weights is not None and len(sbr_weights) >= n
+    eff_active = [
+        active[f] and (not has_sbr or sbr_weights[f] >= 0.30)  # type: ignore[index]
+        for f in range(n)
+    ]
     energy_active = [active[f] or levels_db[f] >= breath_floor for f in range(n)]
     touched = 0
 
@@ -1332,6 +1388,7 @@ def enforce_acoustic_bar_invariants(
             touched += 1
 
     # 3 & 4. Iteratively close early_line_cutoff and late_line_onset errors (2 passes for cascades)
+    pulled_onset_lines: set[int] = set()
     for _pass in range(2):
         for li, tail_end, _ in detect_early_line_cutoffs(lines, energy_active, levels_db, frame_s):
             ws = [
@@ -1352,11 +1409,16 @@ def enforce_acoustic_bar_invariants(
 
         onset_errs = [
             x
-            for x in check_late_line_onsets(lines, active, levels_db, frame_s)
+            for x in check_late_line_onsets(lines, eff_active, eff_db, frame_s)
             if x.severity == "error"
         ]
+        canyon_floor = max(-35.0, breath_floor)
+        min_canyon_f = max(2, int(round(0.06 / frame_s)))
+        min_burst_f = max(2, int(round(0.12 / frame_s)))
         for iss in onset_errs:
             li = iss.line_idx
+            if li in pulled_onset_lines:
+                continue
             ws = [
                 w
                 for w in lines[li].words
@@ -1366,11 +1428,41 @@ def enforce_acoustic_bar_invariants(
                 continue
             lo_lim, hi_lim = _bounds_around(li)
             cur_s = float(ws[0].start)  # type: ignore[arg-type]
-            cur_e = min(hi_lim, float(ws[-1].end))  # type: ignore[arg-type]
             m_post = re.search(r"\((\d+(?:\.\d+)?)s vs (\d+(?:\.\d+)?)s\)", iss.detail)
             if m_post:
                 t_att = max(lo_lim, float(m_post.group(1)))
-                if 0.20 <= (cur_s - t_att) <= 4.5:
+                if not (0.20 <= (cur_s - t_att) <= 4.5):
+                    continue
+                # Never pull a word onset backward across an internal silence/bleed canyon
+                # (check raw `eff_db <= canyon_floor` directly without `active`'s 80ms hangover).
+                f_att = max(0, int((t_att + 0.04) / frame_s))
+                f_cur = min(n, int(cur_s / frame_s))
+                last_canyon_end_f: int | None = None
+                c_run = 0
+                for f in range(f_att, f_cur):
+                    if eff_db[f] <= canyon_floor or (has_sbr and sbr_weights[f] < 0.25):  # type: ignore[index]
+                        c_run += 1
+                        if c_run >= min_canyon_f:
+                            last_canyon_end_f = f + 1
+                    else:
+                        c_run = 0
+                if last_canyon_end_f is not None:
+                    b_run = 0
+                    post_att_f: int | None = None
+                    for f in range(last_canyon_end_f, f_cur):
+                        if eff_active[f] and eff_db[f] >= loud_floor:
+                            b_run += 1
+                            if b_run >= min_burst_f:
+                                post_att_f = f - b_run + 1
+                                break
+                        else:
+                            b_run = 0
+                    if post_att_f is None:
+                        continue
+                    t_att = max(lo_lim, post_att_f * frame_s)
+
+                max_pull = 4.5 if all(is_nonlexical_word(w.text) for w in ws) else 1.35
+                if 0.20 <= (cur_s - t_att) <= max_pull:
                     ws[0].start = round(t_att, 3)
                     if float(ws[0].end) - t_att > 5.95:  # type: ignore[arg-type]
                         lim_w0 = (
@@ -1379,6 +1471,7 @@ def enforce_acoustic_bar_invariants(
                             else t_att + 5.95
                         )
                         ws[0].end = round(max(t_att + 0.12, lim_w0), 3)
+                    pulled_onset_lines.add(li)
                     touched += 1
                 continue
 

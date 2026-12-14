@@ -632,29 +632,61 @@ def test_regression_drinking_age_l18_bridge_detector_preserves_active_mumbling(
     assert ch_l24.end <= 161.0 and ch_l25.start >= 184.5
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Phase 3.5 target (Astra Finding #3): Real Life L13 input onset at 97.62s (within 4.50s "
-        "of 93.12s instrumental 'one two three' bleed) is pulled backward 4.50s to 93.12s by "
-        "enforce_acoustic_bar_invariants and accepted by ratchet_bar_edits."
-    ),
-)
 def test_regression_real_life_l13_near_truth_onset_not_pulled_into_synth_bleed(
     real_golden_stem_features,
 ) -> None:
+    """P4: Must prevent Real Life L13 97.56/97.62s -> 93.12s bleed pull AND still recover genuine late onsets."""
     _sd, _clip, rl_gold, rl_feats = real_golden_stem_features["ear - Real Life"]
-    cand = [ln.model_copy(deep=True) for ln in rl_gold]
-    # Perturb L13 start from 97.92s to 97.62s (simulating entrance_recovery output 97.56-97.62s)
-    cand[12].words[0].start = 97.62
-    snap = [ln.model_copy(deep=True) for ln in cand]
+    # 1) Bleed preservation across both 97.56s and 97.62s (with and without explicit sbr_weights)
+    for init_s in (97.56, 97.62):
+        for sbr in (None, rl_feats.sbr_weights):
+            cand = [ln.model_copy(deep=True) for ln in rl_gold]
+            cand[12].words[0].start = init_s
+            snap = [ln.model_copy(deep=True) for ln in cand]
+            enforce_acoustic_bar_invariants(
+                cand,
+                rl_feats.active,
+                rl_feats.levels_db,
+                rl_feats.onset_strength,
+                rl_feats.frame_s,
+                sbr_weights=sbr,
+            )
+            ratchet_bar_edits(
+                snap,
+                cand,
+                rl_feats.active,
+                rl_feats.levels_db,
+                rl_feats.frame_s,
+                "acoustic_invariants",
+                sbr_weights=sbr,
+            )
+            assert float(cand[12].words[0].start) >= 97.40  # type: ignore[arg-type]
+
+    # 2) Genuine late-onset recovery (cannot pass if enforce_acoustic_bar_invariants is a no-op!):
+    # Shift Eyes On Me L1 ("Whenever sang my songs", gold start 28.18s after silent intro) +0.85s late
+    _sde, _clipe, eom_gold, eom_feats = real_golden_stem_features["Faye Wong - Eyes On Me"]
+    late_cand = [ln.model_copy(deep=True) for ln in eom_gold]
+    gold_l1_s = float(eom_gold[0].words[0].start)  # type: ignore[arg-type]
+    late_cand[0].words[0].start = round(gold_l1_s + 0.85, 3)
+    snap_late = [ln.model_copy(deep=True) for ln in late_cand]
     enforce_acoustic_bar_invariants(
-        cand, rl_feats.active, rl_feats.levels_db, rl_feats.onset_strength, rl_feats.frame_s
+        late_cand,
+        eom_feats.active,
+        eom_feats.levels_db,
+        eom_feats.onset_strength,
+        eom_feats.frame_s,
+        sbr_weights=eom_feats.sbr_weights,
     )
     ratchet_bar_edits(
-        snap, cand, rl_feats.active, rl_feats.levels_db, rl_feats.frame_s, "acoustic_invariants"
+        snap_late,
+        late_cand,
+        eom_feats.active,
+        eom_feats.levels_db,
+        eom_feats.frame_s,
+        "acoustic_invariants",
+        sbr_weights=eom_feats.sbr_weights,
     )
-    assert float(cand[12].words[0].start) >= 97.40  # type: ignore[arg-type]
+    assert abs(float(late_cand[0].words[0].start) - gold_l1_s) <= 0.16  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------

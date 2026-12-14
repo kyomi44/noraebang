@@ -208,10 +208,15 @@ def run_alignment(meta: SongMeta, lyrics: Lyrics, stems: StemSet, cfg: Config) -
                     lf.levels_db, bf.levels_db, lf.frame_s
                 )
                 if choir_spans:
+                    import os
+
                     td = Path(stack.enter_context(tempfile.TemporaryDirectory()))
                     eff_stem = _build_choir_gated_wav(
                         stems.vocals, stems.lead, choir_spans, td / "vocals_choir_gated.wav"
                     )
+                    if stems.instrumental.exists():
+                        with contextlib.suppress(OSError):
+                            os.symlink(stems.instrumental.resolve(), td / "instrumental.wav")
             except Exception:
                 eff_stem = raw_stem
 
