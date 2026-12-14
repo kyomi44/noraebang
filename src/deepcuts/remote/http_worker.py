@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import contextvars
 import gc
 import json
 import logging
@@ -271,11 +272,26 @@ def ping_worker(cfg: Config, target: str = "worker") -> dict:
         raise DeepcutsError(f"GPU worker ({target}) at {base} unreachable: {exc}") from exc
 
 
+_LAST_EXECUTED_BACKEND: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "deepcuts_last_executed_backend", default=None
+)
+
+
+def reset_executed_backend() -> None:
+    """Clear recorded compute backend before running a stage."""
+    _LAST_EXECUTED_BACKEND.set(None)
+
+
+def get_executed_backend() -> str | None:
+    """Return the actual compute backend ('worker', 'gcp', 'modal', 'local') that last succeeded."""
+    return _LAST_EXECUTED_BACKEND.get()
+
+
 def run_compute_chain(cfg: Config, runners: dict[str, object]):
     """Execute a GPU stage across `cfg.compute` or `cfg.compute_order` when `compute == 'auto'`.
 
     Skips unconfigured/unreachable backends and falls back automatically (e.g. local RTX 2080 ->
-    Modal -> GCP Cloud Run L4 credits).
+    Modal -> GCP Cloud Run L4 credits). Records the winning backend via `_LAST_EXECUTED_BACKEND`.
     """
     order = list(cfg.compute_order) if cfg.compute == "auto" else [cfg.compute]
     errors: list[str] = []
@@ -284,7 +300,9 @@ def run_compute_chain(cfg: Config, runners: dict[str, object]):
         if fn is None:
             continue
         try:
-            return fn()  # type: ignore[operator]
+            result = fn()  # type: ignore[operator]
+            _LAST_EXECUTED_BACKEND.set(target)
+            return result
         except Exception as exc:
             errors.append(f"{target}: {exc}")
             if len(order) > 1:

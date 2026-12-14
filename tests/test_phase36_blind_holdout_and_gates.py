@@ -621,13 +621,413 @@ def test_blind_eval_end_to_end_synthetic_workflow_hashes_lock_and_overwrite_guar
     assert interp_doc["interpolated_words"] == 1
 
 
+def test_blind_two_track_preflight_and_atomic_partial_persistence(tmp_path: Path) -> None:
+    """Phase 3.6.1 (Astra Issue 2.1):
+    - Missing lyrics on Track 2 must fail upfront in preflight BEFORE Track 1 runs inference.
+    - A runtime inference crash on Track 2 must atomically preserve Track 1's completed predictions.
+    """
+    from deepcuts.config import load_config
+    from deepcuts.evals import run_blind_holdout
+
+    cfg_path, evals_dir, sd1 = _make_synthetic_holdout_workspace(
+        tmp_path, song_name="Synth Artist - Holdout One", with_alignment=False, with_lrc=True
+    )
+    lib_dir = sd1.root.parent
+    sd2 = SongDir(lib_dir / "Synth Artist - Holdout Two").create()
+    _write_silent_wav(sd2.audio, duration_s=5.0)
+    voc2 = _write_silent_wav(sd2.stems_dir / "vocals.wav", duration_s=5.0)
+    inst2 = _write_silent_wav(sd2.stems_dir / "instrumental.wav", duration_s=5.0)
+    kar2 = _write_silent_wav(sd2.stems_dir / "karaoke.wav", duration_s=5.0)
+    sd2.save_meta(SongMeta(artist="Synth Artist", title="Holdout Two", duration=5.0, source="x"))
+    sd2.save_stems(StemSet(vocals=voc2, instrumental=inst2, karaoke=kar2, backend="local"))
+    # Deliberately omit lyrics on Track 2 initially!
+    (evals_dir / "holdouts.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "holdouts": [
+                    {"song": "Synth Artist - Holdout One"},
+                    {"song": "Synth Artist - Holdout Two"},
+                ],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    cfg = load_config(cfg_path)
+
+    # (a) Missing lyrics on Track 2: preflight rejects before Track 1 calls align_fn even once!
+    calls = 0
+
+    def _align_track1_ok_track2_boom(meta, lyrics, _stems, _cfg) -> Alignment:
+        nonlocal calls
+        calls += 1
+        if "Two" in meta.title:
+            raise RuntimeError("simulated GPU crash on Track 2")
+        t = 0.40
+        out_lines = []
+        for ln in lyrics.lines:
+            ws = []
+            for w in ln.words:
+                ws.append(
+                    Word(
+                        text=w.text,
+                        start=round(t, 3),
+                        end=round(t + 0.30, 3),
+                        confidence=0.9,
+                        provenance="qwen3",
+                    )
+                )
+                t += 0.35
+            out_lines.append(Line(words=ws, anchor=ln.anchor, singer=ln.singer, stanza=ln.stanza))
+            t += 0.25
+        return Alignment(lines=out_lines, aligner="qwen3", stem="vocals.wav", strategy="global")
+
+    out_preflight = tmp_path / "two_track_preflight.json"
+    with pytest.raises(DeepcutsError, match="No input lyrics"):
+        run_blind_holdout(
+            cfg,
+            out_preflight,
+            unlock_holdouts=True,
+            evals_root=evals_dir,
+            align_fn=_align_track1_ok_track2_boom,
+        )
+    assert calls == 0
+    assert not out_preflight.exists()
+
+    # (b) Supply valid lyrics on Track 2, then crash during Track 2's inference -> Track 1 SAVED!
+    (sd2.root / "lyrics.lrc").write_text(
+        "[00:00.40] Epsilon zeta\n[00:01.80] Eta theta\n", encoding="utf-8"
+    )
+    out_partial = tmp_path / "two_track_runtime_crash.json"
+    payload, all_ok = run_blind_holdout(
+        cfg,
+        out_partial,
+        unlock_holdouts=True,
+        evals_root=evals_dir,
+        align_fn=_align_track1_ok_track2_boom,
+    )
+    assert calls == 2
+    assert all_ok is False
+    assert out_partial.exists()
+    saved = json.loads(out_partial.read_text(encoding="utf-8"))
+    assert saved["passed_blind_integrity"] is False
+    assert saved["track_count"] == 2
+    assert saved["tracks"]["Synth Artist - Holdout One"]["integrity"]["passed"] is True
+    assert saved["tracks"]["Synth Artist - Holdout One"]["lines"] is not None
+    assert len(saved["tracks"]["Synth Artist - Holdout One"]["lines"]) == 2
+    assert saved["tracks"]["Synth Artist - Holdout Two"]["integrity"]["passed"] is False
+    assert saved["tracks"]["Synth Artist - Holdout Two"]["lines"] is None
+
+
+def test_blind_cold_and_anchored_enforce_identical_lyrics(tmp_path: Path) -> None:
+    """Phase 3.6.1 (Astra Issue 2.2):
+    - Conflicting `lyrics.txt` vs `lyrics.lrc` must fail preflight for both COLD and ANCHORED.
+    - Reconciled lyrics produce identical `lyrics_structure_sha256` and pass pair compatibility.
+    """
+    from deepcuts.config import load_config
+    from deepcuts.evals import run_blind_holdout, verify_candidate_pair_compatibility
+
+    cfg_path, evals_dir, sd = _make_synthetic_holdout_workspace(
+        tmp_path, with_alignment=False, with_lrc=True
+    )
+    cfg = load_config(cfg_path)
+
+    def _simple_align(_meta, lyrics, _stems, _cfg) -> Alignment:
+        t = 0.50
+        out_lines = []
+        for ln in lyrics.lines:
+            ws = [
+                Word(
+                    text=w.text,
+                    start=round(t + 0.3 * i, 3),
+                    end=round(t + 0.3 * i + 0.2, 3),
+                    confidence=0.9,
+                    provenance="ctc",
+                )
+                for i, w in enumerate(ln.words)
+            ]
+            t += 1.2
+            out_lines.append(Line(words=ws, anchor=ln.anchor, singer=ln.singer, stanza=ln.stanza))
+        return Alignment(lines=out_lines, aligner="qwen3", stem="vocals.wav", strategy="global")
+
+    # Corrupt lyrics.txt so it disagrees with lyrics.lrc
+    (sd.root / "lyrics.txt").write_text(
+        "Completely different words\nSecond line\n", encoding="utf-8"
+    )
+    for mode in ("none", "machine"):
+        with pytest.raises(DeepcutsError, match="Conflicting lyrics files"):
+            run_blind_holdout(
+                cfg,
+                tmp_path / f"conflict_{mode}.json",
+                anchor_mode=mode,  # type: ignore[arg-type]
+                unlock_holdouts=True,
+                evals_root=evals_dir,
+                align_fn=_simple_align,
+            )
+
+    # Reconcile lyrics.txt (or remove divergent txt) -> identical structure hash across cold & anchored
+    (sd.root / "lyrics.txt").write_text("Alpha, beta!\nGamma delta\n", encoding="utf-8")
+    cold_doc, ok_c = run_blind_holdout(
+        cfg,
+        tmp_path / "clean_cold.json",
+        anchor_mode="none",
+        unlock_holdouts=True,
+        evals_root=evals_dir,
+        align_fn=_simple_align,
+    )
+    anc_doc, ok_a = run_blind_holdout(
+        cfg,
+        tmp_path / "clean_anc.json",
+        anchor_mode="machine",
+        unlock_holdouts=True,
+        evals_root=evals_dir,
+        align_fn=_simple_align,
+    )
+    assert ok_c is True and ok_a is True
+    c_tr = cold_doc["tracks"][sd.name]  # type: ignore[index]
+    a_tr = anc_doc["tracks"][sd.name]  # type: ignore[index]
+    assert c_tr["input_hashes"]["lyrics_source"] == "lyrics.lrc"
+    assert a_tr["input_hashes"]["lyrics_source"] == "lyrics.lrc"
+    assert (
+        c_tr["input_hashes"]["lyrics_structure_sha256"]
+        == a_tr["input_hashes"]["lyrics_structure_sha256"]
+    )
+    c_lines = [Line.model_validate(ld) for ld in c_tr["lines"]]
+    a_lines = [Line.model_validate(ld) for ld in a_tr["lines"]]
+    verify_candidate_pair_compatibility(c_lines, a_lines, song=sd.name)
+
+    # Mutating one candidate word must fail compatibility check
+    bad_a = [ln.model_copy(deep=True) for ln in a_lines]
+    bad_a[0].words[0].text = "Omega"
+    with pytest.raises(DeepcutsError, match="normalized words differ"):
+        verify_candidate_pair_compatibility(c_lines, bad_a, song=sd.name)
+
+
+def test_blind_integrity_rejects_all_six_invalid_cases(tmp_path: Path) -> None:
+    """Phase 3.6.1 (Astra Issue 2.3): Reject negative timestamps, >duration timestamps, missing
+    provenance, in-place input line deletion, duplicate song args, workspace output path, and
+    track executed backend under `compute='auto'`.
+    """
+    from deepcuts.config import load_config
+    from deepcuts.evals import run_blind_holdout
+    from deepcuts.remote.http_worker import run_compute_chain
+
+    cfg_path, evals_dir, sd = _make_synthetic_holdout_workspace(
+        tmp_path, with_alignment=False, with_lrc=True
+    )
+    cfg = load_config(cfg_path)
+
+    def _make_base_lines(lyrics) -> list[Line]:
+        t = 0.50
+        out = []
+        for ln in lyrics.lines:
+            ws = []
+            for w in ln.words:
+                ws.append(
+                    Word(
+                        text=w.text,
+                        start=round(t, 3),
+                        end=round(t + 0.25, 3),
+                        confidence=0.9,
+                        provenance="ctc",
+                    )
+                )
+                t += 0.35
+            out.append(Line(words=ws, anchor=ln.anchor, singer=ln.singer, stanza=ln.stanza))
+            t += 0.30
+        return out
+
+    # 1) Negative timestamp
+    def _neg_align(_m, lyr, _s, _c):
+        lns = _make_base_lines(lyr)
+        lns[0].words[0].start = -0.12
+        return Alignment(lines=lns, aligner="qwen3", stem="vocals.wav", strategy="global")
+
+    doc_neg, ok_neg = run_blind_holdout(
+        cfg, tmp_path / "neg.json", unlock_holdouts=True, evals_root=evals_dir, align_fn=_neg_align
+    )
+    assert ok_neg is False
+    assert doc_neg["tracks"][sd.name]["integrity"]["out_of_bounds_words"] >= 1  # type: ignore[index]
+
+    # 2) Timestamp beyond audio duration (5.0s WAV)
+    def _over_dur_align(_m, lyr, _s, _c):
+        lns = _make_base_lines(lyr)
+        lns[-1].words[-1].end = 8.75
+        return Alignment(lines=lns, aligner="qwen3", stem="vocals.wav", strategy="global")
+
+    doc_over, ok_over = run_blind_holdout(
+        cfg,
+        tmp_path / "over_dur.json",
+        unlock_holdouts=True,
+        evals_root=evals_dir,
+        align_fn=_over_dur_align,
+    )
+    assert ok_over is False
+    assert doc_over["tracks"][sd.name]["integrity"]["out_of_bounds_words"] >= 1  # type: ignore[index]
+
+    # 3) Missing provenance on every word
+    def _no_prov_align(_m, lyr, _s, _c):
+        lns = _make_base_lines(lyr)
+        for ln in lns:
+            for w in ln.words:
+                w.provenance = None
+        return Alignment(lines=lns, aligner="qwen3", stem="vocals.wav", strategy="global")
+
+    doc_np, ok_np = run_blind_holdout(
+        cfg,
+        tmp_path / "no_prov.json",
+        unlock_holdouts=True,
+        evals_root=evals_dir,
+        align_fn=_no_prov_align,
+    )
+    assert ok_np is False
+    assert doc_np["tracks"][sd.name]["integrity"]["missing_provenance_words"] == 4  # type: ignore[index]
+
+    # 4) Aligner mutating `lyrics.lines` in place (popping a line!)
+    def _mutating_align(_m, lyr, _s, _c):
+        lyr.lines.pop()  # hostile in-place mutation!
+        lns = _make_base_lines(lyr)
+        return Alignment(lines=lns, aligner="qwen3", stem="vocals.wav", strategy="global")
+
+    doc_mut, ok_mut = run_blind_holdout(
+        cfg,
+        tmp_path / "mutated.json",
+        unlock_holdouts=True,
+        evals_root=evals_dir,
+        align_fn=_mutating_align,
+    )
+    assert ok_mut is False
+    assert doc_mut["tracks"][sd.name]["integrity"]["mismatched_words"] >= 1  # type: ignore[index]
+
+    # 5) Duplicate song arguments resolving to the same SongDir
+    with pytest.raises(DeepcutsError, match="Duplicate target song"):
+        run_blind_holdout(
+            cfg,
+            tmp_path / "dup.json",
+            songs=["Secret", "Synth Artist - Secret Holdout"],
+            unlock_holdouts=True,
+            evals_root=evals_dir,
+            align_fn=lambda _m, lyr, _s, _c: Alignment(
+                lines=_make_base_lines(lyr), aligner="qwen3", stem="vocals.wav", strategy="global"
+            ),
+        )
+
+    # 6) Output path pointing into `sd.alignment_path` or `cfg.library_path`
+    for forbidden_out in (
+        sd.alignment_path,
+        sd.root / "custom_blind.json",
+        cfg.library_path / "x.json",
+    ):
+        with pytest.raises(DeepcutsError, match="Refusing to write blind prediction artifact"):
+            run_blind_holdout(
+                cfg,
+                forbidden_out,
+                unlock_holdouts=True,
+                overwrite=True,
+                evals_root=evals_dir,
+                align_fn=lambda _m, lyr, _s, _c: Alignment(
+                    lines=_make_base_lines(lyr),
+                    aligner="qwen3",
+                    stem="vocals.wav",
+                    strategy="global",
+                ),
+            )
+    assert not sd.alignment_path.exists()
+
+    # 7) `compute = "auto"` records the actual executed backend from `run_compute_chain`
+    cfg_auto = cfg.model_copy(deep=True)
+    cfg_auto.compute = "auto"  # type: ignore[assignment]
+    cfg_auto.compute_order = ["worker", "modal", "local"]  # type: ignore[assignment]
+
+    def _auto_chain_align(_m, lyr, _s, c):
+        return run_compute_chain(
+            c,
+            {
+                "worker": lambda: (_ for _ in ()).throw(RuntimeError("worker offline")),
+                "modal": lambda: Alignment(
+                    lines=_make_base_lines(lyr),
+                    aligner="qwen3",
+                    stem="vocals.wav",
+                    strategy="global",
+                ),
+            },
+        )
+
+    doc_auto, ok_auto = run_blind_holdout(
+        cfg_auto,
+        tmp_path / "auto_modal.json",
+        unlock_holdouts=True,
+        evals_root=evals_dir,
+        align_fn=_auto_chain_align,
+    )
+    assert ok_auto is True
+    assert doc_auto["configured_compute"] == "auto"
+    assert doc_auto["executed_compute_backends"] == ["modal"]
+    assert (
+        doc_auto["tracks"][sd.name]["alignment_meta"]["executed_compute_backend"] == "modal"  # type: ignore[index]
+    )
+
+
 # ---------------------------------------------------------------------------
 # 6. Raw-Prediction Recomputation & Published Ledger Parity Across All 10,896 Words
 # ---------------------------------------------------------------------------
 
 
-def test_committed_ledgers_recomputed_from_raw_predictions_exact_parity() -> None:
-    """Recompute every word-clip metric from raw saved `lines` across all 16 committed run files
+def _acoustic_health_from_issue_tags(
+    spec: GoldenSpec, issue_tags: list[str]
+) -> tuple[bool, int, int]:
+    """Recompute `(acoustic_health_passed, error_count, warn_count)` directly from serialized
+    `L<n>:<code>(<severity>)` issue tags and `GoldenSpec` thresholds (works in CI without WAV stems).
+    """
+    parsed: list[tuple[str, str]] = []
+    for tag in issue_tags:
+        # Format: "L12:runaway_word(error)"
+        body = tag.split(":", 1)[1] if ":" in tag else tag
+        if "(" in body and body.endswith(")"):
+            code, sev = body[:-1].split("(", 1)
+        else:
+            code, sev = body, "error"
+        parsed.append((code, sev))
+
+    err_n = sum(1 for _, sev in parsed if sev == "error")
+    warn_n = sum(1 for _, sev in parsed if sev == "warn")
+    counts = {
+        "split_line": sum(1 for c, _ in parsed if c == "split_line"),
+        "crammed_line": sum(1 for c, _ in parsed if c == "crammed_line"),
+        "jagged_word": sum(1 for c, _ in parsed if c == "jagged_word"),
+        "runaway_word": sum(1 for c, _ in parsed if c == "runaway_word"),
+        "non_monotonic": sum(1 for c, _ in parsed if c == "non_monotonic"),
+        "orphan_lead_word": sum(1 for c, _ in parsed if c == "orphan_lead_word"),
+        "anchor_drift": sum(1 for c, _ in parsed if c == "anchor_drift"),
+        "lead_in_backing": sum(1 for c, _ in parsed if c == "lead_in_backing"),
+    }
+    ok = True
+    if counts["split_line"] > spec.max_split:
+        ok = False
+    if counts["crammed_line"] > spec.max_crammed:
+        ok = False
+    if spec.max_jagged is not None and counts["jagged_word"] > spec.max_jagged:
+        ok = False
+    if counts["runaway_word"] > spec.max_runaway:
+        ok = False
+    if counts["non_monotonic"] > spec.max_non_monotonic:
+        ok = False
+    if spec.max_orphan_lead is not None and counts["orphan_lead_word"] > spec.max_orphan_lead:
+        ok = False
+    if spec.max_anchor_drift is not None and counts["anchor_drift"] > spec.max_anchor_drift:
+        ok = False
+    if spec.max_lead_leaks is not None and counts["lead_in_backing"] > spec.max_lead_leaks:
+        ok = False
+    gated = set(counts.keys())
+    if any(sev == "error" and c not in gated for c, sev in parsed):
+        ok = False
+    return ok, err_n, warn_n
+
+
+def test_committed_ledgers_recomputed_from_raw_predictions_exact_parity(tmp_path: Path) -> None:
+    """Recompute every word-clip metric AND every line-start, line-end, combined-boundary, and
+    acoustic-health summary count from raw saved `lines` across all 16 committed run files
     (8,172 Phase 2.5 words + 2,724 Phase 3.5 words = 10,896 predictions) and verify exact 1:1
     parity against `<commit>_<mode>.json`, `summary_ledger.json`, and `README.md`.
     """
@@ -635,9 +1035,22 @@ def test_committed_ledgers_recomputed_from_raw_predictions_exact_parity() -> Non
         sys.path.insert(0, str(REPO_ROOT / "scripts"))
     from render_benchmark_report import render_markdown
 
+    from deepcuts.evals import load_golden_specs
+
     clips = _load_verified_clips()
     manifest = load_benchmark_manifest()
     assert manifest is not None
+
+    # Map each canonical DEV song name to its committed GoldenSpec (using 150ms line tolerances)
+    golden_specs = load_golden_specs(REPO_ROOT / "evals" / "golden")
+    spec_by_song: dict[str, GoldenSpec] = {}
+    for sname in clips:
+        matched = next(
+            sp for sp in golden_specs if sp.song == sname or sp.song.lower() in sname.lower()
+        )
+        spec_by_song[sname] = matched
+
+    dummy_sds = {sname: SongDir(tmp_path / sname).create() for sname in clips}
 
     suites = [
         (
@@ -672,6 +1085,14 @@ def test_committed_ledgers_recomputed_from_raw_predictions_exact_parity() -> Non
                 )
                 reps = []
                 agg_prov: dict[str, int] = {}
+                tot_s_ok = tot_s_tot = 0
+                tot_e_ok = tot_e_tot = 0
+                tot_b_ok = tot_b_tot = 0
+                ac_pass_tracks = 0
+                struct_pass_tracks = 0
+                tot_ac_err = 0
+                tot_ac_warn = 0
+
                 for sname, clip in clips.items():
                     tr_doc = run_doc["tracks"][sname]
                     raw_lines = tr_doc["lines"]
@@ -691,6 +1112,47 @@ def test_committed_ledgers_recomputed_from_raw_predictions_exact_parity() -> Non
                     for pk, pv in rep.provenance_counts.items():
                         agg_prov[pk] = agg_prov.get(pk, 0) + pv
 
+                    # Recompute GoldenSpec 150ms line-start, line-end, and combined boundary counts!
+                    g_spec = spec_by_song[sname]
+                    ev_nostem = evaluate_song(
+                        dummy_sds[sname],
+                        g_spec,
+                        check_stems=False,
+                        alignment_override=Alignment(
+                            lines=pred_lines, aligner="qwen3", stem="vocals.wav", strategy="global"
+                        ),
+                    )
+                    s_ok, s_tot = ev_nostem.line_starts_passed
+                    e_ok, e_tot = ev_nostem.line_ends_passed
+                    b_ok, b_tot = ev_nostem.line_boundaries_passed
+                    tot_s_ok += s_ok
+                    tot_s_tot += s_tot
+                    tot_e_ok += e_ok
+                    tot_e_tot += e_tot
+                    tot_b_ok += b_ok
+                    tot_b_tot += b_tot
+
+                    # Recompute acoustic health & full-spec pass from serialized issues + GoldenSpec
+                    issue_tags = list(tr_doc["metrics"]["structural_issues"])
+                    tier1_tags = {
+                        f"L{iss.line_idx + 1}:{iss.code}({iss.severity})"
+                        for iss in ev_nostem.issues
+                    }
+                    # Every zero-stem Tier-1 alignment issue MUST appear in published structural_issues!
+                    assert tier1_tags.issubset(set(issue_tags)), (
+                        f"{commit_sha} {mode_slug} {sname} missing Tier-1 issues: {tier1_tags - set(issue_tags)}"
+                    )
+                    ac_ok, ac_err_n, ac_warn_n = _acoustic_health_from_issue_tags(
+                        g_spec, issue_tags
+                    )
+                    full_struct_ok = ac_ok and (b_ok == b_tot)
+                    if ac_ok:
+                        ac_pass_tracks += 1
+                    if full_struct_ok:
+                        struct_pass_tracks += 1
+                    tot_ac_err += ac_err_n
+                    tot_ac_warn += ac_warn_n
+
                     for published_m in (tr_doc["metrics"], summary_entry["per_track"][sname]):
                         assert published_m["word_count"] == rep.word_count
                         assert published_m["median_ae_ms"] == rep.median_ae_ms
@@ -705,6 +1167,13 @@ def test_committed_ledgers_recomputed_from_raw_predictions_exact_parity() -> Non
                         assert published_m["extra_words"] == rep.extra_words
                         assert published_m["provenance_counts"] == rep.provenance_counts
                         assert published_m["passed_integrity"] == rep.passed_integrity
+                        assert published_m["line_starts_passed"] == f"{s_ok}/{s_tot}"
+                        assert published_m["line_ends_passed"] == f"{e_ok}/{e_tot}"
+                        assert published_m["structural_anchors"] == f"{b_ok}/{b_tot}"
+                        assert published_m["acoustic_health_passed"] is ac_ok
+                        assert published_m["acoustic_error_count"] == ac_err_n
+                        assert published_m["acoustic_warn_count"] == ac_warn_n
+                        assert published_m["structural_passed"] is full_struct_ok
 
                 n_r = len(reps)
                 expected_avg = {
@@ -719,6 +1188,13 @@ def test_committed_ledgers_recomputed_from_raw_predictions_exact_parity() -> Non
                     "pco_300ms": round(sum(r.pco_300ms for r in reps) / n_r, 1),
                     "interpolated_words": sum(r.interpolated_words for r in reps),
                     "passed_integrity": all(r.passed_integrity for r in reps),
+                    "acoustic_tracks_passed": f"{ac_pass_tracks}/{n_r}",
+                    "acoustic_error_count": tot_ac_err,
+                    "acoustic_warn_count": tot_ac_warn,
+                    "line_starts_passed": f"{tot_s_ok}/{tot_s_tot}",
+                    "line_ends_passed": f"{tot_e_ok}/{tot_e_tot}",
+                    "line_boundaries_passed": f"{tot_b_ok}/{tot_b_tot}",
+                    "structural_tracks_passed": f"{struct_pass_tracks}/{n_r}",
                     "provenance_counts": agg_prov,
                 }
                 for pub_avg in (run_doc["dev_avg"], summary_entry["dev_avg"]):
