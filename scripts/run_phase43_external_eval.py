@@ -165,9 +165,17 @@ def generate_jamendo_predictions(
         txt_p = lyr_cache / f"{stem_id}.txt"
         wtxt_p = lyr_cache / f"{stem_id}.words.txt"
 
-        if not mp3_p.exists() or mp3_p.stat().st_size < 10_000:
-            r_mp3 = httpx.get(f"{HF_JAMENDO_BASE}/mp3/{fp}", follow_redirects=True, timeout=120.0)
+        if not mp3_p.exists() or mp3_p.stat().st_size < 50_000:
+            r_mp3 = httpx.get(
+                f"{HF_JAMENDO_BASE}/subsets/en/mp3/{fp}",
+                follow_redirects=True,
+                timeout=120.0,
+            )
             r_mp3.raise_for_status()
+            if len(r_mp3.content) < 50_000:
+                raise DeepcutsError(
+                    f"Downloaded JamendoLyrics MP3 {fp} is unexpectedly small ({len(r_mp3.content)} bytes)"
+                )
             mp3_p.write_bytes(r_mp3.content)
         if not txt_p.exists():
             r_txt = httpx.get(
