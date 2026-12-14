@@ -714,3 +714,57 @@ def test_p1_coarse_asr_prunes_weak_1word_jump_and_subdivides_unmatched_stanza() 
     starts = [matches[k].start for k in range(1, 5)]
     assert starts == sorted(starts)
     assert starts[-1] - starts[0] >= 10.0
+
+
+# ---------------------------------------------------------------------------
+# 5. Phase 3.5 P2: Global-Offset Confidence (Zero-Offset Preservation + Shift Recovery)
+# ---------------------------------------------------------------------------
+
+
+def test_p2_global_offset_confidence_preserves_zero_and_recovers_real_intro_shift(
+    real_golden_stem_features,
+) -> None:
+    """P2: Must keep 0.0s on verified/The Most Dear single-island VAD lag AND recover Eyes On Me +1.5s."""
+    from deepcuts.stages.align.coarse import estimate_lrc_island_offset
+    from deepcuts.stages.align.islands import Island, detect_islands
+
+    cfg = load_config()
+    # 1) Preservation: all 5 human-verified oracle anchor sets AND The Most Dear's machine anchors
+    # (including Modal's single continuous Silero-VAD island [25.35..71.20s]) must keep offset == 0.0!
+    for sname, (_sd, clip, _gold_lines, feats) in real_golden_stem_features.items():
+        islands = detect_islands(
+            feats.active,
+            feats.levels_db,
+            None,
+            None,
+            feats.frame_s,
+            merge_gap=cfg.align.island_merge_gap,
+            min_dur=cfg.align.island_min_dur,
+            pad=cfg.align.island_pad,
+        )
+        oracle_starts = [float(e["words"][0][1]) for e in clip["lines"]]
+        assert estimate_lrc_island_offset(oracle_starts, islands) == 0.0, sname
+
+    md_clip = real_golden_stem_features["ear - The Most Dear and The Future"][1]
+    md_mach = [float(x) for x in md_clip["machine_anchors"]]
+    md_oracle = [float(e["words"][0][1]) for e in md_clip["lines"]]
+    modal_vad_single_island = [Island(start=25.35, end=71.20)]
+    assert estimate_lrc_island_offset(md_oracle, modal_vad_single_island) == 0.0
+    assert estimate_lrc_island_offset(md_mach, modal_vad_single_island) == 0.0
+
+    # 2) Recovery: Eyes On Me pre-audit machine LRC (genuinely ~1.0-1.5s early across 8+ islands)
+    # MUST be recovered with a positive global shift >= +1.0s (cannot pass with a constant-0.0 stub!)
+    _sd_e, eom_clip, _gl_e, eom_feats = real_golden_stem_features["Faye Wong - Eyes On Me"]
+    eom_islands = detect_islands(
+        eom_feats.active,
+        eom_feats.levels_db,
+        None,
+        None,
+        eom_feats.frame_s,
+        merge_gap=cfg.align.island_merge_gap,
+        min_dur=cfg.align.island_min_dur,
+        pad=cfg.align.island_pad,
+    )
+    eom_mach = [float(x) for x in eom_clip["machine_anchors"]]
+    eom_shift = estimate_lrc_island_offset(eom_mach, eom_islands)
+    assert 1.0 <= eom_shift <= 1.8

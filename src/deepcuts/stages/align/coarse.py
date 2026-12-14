@@ -198,12 +198,15 @@ def estimate_lrc_island_offset(
     *,
     max_shift: float = 15.0,
     step: float = 0.10,
+    onset_pad: float = 0.22,
 ) -> float:
     """Find the shift that best aligns LRC anchors with vocal islands and their true onsets.
 
-    Uses a 0.35s pre-onset soft ramp plus a stanza-opener entrance bonus (weighting lines after
-    >=3.5s pauses over mid-verse continuations) and an orphaned-island-lead penalty so continuous
-    shoegaze/reverb islands cannot drift ±3-8s when `shift ~ 0` already hits every island.
+    Accounts for `island_pad` (`~0.22s` pre-onset island padding) and applies an explicit
+    zero-offset confidence gate: `shift = 0.0` is retained unless `|best_shift| >= 0.55s` AND
+    independent multi-island / multi-anchor evidence (either `>= 15%` / `>= 2` anchors rescued out
+    of silence into active islands, or `>= 3` distinct vocal islands showing `>= 0.50s` opener
+    entrance error reduction) justifies shifting the entire track globally.
     """
     if not anchors or not islands:
         return 0.0
@@ -211,36 +214,76 @@ def estimate_lrc_island_offset(
         (idx == 0 and a > 0.25) or (idx > 0 and (a - anchors[idx - 1]) >= 3.5)
         for idx, a in enumerate(anchors)
     ]
-    best_shift = 0.0
-    best_score = -1e9
-    n_steps = int(round(2 * max_shift / step))
-    for k in range(n_steps + 1):
-        shift = -max_shift + k * step
+
+    def _eval_shift(shift: float) -> tuple[float, int, dict[int, float]]:
         hits = 0.0
+        in_count = 0
         first_in_isl: dict[int, float] = {}
+        opener_err_by_isl: dict[int, float] = {}
         for idx, a in enumerate(anchors):
             t = a + shift
             for isl_i, isl in enumerate(islands):
                 if isl.start - 0.35 <= t <= isl.end:
-                    base = 0.65 + 0.35 * ((t - (isl.start - 0.35)) / 0.35) if t < isl.start else 1.0
-                    w_on = 0.45 if is_opener[idx] else 0.08
-                    onset_bonus = w_on * max(0.0, 1.0 - abs(t - isl.start) / 0.75)
+                    if t >= isl.start - 0.15:
+                        in_count += 1
+                    base = (
+                        0.65 + 0.35 * ((t - (isl.start - 0.35)) / 0.35)
+                        if t < isl.start
+                        else 1.0
+                    )
+                    att_t = min(isl.end, isl.start + onset_pad)
+                    w_on = 0.45 if is_opener[idx] else 0.06
+                    onset_bonus = w_on * max(0.0, 1.0 - abs(t - att_t) / 0.75)
                     hits += base + onset_bonus
                     if isl_i not in first_in_isl or t < first_in_isl[isl_i]:
                         first_in_isl[isl_i] = t
+                    if is_opener[idx]:
+                        err = abs(t - att_t)
+                        if isl_i not in opener_err_by_isl or err < opener_err_by_isl[isl_i]:
+                            opener_err_by_isl[isl_i] = err
                     break
-        # Penalize shifts that leave >1.5s of a matched island's opening singing un-anchored.
         orphan_pen = 0.0
         for isl_i, first_t in first_in_isl.items():
             lag = first_t - islands[isl_i].start
             if lag > 1.5:
                 orphan_pen += min(0.45, 0.15 * (lag - 1.0))
-        # Mild shift prior (<=0.35 total, well below 1 full island hit = 1.0 for true intro offsets).
         shift_pen = 0.035 * min(abs(shift), 10.0) + abs(shift) * 1e-4
-        score = hits - orphan_pen - shift_pen
-        if score > best_score:
-            best_score = score
-            best_shift = shift
+        return hits - orphan_pen - shift_pen, in_count, opener_err_by_isl
+
+    zero_score, zero_in, _ = _eval_shift(0.0)
+    best_shift = 0.0
+    best_score = zero_score
+    best_in = zero_in
+    best_openers: dict[int, float] = {}
+
+    n_steps = int(round(2 * max_shift / step))
+    for k in range(n_steps + 1):
+        shift = round(-max_shift + k * step, 4)
+        sc, s_in, s_op = _eval_shift(shift)
+        if sc > best_score:
+            best_score, best_shift, best_in, best_openers = sc, shift, s_in, s_op
+
+    if abs(best_shift) < 0.55:
+        return 0.0
+
+    valid_anchors = [a for idx, a in enumerate(anchors) if not (idx == 0 and a <= 0.25)]
+    rescued = best_in - zero_in
+    min_rescued = max(2, int(0.15 * max(1, len(valid_anchors))))
+
+    improved_islands = 0
+    for isl_i, b_err in best_openers.items():
+        if b_err <= 0.65:
+            att_t = min(islands[isl_i].end, islands[isl_i].start + onset_pad)
+            z_dists = [abs(a - att_t) for idx, a in enumerate(anchors) if is_opener[idx]]
+            z_err = min(z_dists) if z_dists else 999.0
+            if z_err - b_err >= 0.50:
+                improved_islands += 1
+
+    has_multi_evidence = (rescued >= min_rescued) or (
+        improved_islands >= 3 and (best_score - zero_score) >= 1.15
+    )
+    if not has_multi_evidence:
+        return 0.0
     return round(best_shift, 3)
 
 
@@ -338,7 +381,16 @@ def _match_with_asr(
     if lock_offset and all(line.anchor is not None for line in lines):
         lrc_offset = 0.0
     else:
-        lrc_offset = round(float(statistics.median(anchor_deltas)), 3) if anchor_deltas else None
+        if anchor_deltas:
+            raw_med = float(statistics.median(anchor_deltas))
+            agree = sum(1 for d in anchor_deltas if abs(d - raw_med) <= 0.75)
+            lrc_offset = (
+                round(raw_med, 3)
+                if (abs(raw_med) >= 0.55 and agree >= min(3, len(anchor_deltas)))
+                else 0.0
+            )
+        else:
+            lrc_offset = None
         if lrc_offset is None and islands and all(line.anchor is not None for line in lines):
             lrc_offset = round(
                 estimate_lrc_island_offset([float(line.anchor) for line in lines], islands),  # type: ignore[arg-type]
