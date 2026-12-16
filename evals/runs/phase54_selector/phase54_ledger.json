@@ -12,7 +12,7 @@
     "schema_version": 2,
     "trained_parent_git_commit": "2d969b6",
     "selector_pipeline_code_sha256": "f3ec155f1e9fa8a24204f77887fb06beb65ccc8d5b3d2460eac389c6f5ee1f3e",
-    "bundle_sha256": "742c9093dc8d25c184d200154edea1226d4ac04363f05f5b2bf73e8c92e39d46",
+    "bundle_sha256": "c70216090149dafed72a50a4e906a9fd976a116af17a6dab4db5a2f2a1d208aa",
     "generator_config": {
       "enable_41a_repetition": true,
       "enable_41b_detached": true,

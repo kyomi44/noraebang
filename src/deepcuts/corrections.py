@@ -994,10 +994,10 @@ def classify_line_failure(
         if ch == m_ver and max_off_ms > off_tol_ms:
             rel_missed = m_ver - sel_rel_ok_250
             rel_gained = max(0, c_rel_250 - sel_rel_ok_250)
-            if (
-                c_max_off_ms <= off_tol_ms
-                or (rel_missed > 0 and rel_gained >= (rel_missed + 1) // 2)
-                or (max_off_ms - c_max_off_ms) >= 250.0
+            if c_max_off_ms <= off_tol_ms or (
+                rel_missed > 0
+                and rel_gained >= (rel_missed + 1) // 2
+                and c_max_off_ms <= 2.0 * off_tol_ms
             ):
                 has_release_rescue_cand = True
                 if not best_rel_fix_src:
@@ -1641,17 +1641,29 @@ def score_both_boundaries_corpus(
     profiles_by_song: dict[str, TrackAcousticProfile | None] | None = None,
     tol_ms: float = 100.0,
 ) -> dict[str, object]:
-    """Compute standardized Phase 5.5 both-boundary & complete-line scoreboard across a song corpus.
+    """Compute standardized Phase 5.6 both-boundary & complete-line scoreboard across a song corpus.
 
-    Evaluates all token-matched lyric lines without silently interpolating missing (`None`) predictions:
-    any `start is None` or `end is None` word is counted in `unaligned_words` and fails `@100ms`.
-    Also separates benign karaoke legato silence-hold extensions (`>250ms` after reference release in
-    quiet/breath frames without invading the next reference word) from audible release cutoffs/invasions.
+    Hardening guarantees (`P0b`):
+    1. Fixed corpus identities: missing songs or missing trailing prediction lines NEVER drop out of
+       `matched_words` or `macro_*` — every missing reference word counts as `unaligned` (`0` hits,
+       `0.0%` macro) and increments `missing_prediction_words` / `missing_songs`.
+    2. Only genuine lexical transcription discrepancies (where a predicted line exists at `li` with
+       different normalized word tokens, e.g. *Milk* L24 & L34 = `9` words) are recorded in
+       `transcription_excluded_lines` / `transcription_excluded_words`.
+    3. Undefined (`None`) MAE when zero aligned word timestamps exist (`aligned_words == 0`), never `0.0 ms`.
+    4. Disjoint `>250ms` release buckets: `silence_hold_extensions_gt_250ms` (requires `prof` present
+       and `< 40 ms` above `breath_floor_db + 1.5`), `ambiguous_release_holds_gt_250ms` (no profile
+       or mixed decay/bleed non-invading extensions), and `audible_release_errors_gt_250ms` (cutoffs
+       inside active singing, next-word invasions, or sustained loud extensions).
     """
     matched_words = 0
     unaligned_words = 0
+    missing_prediction_words = 0
+    missing_songs = 0
     matched_lines = 0
-    skipped_transcription_lines = 0
+    transcription_excluded_lines = 0
+    transcription_excluded_words = 0
+    extra_predicted_lines = 0
 
     onset_hits = 0
     release_hits = 0
@@ -1666,6 +1678,7 @@ def score_both_boundaries_corpus(
     release_gt_1s = 0
     either_gt_1s = 0
     silence_hold_ext_250 = 0
+    ambiguous_hold_ext_250 = 0
     audible_release_err_250 = 0
 
     per_song_macro_on: list[float] = []
@@ -1675,13 +1688,20 @@ def score_both_boundaries_corpus(
 
     for song_name, clip_doc in clips_by_song.items():
         ver_lines = _verified_lines_from_clip_doc(clip_doc)
+        song_present = song_name in predictions_by_song
+        if not song_present:
+            missing_songs += 1
         pred_lines = predictions_by_song.get(song_name, [])
         prof = (profiles_by_song or {}).get(song_name)
 
-        # Flatten verified starts so we know the next reference word onset after every word
-        n_common = min(len(pred_lines), len(ver_lines))
+        if len(pred_lines) > len(ver_lines):
+            extra_predicted_lines += len(pred_lines) - len(ver_lines)
+
         s_words = 0
         s_unaligned = 0
+        s_missing_words = 0
+        s_trans_excl_lines = 0
+        s_trans_excl_words = 0
         s_lines = 0
         s_on = 0
         s_rel = 0
@@ -1692,17 +1712,32 @@ def score_both_boundaries_corpus(
         s_on_1s = 0
         s_rel_1s = 0
 
-        for li in range(n_common):
-            pln = pred_lines[li]
-            vln = ver_lines[li]
-            if not lines_have_token_parity(pln, vln):
-                skipped_transcription_lines += 1
+        for li, vln in enumerate(ver_lines):
+            m_w = len(vln.words)
+            if li >= len(pred_lines):
+                # Missing song or truncated prediction list: count every reference word as unaligned failure!
+                s_lines += 1
+                matched_lines += 1
+                s_words += m_w
+                matched_words += m_w
+                s_unaligned += m_w
+                unaligned_words += m_w
+                s_missing_words += m_w
+                missing_prediction_words += m_w
                 continue
+
+            pln = pred_lines[li]
+            if not lines_have_token_parity(pln, vln):
+                transcription_excluded_lines += 1
+                transcription_excluded_words += m_w
+                s_trans_excl_lines += 1
+                s_trans_excl_words += m_w
+                continue
+
             s_lines += 1
             matched_lines += 1
             all_on_ok = True
             all_both_ok = True
-            m_w = len(vln.words)
 
             for wi in range(m_w):
                 pw = pln.words[wi]
@@ -1763,38 +1798,54 @@ def score_both_boundaries_corpus(
                     either_gt_1s += 1
 
                 if round(re_ * 1000.0, 3) > 250.0:
-                    is_benign_hold = False
-                    if (
-                        pe > ge + 0.250
-                        and (next_gs is None or pe <= next_gs + 0.02)
-                        and prof is not None
-                        and prof.num_frames > 4
-                    ):
-                        fa = max(0, min(prof.num_frames - 1, prof.frame_at(ge + 0.04)))
-                        fb = max(fa + 1, min(prof.num_frames, prof.frame_at(pe)))
-                        mean_tail_db = sum(prof.eff_db[fa:fb]) / max(1, fb - fa)
-                        if mean_tail_db <= prof.breath_floor_db + 1.5:
-                            is_benign_hold = True
-                    if is_benign_hold:
-                        silence_hold_ext_250 += 1
+                    non_invading_ext = pe > ge + 0.250 and (next_gs is None or pe <= next_gs + 0.02)
+                    if non_invading_ext:
+                        if prof is None or prof.num_frames <= 4:
+                            ambiguous_hold_ext_250 += 1
+                        else:
+                            fa = max(0, min(prof.num_frames - 1, prof.frame_at(ge + 0.04)))
+                            fb = max(fa + 1, min(prof.num_frames, prof.frame_at(pe)))
+                            tail_slice = prof.eff_db[fa:fb]
+                            elevated_f = sum(
+                                1 for v_db in tail_slice if v_db > prof.breath_floor_db + 1.5
+                            )
+                            loud_f = sum(
+                                1
+                                for v_db in tail_slice
+                                if v_db > max(-35.0, prof.breath_floor_db + 8.0)
+                            )
+                            if elevated_f < 2 and loud_f == 0:
+                                silence_hold_ext_250 += 1
+                            elif elevated_f >= max(2, int(0.75 * len(tail_slice))) and loud_f >= 4:
+                                audible_release_err_250 += 1
+                            else:
+                                ambiguous_hold_ext_250 += 1
                     else:
                         audible_release_err_250 += 1
 
-            if all_on_ok:
+            if all_on_ok and m_w > 0:
                 line_onset_hits += 1
-            if all_both_ok:
+            if all_both_ok and m_w > 0:
                 line_both_hits += 1
                 s_ln_both += 1
 
-        skipped_transcription_lines += abs(len(pred_lines) - len(ver_lines))
         if s_words > 0:
             per_song_macro_on.append(100.0 * s_on / s_words)
             per_song_macro_rel.append(100.0 * s_rel / s_words)
             per_song_macro_both.append(100.0 * s_both / s_words)
-        aligned_s_words = max(1, s_words - s_unaligned)
+        else:
+            per_song_macro_on.append(0.0)
+            per_song_macro_rel.append(0.0)
+            per_song_macro_both.append(0.0)
+
+        actual_aligned_s = s_words - s_unaligned
         per_song_details[song_name] = {
+            "song_present": song_present,
             "matched_words": s_words,
             "unaligned_words": s_unaligned,
+            "missing_prediction_words": s_missing_words,
+            "transcription_excluded_lines": s_trans_excl_lines,
+            "transcription_excluded_words": s_trans_excl_words,
             "matched_lines": s_lines,
             "onsets_100ms_hits": s_on,
             "onsets_100ms_pct": round(100.0 * s_on / max(1, s_words), 2),
@@ -1804,19 +1855,29 @@ def score_both_boundaries_corpus(
             "both_100ms_pct": round(100.0 * s_both / max(1, s_words), 2),
             "entire_line_both_100ms_hits": s_ln_both,
             "entire_line_both_100ms_pct": round(100.0 * s_ln_both / max(1, s_lines), 2),
-            "onset_mae_ms": round(1000.0 * s_on_err_s / aligned_s_words, 1),
-            "release_mae_ms": round(1000.0 * s_rel_err_s / aligned_s_words, 1),
+            "onset_mae_ms": (
+                round(1000.0 * s_on_err_s / actual_aligned_s, 1) if actual_aligned_s > 0 else None
+            ),
+            "release_mae_ms": (
+                round(1000.0 * s_rel_err_s / actual_aligned_s, 1) if actual_aligned_s > 0 else None
+            ),
             "onset_errors_gt_1s": s_on_1s,
             "release_errors_gt_1s": s_rel_1s,
         }
 
-    aligned_words = max(1, matched_words - unaligned_words)
+    actual_aligned_words = matched_words - unaligned_words
     return {
         "song_count": len(clips_by_song),
+        "missing_songs": missing_songs,
         "matched_words": matched_words,
+        "aligned_words": actual_aligned_words,
         "unaligned_words": unaligned_words,
+        "missing_prediction_words": missing_prediction_words,
         "matched_lines": matched_lines,
-        "skipped_transcription_lines": skipped_transcription_lines,
+        "transcription_excluded_lines": transcription_excluded_lines,
+        "transcription_excluded_words": transcription_excluded_words,
+        "extra_predicted_lines": extra_predicted_lines,
+        "skipped_transcription_lines": transcription_excluded_lines,
         "onsets_100ms_hits": onset_hits,
         "onsets_100ms_pct": round(100.0 * onset_hits / max(1, matched_words), 2),
         "releases_100ms_hits": release_hits,
@@ -1834,13 +1895,26 @@ def score_both_boundaries_corpus(
         "macro_both_100ms_pct": round(
             sum(per_song_macro_both) / max(1, len(per_song_macro_both)), 2
         ),
-        "onset_mae_ms": round(1000.0 * onset_err_sum_s / aligned_words, 1),
-        "release_mae_ms": round(1000.0 * release_err_sum_s / aligned_words, 1),
-        "worse_boundary_mae_ms": round(1000.0 * worse_err_sum_s / aligned_words, 1),
+        "onset_mae_ms": (
+            round(1000.0 * onset_err_sum_s / actual_aligned_words, 1)
+            if actual_aligned_words > 0
+            else None
+        ),
+        "release_mae_ms": (
+            round(1000.0 * release_err_sum_s / actual_aligned_words, 1)
+            if actual_aligned_words > 0
+            else None
+        ),
+        "worse_boundary_mae_ms": (
+            round(1000.0 * worse_err_sum_s / actual_aligned_words, 1)
+            if actual_aligned_words > 0
+            else None
+        ),
         "onset_errors_gt_1s": onset_gt_1s,
         "release_errors_gt_1s": release_gt_1s,
         "either_boundary_errors_gt_1s": either_gt_1s,
         "silence_hold_extensions_gt_250ms": silence_hold_ext_250,
+        "ambiguous_release_holds_gt_250ms": ambiguous_hold_ext_250,
         "audible_release_errors_gt_250ms": audible_release_err_250,
         "per_song": per_song_details,
     }

@@ -1,7 +1,7 @@
 # Phase 5.4 — Upstream Punctuation Invariance, Exact 2M+1 CTC Verification & Shortened-Repeat Recovery Ledger
 
 - **Committed Ledger JSON:** `evals/runs/phase54_selector/phase54_ledger.json`
-- **Frozen Phase 5.4 Bundle (`14`-feature Stage 2):** `evals/models/phase54_two_stage_selector_frozen.json` (`bundle_sha256=742c9093dc8d25c1...`, `code_sha256=f3ec155f1e9fa8a2...`, `commit=2d969b6`)
+- **Frozen Phase 5.4 Bundle (`14`-feature Stage 2):** `evals/models/phase54_two_stage_selector_frozen.json` (`bundle_sha256=c70216090149dafe...`, `code_sha256=f3ec155f1e9fa8a2...`, `commit=2d969b6`)
 - **Historical Phase 4.25/4.3 Bundle (Untouched):** `evals/models/phase425_two_stage_selector_frozen.json` (`bundle_sha256=cfec0cfded064979...`)
 - **Connected Neural CTC Character Posteriors:** `29/29` real recordings (`9/9` internal + `20/20` `JamendoLyrics`), verified mean posterior `0.5024`.
 - **Training Isolation:** `JamendoLyrics` (`20` songs, `5,693` words) is evaluated strictly read-only (`jamendolyrics_training_excluded=True`).

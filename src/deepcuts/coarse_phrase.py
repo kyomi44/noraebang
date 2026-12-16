@@ -929,7 +929,7 @@ def compute_word_synchronous_ctc_posterior(
         # Also check opening character activation in the first 360ms after `w.start` so stretching a
         # word 3.6s early into silence/preceding vowel (e.g. Drinking Age L8 "yeah" at 68.99..73.10s)
         # cannot hide behind firing its characters 3.6s later at the very end of the window!
-        att_fb = max(fa + 2, min(fb, int(round((ws + 0.38) / frame_s)) + 1))
+        att_fb = min(n_f, max(fa + 1, min(fb, int(round((ws + 0.38) / frame_s)) + 1)))
         open_chars = w_chars[: min(2, len(w_chars))]
         max_open_lp = -40.0
         for f in range(fa, att_fb):
@@ -986,9 +986,13 @@ def align_line_words_with_ctc_posteriors(
         w_prev = base_line.words[idxs[k - 1]]
         w_cur = base_line.words[idxs[k]]
         s_prev = new_starts[k - 1]
+        e_prev = new_ends[k - 1]
         e_cur = new_ends[k]
         cur_b = new_starts[k]
-        dur_prev = cur_b - s_prev
+        # Measure each word's ACTUAL own duration (`e_prev - s_prev` and `e_cur - cur_b`), NOT
+        # including an already-detected inter-word rest `[e_prev, cur_b]` (e.g. Drinking Age L4's
+        # authentic 3.82s dramatic pause 38.38s .. 42.20s)!
+        dur_prev = e_prev - s_prev
         dur_cur = e_cur - cur_b
 
         exp_prev = max(0.22, max(1, _est_word_syllables(w_prev.text)) * tau_syl_s)
@@ -1011,6 +1015,36 @@ def align_line_words_with_ctc_posteriors(
         min_cur_dur = max(0.24, min(0.45, 0.07 * len(chars_cur) + 0.04))
         t_lo = s_prev + min_prev_dur
         t_hi = min(e_cur - min_cur_dur, s_prev + 10.0)
+
+        # Phase 5.6 (`P3`): Detect any existing authentic inter-word quiet rest `[e_prev, cur_b]`
+        # BEFORE searching `f_split`, so `w_k.start` can never jump backward across a silent rest
+        # into `w_{k-1}`'s island (e.g. Drinking Age L19 / Rolling Stones L32), an already-anchored
+        # post-rest island entrance (e.g. Drinking Age L4 `42.20s` after a `3.82s` rest) is never
+        # pushed late onto a CTC vowel peak, and `w_{k-1}.end` remains strictly preserved at `e_prev`.
+        existing_rest_preserves_prev_end = False
+        if cur_b - e_prev >= 0.15:
+            if profile is not None and profile.num_frames > 4:
+                fa_gap = max(0, min(profile.num_frames - 1, int(round(e_prev / frame_s))))
+                fb_gap = max(fa_gap, min(profile.num_frames, int(round(cur_b / frame_s))))
+                q_run = 0
+                last_rest_end_f: int | None = None
+                for qf in range(fa_gap, fb_gap):
+                    if profile.eff_db[qf] < profile.breath_floor_db - 1.5:
+                        q_run += 1
+                        if q_run >= 6:
+                            last_rest_end_f = qf + 1
+                    else:
+                        q_run = 0
+                if last_rest_end_f is not None:
+                    existing_rest_preserves_prev_end = True
+                    rest_end_s = round(last_rest_end_f * frame_s, 3)
+                    if cur_b <= rest_end_s + 0.18:
+                        continue
+                    t_lo = max(t_lo, e_prev, rest_end_s - 0.02)
+            else:
+                existing_rest_preserves_prev_end = True
+                t_lo = max(t_lo, e_prev)
+
         if t_hi <= t_lo + 0.08:
             continue
 
@@ -1077,7 +1111,38 @@ def align_line_words_with_ctc_posteriors(
 
         best_tau = round(best_f * frame_s, 3)
         if abs(best_tau - cur_b) >= 0.12 and best_sc >= orig_sc + 0.035:
-            new_ends[k - 1] = best_tau
+            # Phase 5.6 (`P3`): Only couple `w_{k-1}.end = best_tau` when continuous singing is
+            # acoustically established across `[s_prev, best_tau]`.
+            if existing_rest_preserves_prev_end and e_prev <= best_tau:
+                decoupled_prev_end = e_prev
+            else:
+                decoupled_prev_end = best_tau
+                if profile is not None and profile.num_frames > 4:
+                    f_chk_lo = max(
+                        0, min(profile.num_frames - 1, int(round((s_prev + 0.08) / frame_s)))
+                    )
+                    f_chk_hi = max(f_chk_lo, min(profile.num_frames, best_f))
+                    quiet_run = 0
+                    first_rest_f: int | None = None
+                    last_rest_f: int | None = None
+                    for qf in range(f_chk_lo, f_chk_hi):
+                        if profile.eff_db[qf] < profile.breath_floor_db - 1.5:
+                            quiet_run += 1
+                            if quiet_run >= 6:
+                                if first_rest_f is None:
+                                    first_rest_f = qf - 5
+                                last_rest_f = qf + 1
+                        else:
+                            quiet_run = 0
+                    if first_rest_f is not None and last_rest_f is not None:
+                        rest_onset_s = round(max(s_prev + 0.08, first_rest_f * frame_s), 3)
+                        rest_finish_s = round(last_rest_f * frame_s, 3)
+                        if e_prev <= rest_finish_s + 0.12 and e_prev <= best_tau:
+                            decoupled_prev_end = e_prev
+                        else:
+                            decoupled_prev_end = round(min(best_tau, rest_onset_s), 3)
+
+            new_ends[k - 1] = decoupled_prev_end
             new_starts[k] = best_tau
             moved_any = True
 

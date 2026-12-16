@@ -1123,6 +1123,80 @@ def extract_label_free_acoustic_profile(
     return prof
 
 
+def resolve_alignment_vocal_pcm_16k(
+    song_dir_root: Path,
+    stem_name: str | None = "vocals.wav",
+    *,
+    lead_wav_override: Path | None = None,
+    backing_wav_override: Path | None = None,
+) -> tuple[list[float], int, bytes, str, str]:
+    """Resolve the exact 16 kHz mono PCM routed to `run_alignment` (`stages/align/__init__.py`).
+
+    Eliminates the 5-track healthy-lead / zero-choir-span routing divergence (`route_kind='vocals'`
+    when `choir_spans == []` and `stem_name != 'lead.wav'`, matching `run_alignment` 100%) and returns
+    `(samples_16k, sample_rate, wav_16bit_bytes, pcm_16k_sha256, route_kind)` so multi-aligner arms
+    cryptographically prove identical decoded PCM input.
+    """
+    import array
+    import hashlib
+    import io
+    import tempfile
+    import wave
+
+    from deepcuts.evals import _is_lead_globally_gutted
+    from deepcuts.stages.align import _build_choir_gated_wav, find_pure_backing_choir_spans
+    from deepcuts.stages.align.islands import extract_vocal_features
+
+    stems_dir = song_dir_root / "stems"
+    vocals_wav = stems_dir / "vocals.wav"
+    lead_wav = lead_wav_override if lead_wav_override is not None else (stems_dir / "lead.wav")
+    back_wav = (
+        backing_wav_override if backing_wav_override is not None else (stems_dir / "backing.wav")
+    )
+
+    route_kind = "vocals"
+    samples: list[float]
+    sr: int
+    if stem_name == "backing.wav" and back_wav.exists():
+        route_kind = "backing"
+        samples, sr = _load_mono_16k(back_wav)
+    elif stem_name == "lead.wav" and lead_wav.exists():
+        route_kind = "explicit_stem:lead.wav"
+        samples, sr = _load_mono_16k(lead_wav)
+    elif vocals_wav.exists() and lead_wav.exists() and back_wav.exists():
+        lf = extract_vocal_features(lead_wav, use_vad=False, use_f0=False)
+        bf = extract_vocal_features(back_wav, use_vad=False, use_f0=False)
+        choir_spans = find_pure_backing_choir_spans(lf.levels_db, bf.levels_db, lf.frame_s)
+        if choir_spans:
+            route_kind = "choir_gated"
+            with tempfile.TemporaryDirectory() as td:
+                gated = _build_choir_gated_wav(
+                    vocals_wav, lead_wav, choir_spans, Path(td) / "vocals_choir_gated.wav"
+                )
+                samples, sr = _load_mono_16k(gated)
+        else:
+            # Match `stages/align/__init__.py` (`run_alignment`): keep `vocals.wav` when `choir_spans` is empty!
+            is_gutted = _is_lead_globally_gutted(lf.levels_db, bf.levels_db)
+            route_kind = "vocals_gutted_lead" if is_gutted else "vocals_no_choir_spans"
+            samples, sr = _load_mono_16k(vocals_wav)
+    else:
+        samples, sr = _load_mono_16k(vocals_wav)
+
+    pcm = array.array(
+        "h",
+        (max(-32768, min(32767, int(round(s * 32767.0)))) for s in samples),
+    )
+    pcm_bytes = pcm.tobytes()
+    pcm_sha = hashlib.sha256(pcm_bytes).hexdigest()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm_bytes)
+    return (samples, sr, buf.getvalue(), pcm_sha, route_kind)
+
+
 def _maybe_attach_ctc_posteriors(
     prof: TrackAcousticProfile,
     voc_samples: list[float],
