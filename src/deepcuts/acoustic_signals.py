@@ -106,6 +106,7 @@ class TrackAcousticProfile:
     cross_stem_coherence: list[float] = field(default_factory=list)
     loud_floor_db: float = -26.0
     breath_floor_db: float = -34.0
+    ctc_char_log_posteriors: dict[str, list[float]] | None = None
 
     @property
     def num_frames(self) -> int:

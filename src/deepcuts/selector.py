@@ -1679,7 +1679,9 @@ def _extract_multi_candidate_unary_features(
     min_conf = min(confs)
     good_prov = DIRECT_NEURAL_PROVENANCE | {
         "cand_rep_dtw",
+        "cand_rep_consensus",
         "cand_periodic_structure",
+        "cand_coarse_phrase",
         "cand_detached_island",
         "cand_voicing_cp",
         "cand_joint_boundary",
@@ -1710,7 +1712,9 @@ def _extract_multi_candidate_unary_features(
         if source in {"voicing_changepoint", "joint_boundary", "detached_island", "coarse_phrase"}
         else 0.0
     )
-    is_rep = 1.0 if source in {"repetition_dtw", "periodic_structure"} else 0.0
+    is_rep = (
+        1.0 if source in {"repetition_dtw", "repetition_consensus", "periodic_structure"} else 0.0
+    )
 
     return [
         voiced_cov,
@@ -2370,6 +2374,7 @@ def is_macro_refinement_regime(generator_source: str, max_onset_shift_s: float) 
     """
     return float(max_onset_shift_s) >= MACRO_SHIFT_THRESHOLD_S or generator_source in (
         "repetition_dtw",
+        "repetition_consensus",
         "detached_island",
         "periodic_structure",
         "coarse_phrase",
@@ -3021,7 +3026,16 @@ class LearnedTwoStageSelector:
                         - 0.75 * (_logit_clamped(p_dmg) - head_obj.damage_bias)
                         + 2.20 * (e_val - head_obj.mae_bias)
                     )
-                    if regime == "macro":
+                    if src_nm == "repetition_consensus":
+                        # Intra-line multi-occurrence anchor-subspan consensus (>=2 words acoustically & rhythmically
+                        # locked to peer chorus clock): amortize single-line speculative hurdle by 1/sqrt(K).
+                        pass_gate = (
+                            p_imp >= self.macro_gate_min_prob
+                            and p_dmg <= min(self.macro_gate_max_damage, 0.66)
+                            and evidence_lift >= self.risk_gate_floor
+                        )
+                        sel_margin = 0.44 * self.macro_selection_margin
+                    elif regime == "macro":
                         pass_gate = (
                             p_imp >= self.macro_gate_min_prob
                             and p_dmg <= self.macro_gate_max_damage
@@ -3043,6 +3057,22 @@ class LearnedTwoStageSelector:
                     else:
                         r_row.append(False)
                         row_u.append(_NEG_INF)
+
+                # Whole-line macro rescue precedence: when a whole-line jump (`repetition_dtw`,
+                # `coarse_phrase`, `detached_island`) already cleared its full un-discounted margin
+                # (`row_u > parent_u`), require intra-line `repetition_consensus` to compete without
+                # a margin handicap so it never traps a displaced line on the wrong vocal island.
+                has_confident_whole_jump = any(
+                    snm in ("repetition_dtw", "coarse_phrase", "detached_island")
+                    and row_u[ci_w] > parent_u
+                    for ci_w, (snm, _lf_w, _pd_w, _sm_w) in li_lifts.items()
+                )
+                if has_confident_whole_jump:
+                    full_m = self.macro_selection_margin + extra_af
+                    for ci_c, (snm_c, lf_c, pd_c, _sm_c) in list(li_lifts.items()):
+                        if snm_c == "repetition_consensus" and r_row[ci_c]:
+                            li_lifts[ci_c] = (snm_c, lf_c, pd_c, full_m)
+                            row_u[ci_c] = parent_u + 0.45 * (lf_c - full_m)
 
             parent_mask.append(p_row)
             risk_mask.append(r_row)
@@ -3086,13 +3116,8 @@ class LearnedTwoStageSelector:
                 blk_max = max(blk_lifts)
                 blk_min = min(blk_lifts)
                 ref_margin = blk_entries[0][5]
-                has_coupled_backing = any(
-                    w.role == "backing"
-                    for w in graph.candidate_line(b_start, int(per_ci_by_line[b_start])).words  # type: ignore[arg-type]
-                )
                 if (
-                    has_coupled_backing
-                    and blk_mean >= 0.85
+                    blk_mean >= 0.85
                     and blk_max >= 0.70 * ref_margin
                     and blk_min >= -0.35
                     and all(
@@ -3303,10 +3328,14 @@ class FrozenSelectorBundle:
             "enable_51a_musical_structure",
             "enable_51b_coarse_phrase",
         }
+        req_gen_keys_v53 = req_gen_keys_v52 | {
+            "enable_53_repetition_consensus",
+        }
         gen_raw = doc.get("generator_config")
         if not isinstance(gen_raw, dict) or set(gen_raw.keys()) not in (
             req_gen_keys_v2,
             req_gen_keys_v52,
+            req_gen_keys_v53,
         ):
             raise DeepcutsError("Frozen selector bundle generator_config keys mismatch")
 

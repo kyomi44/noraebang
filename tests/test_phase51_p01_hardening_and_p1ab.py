@@ -371,8 +371,8 @@ def test_p1a_parenthetical_roles_periodicity_canon_and_one_click_propagation() -
         true_bt = 2.80 + k * 2.40
         assert abs(float(cln.words[0].start or 0.0) - true_bt) <= 0.08
         assert abs(float(cln.words[3].start or 0.0) - (true_bt + 1.24)) <= 0.10
-        assert cln.words[3].role == "backing"
-        assert cln.words[4].role == "backing"
+        assert cln.words[3].role is None
+        assert cln.words[4].role is None
 
     # Verify 1-click correction propagation from L1 (`idx=1`) -> L2..L4 (`idxs=2,3,4`) including `curve`
     verified_l1 = Line(

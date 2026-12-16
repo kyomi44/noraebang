@@ -356,7 +356,7 @@ def _line_duration_and_canyon_health(
             dur_plaus -= 0.35
         elif wd < min(0.38, 0.55 * exp_w):
             dur_plaus -= min(0.65, (0.55 * exp_w - wd) / 0.24)
-        has_clause_hold = w.text.endswith((",", ";", ":", "—", "-")) or (
+        has_clause_hold = w.text.rstrip(")]\"'").endswith((",", ";", ":", "—", "-")) or (
             kw + 1 < len(timed) and is_nonlexical_word(timed[kw + 1].text)
         )
         cap = (
@@ -369,7 +369,9 @@ def _line_duration_and_canyon_health(
         if kw > 0 and not all_nonlex:
             prev_w = timed[kw - 1]
             intra_gap = float(w.start) - float(prev_w.end)  # type: ignore[arg-type]
-            max_gap = 1.35 if prev_w.text.endswith((",", ";", ":", "—", "-")) else 0.65
+            max_gap = (
+                1.35 if prev_w.text.rstrip(")]\"'").endswith((",", ";", ":", "—", "-")) else 0.65
+            )
             if intra_gap > max_gap and not is_nonlexical_word(prev_w.text):
                 dur_plaus -= min(2.5, (intra_gap - max_gap) / 0.8)
     if len(timed) >= 3 and not all_nonlex:
@@ -508,7 +510,7 @@ def extract_parent_relative_refinement_features(
     # 4) Generator-specific confidence (consumes `cand.generator_score` directly without saturation!)
     src = str(cand.source)
     raw_gs = max(0.0, float(cand.generator_score))
-    if src in ("repetition_dtw", "periodic_structure"):
+    if src in ("repetition_dtw", "repetition_consensus", "periodic_structure"):
         gen_conf = min(2.5, raw_gs / 0.95)
     elif src in ("detached_island", "coarse_phrase"):
         gen_conf = min(2.5, raw_gs / 0.80)
@@ -547,10 +549,8 @@ def extract_parent_relative_refinement_features(
                 elif c_span >= 1.50 and c_prev_d < 0.36:
                     cp_c *= 0.38
             cp_diffs.append(cp_c - cp_p)
-            is_polyphonic_backing_entry = c_ws[k].role == "backing" or c_ws[
-                k
-            ].text.strip().startswith(("(", "["))
-            if is_int and abs(c_on - p_on) >= 0.02 and not is_polyphonic_backing_entry:
+            is_vocable_response_entry = is_nonlexical_word(c_ws[k].text)
+            if is_int and abs(c_on - p_on) >= 0.02 and not is_vocable_response_entry:
                 cf = prof.frame_at(c_on)
                 local_mel = max(prof.melisma_score[max(0, cf - 2) : min(n_f, cf + 3)])
                 mel_hazard = max(mel_hazard, local_mel)
@@ -616,7 +616,7 @@ def extract_parent_relative_refinement_features(
         round(delta_cov_rec, 5),
         round(delta_health, 5),
         round(mel_hazard, 5),
-        1.0 if src in ("repetition_dtw", "periodic_structure") else 0.0,
+        1.0 if src in ("repetition_dtw", "repetition_consensus", "periodic_structure") else 0.0,
         1.0 if src == "detached_island" else 0.0,
         1.0 if src == "voicing_changepoint" else 0.0,
         1.0 if src == "joint_boundary" else 0.0,

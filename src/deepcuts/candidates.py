@@ -700,7 +700,9 @@ def generate_detached_island_candidates(
                 if m_words == 1:
                     new_starts[0] = first_pre_s
                 else:
-                    has_clause_punc = ln.words[idxs[0]].text.endswith((",", ";", ":", "—", "-"))
+                    has_clause_punc = (
+                        ln.words[idxs[0]].text.rstrip(")]\"'").endswith((",", ";", ":", "—", "-"))
+                    )
                     max_intra_gap_s = 1.35 if has_clause_punc else 0.65
                     if new_starts[1] - pre_islands[0][1] > max_intra_gap_s:
                         continue
@@ -1413,6 +1415,7 @@ def generate_song_line_candidates(
     enable_41d_joint_boundary: bool = True,
     enable_51a_musical_structure: bool = False,
     enable_51b_coarse_phrase: bool = False,
+    enable_53_repetition_consensus: bool = False,
     has_machine_anchors: bool = True,
 ) -> list[list[LineCandidate]]:
     """Build the `$K_i$-candidate` list for every line `0..L-1` of a song.
@@ -1442,6 +1445,14 @@ def generate_song_line_candidates(
     if enable_41a_repetition:
         stage_maps.append(
             generate_repetition_dtw_candidates(
+                cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
+            )
+        )
+    if enable_53_repetition_consensus:
+        from deepcuts.musical_structure import generate_repetition_consensus_candidates
+
+        stage_maps.append(
+            generate_repetition_consensus_candidates(  # type: ignore[arg-type]
                 cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
             )
         )

@@ -510,7 +510,7 @@ _VOWEL_CHARS = set("aeiouy")
 
 @dataclass(frozen=True)
 class PhoneticSpanVerification:
-    """Independent acoustic-phonetic & cross-stem isolation summary for a timed `Line`."""
+    """Independent acoustic-phonetic, sequential trajectory, CTC posterior & cross-stem summary for a timed `Line`."""
 
     voiced_word_coverage: float
     mean_sbr: float
@@ -520,6 +520,243 @@ class PhoneticSpanVerification:
     syllable_nucleus_agreement: float
     error_silence_canyons: int
     composite_score: float
+    phonetic_sequence_score: float = 0.5
+    neural_ctc_score: float | None = None
+
+
+def _sigmoid_clamped(x: float) -> float:
+    if x >= 12.0:
+        return 1.0
+    if x <= -12.0:
+        return 0.0
+    return 1.0 / (1.0 + math.exp(-x))
+
+
+def _word_broad_phoneme_segments(raw_text: str) -> list[int]:
+    """Map alphabetic text into ordered 4-class broad articulatory segments (role/parenthesis invariant):
+    `0` = `SIB` (high-freq fricative), `1` = `STOP` (plosive/affricate),
+    `2` = `OPEN_V` (high-F1 open/mid vowel), `3` = `CLOSE_N` (low-F1 close vowel / nasal / sonorant).
+    """
+    alpha = "".join(ch for ch in raw_text.lower() if ch.isalpha())
+    if not alpha:
+        return []
+    segs: list[int] = []
+    i = 0
+    n = len(alpha)
+    while i < n:
+        two = alpha[i : i + 2]
+        if two in ("sh", "ch", "th", "ph", "ss"):
+            segs.append(0)
+            i += 2
+            continue
+        if two in ("ee", "oo", "ea", "ng", "ll", "mm", "nn"):
+            segs.append(3)
+            i += 2
+            continue
+        if two in ("ar", "or", "aw", "ow", "ou", "aa", "ah", "oh", "ai", "ay"):
+            segs.append(2)
+            i += 2
+            continue
+        ch = alpha[i]
+        nxt = alpha[i + 1] if i + 1 < n else ""
+        is_open_i = ch == "i" and (
+            alpha[i : i + 3] == "igh" or (i + 2 < n and nxt not in "aeiou" and alpha[i + 2] == "e")
+        )
+        is_open_u = ch == "u" and i > 0 and i + 1 < n and nxt not in "aeiouw"
+        if ch in "szxf" or (ch == "c" and nxt in "eiy"):
+            segs.append(0)
+        elif ch in "ptkbdgqj" or ch == "c":
+            segs.append(1)
+        elif ch in "ao" or is_open_i or is_open_u:
+            segs.append(2)
+        else:
+            segs.append(3)
+        i += 1
+    # Collapse consecutive identical broad classes so duration allocation reflects distinct gestures
+    dedup: list[int] = []
+    for c in segs:
+        if not dedup or dedup[-1] != c:
+            dedup.append(c)
+    return dedup
+
+
+def _compute_phonetic_trajectory_agreement(
+    line: Line,
+    idxs: list[int],
+    profile: TrackAcousticProfile,
+) -> float:
+    """Compare expected 4-class broad-phoneme sequence across `line` against observed 20ms
+    spectral-band (`F1`/`F2`), sibilant, harmonicity, and articulatory-flux trajectories.
+    """
+    n_f = profile.num_frames
+    exp_seq: list[tuple[float, float, float, float]] = []
+    obs_seq: list[tuple[float, float, float, float]] = []
+
+    for wi in idxs:
+        w = line.words[wi]
+        wa = profile.frame_at(float(w.start))  # type: ignore[arg-type]
+        wb = max(wa + 1, min(n_f, profile.frame_at(float(w.end))))  # type: ignore[arg-type]
+        segs = _word_broad_phoneme_segments(w.text)
+        if not segs:
+            continue
+        # Weight vowels heavier in sustained singing frames than brief onset consonants
+        weights = [0.55 if c in (0, 1) else 1.35 for c in segs]
+        tot_w = sum(weights)
+        cum: list[float] = []
+        acc = 0.0
+        for wt in weights:
+            acc += wt / tot_w
+            cum.append(acc)
+
+        dur_f = max(1, wb - wa)
+        for rel_f in range(dur_f):
+            f = min(n_f - 1, wa + rel_f)
+            pos = (rel_f + 0.5) / dur_f
+            seg_idx = 0
+            while seg_idx < len(cum) - 1 and pos > cum[seg_idx]:
+                seg_idx += 1
+            cls_id = segs[seg_idx]
+            e_vec = (
+                1.0 if cls_id == 0 else 0.0,
+                1.0 if cls_id == 1 else 0.0,
+                1.0 if cls_id == 2 else 0.0,
+                1.0 if cls_id == 3 else 0.0,
+            )
+            exp_seq.append(e_vec)
+
+            sib_v = min(
+                1.0, (profile.sibilant_ratio[f] if f < len(profile.sibilant_ratio) else 0.0) / 0.25
+            )
+            harm_v = profile.harmonicity[f] if f < len(profile.harmonicity) else 0.5
+            flux_v = profile.articulatory_flux[f] if f < len(profile.articulatory_flux) else 0.0
+            stop_v = min(1.0, max(0.0, 0.58 * flux_v + 0.42 * max(0.0, 0.85 - harm_v)))
+            if f < len(profile.band_db) and len(profile.band_db[f]) >= 5:
+                b1 = profile.band_db[f][1]  # 220-480 Hz (low F1 / nasal murmur)
+                b2 = profile.band_db[f][2]  # 480-950 Hz (open vowel F1)
+                b3 = profile.band_db[f][3]  # 950-1650 Hz (open/mid F1-F2)
+                b4 = profile.band_db[f][4]  # 1650-2700 Hz (front F2)
+                open_v = _sigmoid_clamped(((0.7 * b2 + 0.3 * b3) - b1 - 0.5) / 4.2) * (
+                    0.30 + 0.70 * harm_v
+                )
+                close_v = _sigmoid_clamped(((0.65 * b1 + 0.35 * b4) - b2 + 1.0) / 4.2) * (
+                    0.30 + 0.70 * harm_v
+                )
+            else:
+                open_v = 0.5 * harm_v
+                close_v = 0.5 * harm_v
+            aud_gate = (
+                1.0 if profile.eff_db[f] >= profile.breath_floor_db - 2.0 else 0.20
+            ) * profile.sbr_weights[f]
+            obs_seq.append(
+                (
+                    sib_v * max(0.35, profile.sbr_weights[f]),
+                    stop_v * max(0.35, profile.sbr_weights[f]),
+                    open_v * aud_gate,
+                    close_v * aud_gate,
+                )
+            )
+
+    m_frames = len(exp_seq)
+    if m_frames < 3:
+        return 0.5
+
+    # 1) Class-balanced phonetic realization across every phoneme class expected in `line`
+    class_realizations: list[float] = []
+    for c in range(4):
+        c_vals = [obs_seq[t][c] for t in range(m_frames) if exp_seq[t][c] > 0.5]
+        if c_vals:
+            class_realizations.append(min(1.0, (sum(c_vals) / len(c_vals)) / 0.48))
+    pos_match = sum(class_realizations) / len(class_realizations) if class_realizations else 0.5
+
+    # 2) Centered temporal trajectory correlation across channels with genuine phonetic transitions
+    corrs: list[float] = []
+    for c in range(4):
+        ec = [exp_seq[t][c] for t in range(m_frames)]
+        em = sum(ec) / m_frames
+        ev = [v - em for v in ec]
+        e_norm = math.sqrt(sum(v * v for v in ev))
+        if e_norm < 0.35:
+            continue
+        oc = [obs_seq[t][c] for t in range(m_frames)]
+        om = sum(oc) / m_frames
+        ov = [v - om for v in oc]
+        o_norm = math.sqrt(sum(v * v for v in ov))
+        if o_norm < 1e-4:
+            corrs.append(-0.35)
+        else:
+            r = sum(a * b for a, b in zip(ev, ov, strict=True)) / (e_norm * o_norm)
+            corrs.append(max(-1.0, min(1.0, r)))
+
+    seq_corr_01 = (0.5 * (sum(corrs) / len(corrs) + 1.0)) if corrs else pos_match
+    return max(0.0, min(1.0, 0.55 * pos_match + 0.45 * seq_corr_01))
+
+
+def compute_ctc_span_character_posterior(
+    line: Line,
+    ctc_char_log_posteriors: dict[str, list[float]],
+    frame_s: float,
+) -> float | None:
+    """Compute monotonic CTC character-alignment posterior (`[0, 1]`) for `line` over its `[s0, e1]` span.
+
+    `ctc_char_log_posteriors` maps lowercase characters `'a'..'z'` (plus optional `' '` / `'_'` blank)
+    to per-frame log-probabilities at `frame_s` resolution.
+    """
+    idxs = _timed_idxs(line)
+    if not idxs or not ctc_char_log_posteriors or frame_s <= 0.0:
+        return None
+    sample_col = next(iter(ctc_char_log_posteriors.values()), [])
+    n_f = len(sample_col)
+    if n_f < 2:
+        return None
+
+    chars = [
+        ch
+        for wi in idxs
+        for ch in line.words[wi].text.lower()
+        if ch.isalpha() and ch in ctc_char_log_posteriors
+    ]
+    if not chars:
+        return None
+
+    s0, e1 = _bounds(line)
+    fa = max(0, min(n_f - 1, int(round(s0 / frame_s))))
+    fb = max(fa + 1, min(n_f, int(round(e1 / frame_s))))
+    span_f = fb - fa
+    m_ch = len(chars)
+    blank_col = ctc_char_log_posteriors.get("_") or ctc_char_log_posteriors.get("<blank>")
+
+    # Monotonic character sequence Viterbi DP across `[fa .. fb)` allowing blanks/holds between characters
+    neg_inf = -1e12
+    dp_prev = [neg_inf] * span_f
+    c0_col = ctc_char_log_posteriors[chars[0]]
+    run_blank = 0.0
+    for t in range(span_f):
+        lp = max(-12.0, float(c0_col[fa + t]))
+        dp_prev[t] = run_blank + lp
+        b_lp = max(-8.0, float(blank_col[fa + t])) if blank_col is not None else -0.35
+        run_blank += 0.25 * b_lp
+
+    for ci in range(1, m_ch):
+        col = ctc_char_log_posteriors[chars[ci]]
+        prev_col = ctc_char_log_posteriors[chars[ci - 1]]
+        dp_cur = [neg_inf] * span_f
+        best_so_far = neg_inf
+        for t in range(span_f):
+            lp = max(-12.0, float(col[fa + t]))
+            stay = dp_cur[t - 1] + 0.35 * lp if t > 0 else neg_inf
+            adv = best_so_far + lp
+            dp_cur[t] = max(stay, adv)
+            if dp_prev[t] > best_so_far:
+                best_so_far = dp_prev[t]
+            else:
+                b_lp = float(blank_col[fa + t]) if blank_col is not None else -6.0
+                hold_lp = max(-8.0, float(prev_col[fa + t]), b_lp)
+                best_so_far += 0.15 * hold_lp
+        dp_prev = dp_cur
+
+    best_lp = max(dp_prev)
+    mean_char_lp = best_lp / max(1.0, m_ch + 0.25 * max(0, span_f - m_ch))
+    return round(max(0.0, min(1.0, math.exp(max(-10.0, min(0.0, mean_char_lp))))), 4)
 
 
 def _word_manner_expectations(raw_text: str) -> tuple[bool, bool, bool, bool]:
@@ -710,13 +947,24 @@ def compute_span_phonetic_verification(
     )
     isolation = max(0.0, min(1.0, 1.15 * mean_sbr * (1.0 - 0.55 * mean_coh)))
     canyon_pen = min(0.35, 0.20 * err_canyons)
-    comp = max(
-        0.0,
-        min(
-            1.0,
-            0.30 * v_word_cov + 0.25 * manner_sc + 0.20 * syl_agree + 0.25 * isolation - canyon_pen,
-        ),
+    phon_seq_sc = _compute_phonetic_trajectory_agreement(line, idxs, profile)
+    ctc_post = getattr(profile, "ctc_char_log_posteriors", None)
+    neural_ctc_sc = (
+        compute_ctc_span_character_posterior(line, ctc_post, profile.frame_s)
+        if ctc_post is not None
+        else None
     )
+    acoustic_comp = (
+        0.27 * v_word_cov
+        + 0.21 * manner_sc
+        + 0.14 * phon_seq_sc
+        + 0.16 * syl_agree
+        + 0.22 * isolation
+        - canyon_pen
+    )
+    if neural_ctc_sc is not None:
+        acoustic_comp = 0.72 * acoustic_comp + 0.28 * neural_ctc_sc
+    comp = max(0.0, min(1.0, acoustic_comp))
     return PhoneticSpanVerification(
         voiced_word_coverage=round(v_word_cov, 4),
         mean_sbr=round(mean_sbr, 4),
@@ -726,6 +974,8 @@ def compute_span_phonetic_verification(
         syllable_nucleus_agreement=round(syl_agree, 4),
         error_silence_canyons=err_canyons,
         composite_score=round(comp, 4),
+        phonetic_sequence_score=round(phon_seq_sc, 4),
+        neural_ctc_score=neural_ctc_sc,
     )
 
 
@@ -810,7 +1060,11 @@ def verify_coarse_jump_phonetic_plausibility(
     if not all_nonlex and cand_ver.voiced_f0_fraction < 0.22 and cand_ver.mean_sbr < 0.65:
         return (False, 0.0)
     min_word_cov = 0.55 if all_nonlex else 0.72
-    if cand_ver.voiced_word_coverage < min_word_cov or cand_ver.composite_score < 0.50:
+    if cand_ver.voiced_word_coverage < min_word_cov or cand_ver.composite_score < 0.48:
+        return (False, 0.0)
+    if not all_nonlex and cand_ver.phonetic_sequence_score < 0.28:
+        return (False, 0.0)
+    if cand_ver.neural_ctc_score is not None and cand_ver.neural_ctc_score < 0.22:
         return (False, 0.0)
 
     # Assess whether `base_line` is already acoustically & structurally healthy
@@ -883,6 +1137,12 @@ def verify_coarse_jump_phonetic_plausibility(
         if phon_delta < req_delta:
             return (False, 0.0)
         if cand_ver.manner_articulation_score < base_ver.manner_articulation_score - 0.05:
+            return (False, 0.0)
+        if (
+            cand_ver.neural_ctc_score is not None
+            and base_ver.neural_ctc_score is not None
+            and cand_ver.neural_ctc_score < base_ver.neural_ctc_score - 0.06
+        ):
             return (False, 0.0)
     else:
         # Defective base line (silent onset, canyon, low SBR, or crushed words): accept whenever
