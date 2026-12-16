@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "locked_at": "2026-12-15",
+  "policy": "Phase 4.3 sealed blind generalization holdouts. Human reference word clips were ear-verified and frozen prior to generating or revealing any Phase 4.25/4.3 selector predictions. Dean Blunt & Elias Rønnenfelt - 1 replaced Dog Is Dead - Teenage Daughter pre-inference because the human annotator was unfamiliar with Teenage Daughter.",
+  "holdouts": [
+    {
+      "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
+      "category": "live_raspy_unseen_composition",
+      "reason": "Live raspy Carnegie Hall performance from a composition outside the 5-track DEV suite (with uncorrected pre-audit machine LRC anchors)."
+    },
+    {
+      "song": "Dean Blunt & Elias Rønnenfelt - 1",
+      "category": "studio_unseen_artist_anchor_free",
+      "reason": "Different artist and studio production outside the 5-track DEV suite (anchor-free plain lyrics regime)."
+    }
+  ]
+}

@@ -71,6 +71,7 @@ DEFAULT_BLIND_PRED = DEFAULT_OUT_DIR / "blind_holdouts_predictions.json"
 DEFAULT_LEDGER = DEFAULT_OUT_DIR / "phase43_ledger.json"
 DEFAULT_README = DEFAULT_OUT_DIR / "README.md"
 DEFAULT_BUNDLE = REPO_ROOT / "evals" / "models" / "phase425_two_stage_selector_frozen.json"
+DEFAULT_BLIND_EVALS_ROOT = REPO_ROOT / "evals" / "phase43_blind"
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -538,7 +539,7 @@ def score_sealed_phase43(
     jamendo_pred_path: Path = DEFAULT_JAMENDO_PRED,
     blind_pred_path: Path = DEFAULT_BLIND_PRED,
     ledger_out: Path = DEFAULT_LEDGER,
-    evals_root: Path = REPO_ROOT / "evals",
+    evals_root: Path = DEFAULT_BLIND_EVALS_ROOT,
 ) -> dict[str, object]:
     """Unseal and score JamendoLyrics (20 EN songs) + 2 Blind Holdouts together once all seals pass."""
     import math
@@ -551,6 +552,8 @@ def score_sealed_phase43(
 
     # 1. Fetch JamendoLyrics word annotations ONLY now after seals are verified
     j_per_track: dict[str, dict[str, object]] = {}
+    j_all_ae_cold: list[float] = []
+    j_all_ae_sel: list[float] = []
     for stem_id, tr in sorted(j_doc["tracks"].items()):  # type: ignore[union-attr]
         w_resp = httpx.get(
             f"{HF_JAMENDO_BASE}/lyrics/{stem_id}.words.txt", follow_redirects=True, timeout=30.0
@@ -580,9 +583,66 @@ def score_sealed_phase43(
             ref_words.append((w_tok, s_val, e_val))
         c_sc = _score_jamendo_words(tr["cold_lines"], ref_words)
         s_sc = _score_jamendo_words(tr["lines"], ref_words)
+        j_all_ae_cold.extend(c_sc["ae_ms_list"])  # type: ignore[arg-type]
+        j_all_ae_sel.extend(s_sc["ae_ms_list"])  # type: ignore[arg-type]
         del c_sc["ae_ms_list"]
         del s_sc["ae_ms_list"]
-        j_per_track[stem_id] = {"cold": c_sc, "selector": s_sc}
+        j_per_track[stem_id] = {
+            "artist": tr.get("artist"),
+            "title": tr.get("title"),
+            "genre": tr.get("genre"),
+            "cold": c_sc,
+            "selector": s_sc,
+        }
+
+    def _agg_jamendo(key: str, all_ae: list[float]) -> dict[str, object]:
+        ntr = len(j_per_track)
+        nw = len(all_ae)
+        h100 = sum(int(v[key]["hits_100ms"]) for v in j_per_track.values())  # type: ignore[index]
+        h200 = sum(int(v[key]["hits_200ms"]) for v in j_per_track.values())  # type: ignore[index]
+        h300 = sum(int(v[key]["hits_300ms"]) for v in j_per_track.values())  # type: ignore[index]
+        gt1s = sum(int(v[key]["errors_gt_1s"]) for v in j_per_track.values())  # type: ignore[index]
+        ov = sum(int(v[key]["overlaps"]) for v in j_per_track.values())  # type: ignore[index]
+        ae_s = sorted(all_ae)
+        p_med = ae_s[nw // 2] if nw % 2 == 1 else 0.5 * (ae_s[nw // 2 - 1] + ae_s[nw // 2])
+        return {
+            "track_count": ntr,
+            "word_count": nw,
+            "hits_100ms": h100,
+            "hits_200ms": h200,
+            "hits_300ms": h300,
+            "pooled_pco_100ms": round(100.0 * h100 / nw, 2),
+            "pooled_pco_200ms": round(100.0 * h200 / nw, 2),
+            "pooled_pco_300ms": round(100.0 * h300 / nw, 2),
+            "pooled_median_ae_ms": round(p_med, 1),
+            "pooled_onset_mae_ms": round(sum(all_ae) / nw, 1),
+            "macro_pco_100ms": round(
+                sum(float(v[key]["pco_100ms"]) for v in j_per_track.values()) / ntr,
+                2,  # type: ignore[index]
+            ),
+            "macro_pco_200ms": round(
+                sum(float(v[key]["pco_200ms"]) for v in j_per_track.values()) / ntr,
+                2,  # type: ignore[index]
+            ),
+            "macro_pco_300ms": round(
+                sum(float(v[key]["pco_300ms"]) for v in j_per_track.values()) / ntr,
+                2,  # type: ignore[index]
+            ),
+            "macro_median_ae_ms": round(
+                sum(float(v[key]["median_ae_ms"]) for v in j_per_track.values()) / ntr,
+                1,  # type: ignore[index]
+            ),
+            "macro_onset_mae_ms": round(
+                sum(float(v[key]["onset_mae_ms"]) for v in j_per_track.values()) / ntr,
+                1,  # type: ignore[index]
+            ),
+            "macro_eol_offset_mae_ms": round(
+                sum(float(v[key]["eol_offset_mae_ms"]) for v in j_per_track.values()) / ntr,
+                1,  # type: ignore[index]
+            ),
+            "errors_gt_1s": gt1s,
+            "overlaps": ov,
+        }
 
     # 2. Score both blind holdouts against frozen ear_verified word_clips
     b_per_track: dict[str, dict[str, object]] = {}
@@ -603,7 +663,15 @@ def score_sealed_phase43(
             if smeta.get("anchored_lines")
             else None
         )
+        gt_onsets = [float(w[1]) for ln in clip["lines"] for w in ln["words"]]
+        sel_onsets = [float(w.start) for ln in sel_lines for w in ln.words]  # type: ignore[arg-type]
+        sel_gt1s = sum(
+            1 for p, g in zip(sel_onsets, gt_onsets, strict=True) if abs(p - g) > 1.0 + 1e-6
+        )
         b_per_track[sname] = {
+            "has_machine_anchors": bool(smeta.get("has_machine_anchors", False)),
+            "chosen_sources": smeta.get("chosen_sources", []),
+            "total_candidates": smeta.get("total_candidates"),
             "selector": {
                 "word_count": sel_rep.word_count,
                 "pco_100ms": sel_rep.pco_100ms,
@@ -612,15 +680,30 @@ def score_sealed_phase43(
                 "median_ae_ms": sel_rep.median_ae_ms,
                 "onset_mae_ms": sel_rep.onset_mae_ms,
                 "offset_mae_ms": sel_rep.offset_mae_ms,
+                "errors_gt_1s": sel_gt1s,
                 "passed_integrity": sel_rep.passed_integrity,
             },
             "cold": (
-                {"pco_100ms": c_rep.pco_100ms, "onset_mae_ms": c_rep.onset_mae_ms}
+                {
+                    "pco_100ms": c_rep.pco_100ms,
+                    "pco_200ms": c_rep.pco_200ms,
+                    "pco_300ms": c_rep.pco_300ms,
+                    "median_ae_ms": c_rep.median_ae_ms,
+                    "onset_mae_ms": c_rep.onset_mae_ms,
+                    "offset_mae_ms": c_rep.offset_mae_ms,
+                }
                 if c_rep
                 else None
             ),
             "anchored": (
-                {"pco_100ms": a_rep.pco_100ms, "onset_mae_ms": a_rep.onset_mae_ms}
+                {
+                    "pco_100ms": a_rep.pco_100ms,
+                    "pco_200ms": a_rep.pco_200ms,
+                    "pco_300ms": a_rep.pco_300ms,
+                    "median_ae_ms": a_rep.median_ae_ms,
+                    "onset_mae_ms": a_rep.onset_mae_ms,
+                    "offset_mae_ms": a_rep.offset_mae_ms,
+                }
                 if a_rep
                 else None
             ),
@@ -630,8 +713,18 @@ def score_sealed_phase43(
         "phase": "4.3",
         "unsealed_at_utc": dt.datetime.now(dt.UTC).isoformat(),
         "selector_bundle": j_doc["selector_bundle"],
-        "jamendolyrics_en": {"track_count": len(j_per_track), "per_track": j_per_track},
-        "blind_holdouts": {"track_count": len(b_per_track), "per_track": b_per_track},
+        "jamendolyrics_en": {
+            "track_count": len(j_per_track),
+            "summary": {
+                "cold": _agg_jamendo("cold", j_all_ae_cold),
+                "selector": _agg_jamendo("selector", j_all_ae_sel),
+            },
+            "per_track": j_per_track,
+        },
+        "blind_holdouts": {
+            "track_count": len(b_per_track),
+            "per_track": b_per_track,
+        },
     }
     _atomic_write_json(ledger_out, ledger)
     return ledger
@@ -656,6 +749,7 @@ def main() -> None:
     )
     p_bh.add_argument("--out", type=Path, default=DEFAULT_BLIND_PRED)
     p_bh.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE)
+    p_bh.add_argument("--evals-root", type=Path, default=DEFAULT_BLIND_EVALS_ROOT)
     p_bh.add_argument("--overwrite", action="store_true")
 
     p_sc = sub.add_parser(
@@ -664,6 +758,7 @@ def main() -> None:
     )
     p_sc.add_argument("--jamendo", type=Path, default=DEFAULT_JAMENDO_PRED)
     p_sc.add_argument("--blind", type=Path, default=DEFAULT_BLIND_PRED)
+    p_sc.add_argument("--evals-root", type=Path, default=DEFAULT_BLIND_EVALS_ROOT)
     p_sc.add_argument("--out", type=Path, default=DEFAULT_LEDGER)
 
     args = parser.parse_args()
@@ -675,7 +770,9 @@ def main() -> None:
             overwrite=args.overwrite,
         )
     elif args.cmd == "generate-blind-holdouts":
-        cfg = load_config()
+        cfg = load_config().model_copy(deep=True)
+        cfg.compute = "modal"  # type: ignore[assignment]
+        init_modal_worker(cfg)
         payload, ok = run_blind_holdout(
             cfg,
             args.out,
@@ -683,7 +780,7 @@ def main() -> None:
             selector_bundle_path=args.bundle,
             unlock_holdouts=True,
             overwrite=args.overwrite,
-            evals_root=REPO_ROOT / "evals",
+            evals_root=args.evals_root,
         )
         if not ok:
             raise DeepcutsError("Blind holdout generation failed integrity checks")
@@ -692,11 +789,15 @@ def main() -> None:
             flush=True,
         )
     elif args.cmd == "score-sealed":
-        score_sealed_phase43(
+        ledger = score_sealed_phase43(
             jamendo_pred_path=args.jamendo,
             blind_pred_path=args.blind,
             ledger_out=args.out,
+            evals_root=args.evals_root,
         )
+        print(f"[Phase 4.3] Unsealed & scored Phase 4.3 ledger -> {args.out}", flush=True)
+        print(json.dumps(ledger["jamendolyrics_en"]["summary"], indent=2), flush=True)  # type: ignore[index]
+        print(json.dumps(ledger["blind_holdouts"], indent=2), flush=True)
 
 
 if __name__ == "__main__":
