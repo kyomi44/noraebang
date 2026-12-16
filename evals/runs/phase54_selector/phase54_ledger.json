@@ -11,8 +11,8 @@
     "path": "evals/models/phase54_two_stage_selector_frozen.json",
     "schema_version": 2,
     "trained_parent_git_commit": "2d969b6",
-    "selector_pipeline_code_sha256": "aa7a5c9fccf549a0e4c15d1f144808b9403e7a8697fb168a8ca21befc88b50c8",
-    "bundle_sha256": "ab5a107a4bea80da17ad9e412439518c143d54dde76fa2cdf80cc29818546c76",
+    "selector_pipeline_code_sha256": "f3ec155f1e9fa8a24204f77887fb06beb65ccc8d5b3d2460eac389c6f5ee1f3e",
+    "bundle_sha256": "742c9093dc8d25c184d200154edea1226d4ac04363f05f5b2bf73e8c92e39d46",
     "generator_config": {
       "enable_41a_repetition": true,
       "enable_41b_detached": true,

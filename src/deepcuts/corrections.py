@@ -38,7 +38,7 @@ from deepcuts.acoustic_signals import (
 )
 from deepcuts.candidates import LineCandidate, _lines_nearly_identical
 from deepcuts.evals import _est_word_syllables, check_silence_canyons
-from deepcuts.models import Line
+from deepcuts.models import Line, Word
 from deepcuts.stages.align.matching import is_nonlexical_word
 
 VOCALSET_CITATION = (
@@ -191,7 +191,10 @@ class LineFailureAttribution(BaseModel):
     word_count_selected: int
     word_count_verified: int
     selected_hits_100ms: int = 0
+    selected_release_hits_100ms: int = 0
+    selected_both_hits_100ms: int = 0
     best_candidate_hits_100ms: int = 0
+    best_candidate_both_hits_100ms: int = 0
     best_candidate_source: str = ""
     oracle_word_reachable_100ms: int = 0
     unreachable_words_100ms: int = 0
@@ -845,11 +848,12 @@ def classify_line_failure(
 ) -> LineFailureAttribution:
     """Classify one line into the permanent 4-bucket taxonomy:
     - `transcription`: sung words differ between machine input/output and human reference.
-    - `generation`: timing missed >100ms and no candidate in `candidate_pool` recovered the line.
-    - `selection`: timing missed >100ms, yet `candidate_pool` already contained a substantially
-      more accurate alternative that the selector failed to pick.
-    - `presentation`: every word onset was already within <=100ms, yet human review modified
-      intra-word melisma `curve`, word release/hold duration (>250ms), or `lead`/`backing` vocal role.
+    - `generation`: word onset missed >100ms or word release missed >250ms, and no candidate in
+      `candidate_pool` recovered both boundaries.
+    - `selection`: word onset missed >100ms or word release missed >250ms, yet `candidate_pool`
+      already contained a candidate recovering the timing failure that the selector failed to pick.
+    - `presentation`: every word onset was within <=100ms AND every word release was within <=250ms,
+      yet human review modified editorial `lead`/`backing` vocal role or intra-word melisma `curve`.
     - `none`: word sequence, onsets (<=100ms), offsets (<=250ms), curves, and vocal roles all approved.
     """
     m_sel = len(selected_line.words)
@@ -871,6 +875,7 @@ def classify_line_failure(
         )
 
     tol_ms = round(onset_tol_s * 1000.0, 3)
+    off_tol_ms = round(offset_tol_s * 1000.0, 3)
     pool_cands: list[LineCandidate] = [
         c for c in (candidate_pool or []) if lines_have_token_parity(c.line, verified_line)
     ]
@@ -878,6 +883,9 @@ def classify_line_failure(
         pool_cands = [LineCandidate(source="selected", base_origin="cold", line=selected_line)]
 
     sel_hits = 0
+    sel_rel_hits_100 = 0
+    sel_both_hits_100 = 0
+    sel_rel_ok_250 = 0
     sel_err_sum_s = 0.0
     max_on_s = 0.0
     max_off_s = 0.0
@@ -902,8 +910,16 @@ def classify_line_failure(
         max_on_s = max(max_on_s, on_err)
         max_off_s = max(max_off_s, off_err)
         sel_err_sum_s += on_err
-        if round(on_err * 1000.0, 3) <= tol_ms:
+        on_ok = round(on_err * 1000.0, 3) <= tol_ms
+        rel_ok_100 = round(off_err * 1000.0, 3) <= tol_ms
+        if on_ok:
             sel_hits += 1
+        if rel_ok_100:
+            sel_rel_hits_100 += 1
+        if on_ok and rel_ok_100:
+            sel_both_hits_100 += 1
+        if round(off_err * 1000.0, 3) <= off_tol_ms:
+            sel_rel_ok_250 += 1
         is_cat = round(on_err * 1000.0, 3) > 1000.0
         if is_cat:
             cat_gt_1s += 1
@@ -935,30 +951,70 @@ def classify_line_failure(
             curve_changed = True
 
     sel_mae_ms = (sel_err_sum_s / max(1, m_ver)) * 1000.0
+    max_off_ms = round(max_off_s * 1000.0, 3)
 
     best_hits = -1
+    best_both_hits_100 = 0
     best_mae_ms = float("inf")
     best_src = ""
+    best_rel_fix_src = ""
+    has_release_rescue_cand = False
+
     for c in pool_cands:
         ch = 0
+        c_both_100 = 0
+        c_rel_250 = 0
         ce_sum = 0.0
+        c_max_off_ms = 0.0
         for wi in range(m_ver):
             cw = c.line.words[wi]
             gs = float(verified_line.words[wi].start or 0.0)
+            ge = float(verified_line.words[wi].end or 0.0)
             cs = float(cw.start) if cw.start is not None else (gs + 5.0)
+            ce_end = float(cw.end) if cw.end is not None else (ge + 5.0)
             ce = abs(cs - gs)
+            ce_off = abs(ce_end - ge)
             ce_sum += ce
-            if round(ce * 1000.0, 3) <= tol_ms:
+            c_max_off_ms = max(c_max_off_ms, round(ce_off * 1000.0, 3))
+            c_on_ok = round(ce * 1000.0, 3) <= tol_ms
+            c_off_ok_100 = round(ce_off * 1000.0, 3) <= tol_ms
+            if c_on_ok:
                 ch += 1
+            if c_on_ok and c_off_ok_100:
+                c_both_100 += 1
+            if round(ce_off * 1000.0, 3) <= off_tol_ms:
+                c_rel_250 += 1
         c_mae = (ce_sum / max(1, m_ver)) * 1000.0
+        if c_both_100 > best_both_hits_100:
+            best_both_hits_100 = c_both_100
         if ch > best_hits or (ch == best_hits and c_mae < best_mae_ms):
             best_hits = ch
             best_mae_ms = c_mae
             best_src = str(c.source)
+        if ch == m_ver and max_off_ms > off_tol_ms:
+            rel_missed = m_ver - sel_rel_ok_250
+            rel_gained = max(0, c_rel_250 - sel_rel_ok_250)
+            if (
+                c_max_off_ms <= off_tol_ms
+                or (rel_missed > 0 and rel_gained >= (rel_missed + 1) // 2)
+                or (max_off_ms - c_max_off_ms) >= 250.0
+            ):
+                has_release_rescue_cand = True
+                if not best_rel_fix_src:
+                    best_rel_fix_src = str(c.source)
 
     if sel_hits == m_ver:
-        if role_changed or curve_changed or max_off_s > offset_tol_s:
-            cat: FailureCategory = "presentation"
+        if max_off_ms > off_tol_ms:
+            # Astra Phase 5.5 fix: >250ms release error is a timing failure (selection vs generation),
+            # NEVER an editorial `presentation` edit!
+            if has_release_rescue_cand:
+                cat: FailureCategory = "selection"
+                if best_rel_fix_src:
+                    best_src = best_rel_fix_src
+            else:
+                cat = "generation"
+        elif role_changed or curve_changed:
+            cat = "presentation"
         else:
             cat = "none"
     else:
@@ -981,7 +1037,10 @@ def classify_line_failure(
         word_count_selected=m_sel,
         word_count_verified=m_ver,
         selected_hits_100ms=sel_hits,
+        selected_release_hits_100ms=sel_rel_hits_100,
+        selected_both_hits_100ms=sel_both_hits_100,
         best_candidate_hits_100ms=max(0, best_hits),
+        best_candidate_both_hits_100ms=best_both_hits_100,
         best_candidate_source=best_src,
         oracle_word_reachable_100ms=m_ver - unreach_100,
         unreachable_words_100ms=unreach_100,
@@ -1558,3 +1617,230 @@ def load_external_singing_supervision(
             )
         )
     return (examples, doc.get("metadata", {}))
+
+
+def _verified_lines_from_clip_doc(clip_doc: dict[str, object]) -> list[Line]:
+    """Convert an `evals/word_clips` or `post_phase43_golden` JSON dict into `list[Line]`."""
+    out: list[Line] = []
+    for row in clip_doc.get("lines", []):  # type: ignore[union-attr]
+        words: list[Word] = []
+        for entry in row.get("words", []):
+            txt = str(entry[0])
+            s = float(entry[1])
+            e = float(entry[2])
+            role = str(entry[3]) if len(entry) >= 4 and entry[3] in ("lead", "backing") else None
+            words.append(Word(text=txt, start=s, end=e, role=role))  # type: ignore[arg-type]
+        out.append(Line(words=words))
+    return out
+
+
+def score_both_boundaries_corpus(
+    predictions_by_song: dict[str, list[Line]],
+    clips_by_song: dict[str, dict[str, object]],
+    *,
+    profiles_by_song: dict[str, TrackAcousticProfile | None] | None = None,
+    tol_ms: float = 100.0,
+) -> dict[str, object]:
+    """Compute standardized Phase 5.5 both-boundary & complete-line scoreboard across a song corpus.
+
+    Evaluates all token-matched lyric lines without silently interpolating missing (`None`) predictions:
+    any `start is None` or `end is None` word is counted in `unaligned_words` and fails `@100ms`.
+    Also separates benign karaoke legato silence-hold extensions (`>250ms` after reference release in
+    quiet/breath frames without invading the next reference word) from audible release cutoffs/invasions.
+    """
+    matched_words = 0
+    unaligned_words = 0
+    matched_lines = 0
+    skipped_transcription_lines = 0
+
+    onset_hits = 0
+    release_hits = 0
+    both_hits = 0
+    line_onset_hits = 0
+    line_both_hits = 0
+
+    onset_err_sum_s = 0.0
+    release_err_sum_s = 0.0
+    worse_err_sum_s = 0.0
+    onset_gt_1s = 0
+    release_gt_1s = 0
+    either_gt_1s = 0
+    silence_hold_ext_250 = 0
+    audible_release_err_250 = 0
+
+    per_song_macro_on: list[float] = []
+    per_song_macro_rel: list[float] = []
+    per_song_macro_both: list[float] = []
+    per_song_details: dict[str, dict[str, object]] = {}
+
+    for song_name, clip_doc in clips_by_song.items():
+        ver_lines = _verified_lines_from_clip_doc(clip_doc)
+        pred_lines = predictions_by_song.get(song_name, [])
+        prof = (profiles_by_song or {}).get(song_name)
+
+        # Flatten verified starts so we know the next reference word onset after every word
+        n_common = min(len(pred_lines), len(ver_lines))
+        s_words = 0
+        s_unaligned = 0
+        s_lines = 0
+        s_on = 0
+        s_rel = 0
+        s_both = 0
+        s_ln_both = 0
+        s_on_err_s = 0.0
+        s_rel_err_s = 0.0
+        s_on_1s = 0
+        s_rel_1s = 0
+
+        for li in range(n_common):
+            pln = pred_lines[li]
+            vln = ver_lines[li]
+            if not lines_have_token_parity(pln, vln):
+                skipped_transcription_lines += 1
+                continue
+            s_lines += 1
+            matched_lines += 1
+            all_on_ok = True
+            all_both_ok = True
+            m_w = len(vln.words)
+
+            for wi in range(m_w):
+                pw = pln.words[wi]
+                vw = vln.words[wi]
+                gs = float(vw.start or 0.0)
+                ge = float(vw.end or 0.0)
+                next_gs: float | None = None
+                if wi + 1 < m_w:
+                    next_gs = float(vln.words[wi + 1].start or 0.0)
+                elif li + 1 < len(ver_lines) and ver_lines[li + 1].words:
+                    next_gs = float(ver_lines[li + 1].words[0].start or 0.0)
+
+                s_words += 1
+                matched_words += 1
+                if pw.start is None or pw.end is None:
+                    unaligned_words += 1
+                    s_unaligned += 1
+                    all_on_ok = False
+                    all_both_ok = False
+                    continue
+
+                ps = float(pw.start)
+                pe = float(pw.end)
+                oe = abs(ps - gs)
+                re_ = abs(pe - ge)
+                we = max(oe, re_)
+                onset_err_sum_s += oe
+                release_err_sum_s += re_
+                worse_err_sum_s += we
+                s_on_err_s += oe
+                s_rel_err_s += re_
+
+                on_ok = round(oe * 1000.0, 3) <= tol_ms
+                rel_ok = round(re_ * 1000.0, 3) <= tol_ms
+                if on_ok:
+                    onset_hits += 1
+                    s_on += 1
+                else:
+                    all_on_ok = False
+                if rel_ok:
+                    release_hits += 1
+                    s_rel += 1
+                if on_ok and rel_ok:
+                    both_hits += 1
+                    s_both += 1
+                else:
+                    all_both_ok = False
+
+                on_1s = round(oe * 1000.0, 3) > 1000.0
+                rel_1s = round(re_ * 1000.0, 3) > 1000.0
+                if on_1s:
+                    onset_gt_1s += 1
+                    s_on_1s += 1
+                if rel_1s:
+                    release_gt_1s += 1
+                    s_rel_1s += 1
+                if on_1s or rel_1s:
+                    either_gt_1s += 1
+
+                if round(re_ * 1000.0, 3) > 250.0:
+                    is_benign_hold = False
+                    if (
+                        pe > ge + 0.250
+                        and (next_gs is None or pe <= next_gs + 0.02)
+                        and prof is not None
+                        and prof.num_frames > 4
+                    ):
+                        fa = max(0, min(prof.num_frames - 1, prof.frame_at(ge + 0.04)))
+                        fb = max(fa + 1, min(prof.num_frames, prof.frame_at(pe)))
+                        mean_tail_db = sum(prof.eff_db[fa:fb]) / max(1, fb - fa)
+                        if mean_tail_db <= prof.breath_floor_db + 1.5:
+                            is_benign_hold = True
+                    if is_benign_hold:
+                        silence_hold_ext_250 += 1
+                    else:
+                        audible_release_err_250 += 1
+
+            if all_on_ok:
+                line_onset_hits += 1
+            if all_both_ok:
+                line_both_hits += 1
+                s_ln_both += 1
+
+        skipped_transcription_lines += abs(len(pred_lines) - len(ver_lines))
+        if s_words > 0:
+            per_song_macro_on.append(100.0 * s_on / s_words)
+            per_song_macro_rel.append(100.0 * s_rel / s_words)
+            per_song_macro_both.append(100.0 * s_both / s_words)
+        aligned_s_words = max(1, s_words - s_unaligned)
+        per_song_details[song_name] = {
+            "matched_words": s_words,
+            "unaligned_words": s_unaligned,
+            "matched_lines": s_lines,
+            "onsets_100ms_hits": s_on,
+            "onsets_100ms_pct": round(100.0 * s_on / max(1, s_words), 2),
+            "releases_100ms_hits": s_rel,
+            "releases_100ms_pct": round(100.0 * s_rel / max(1, s_words), 2),
+            "both_100ms_hits": s_both,
+            "both_100ms_pct": round(100.0 * s_both / max(1, s_words), 2),
+            "entire_line_both_100ms_hits": s_ln_both,
+            "entire_line_both_100ms_pct": round(100.0 * s_ln_both / max(1, s_lines), 2),
+            "onset_mae_ms": round(1000.0 * s_on_err_s / aligned_s_words, 1),
+            "release_mae_ms": round(1000.0 * s_rel_err_s / aligned_s_words, 1),
+            "onset_errors_gt_1s": s_on_1s,
+            "release_errors_gt_1s": s_rel_1s,
+        }
+
+    aligned_words = max(1, matched_words - unaligned_words)
+    return {
+        "song_count": len(clips_by_song),
+        "matched_words": matched_words,
+        "unaligned_words": unaligned_words,
+        "matched_lines": matched_lines,
+        "skipped_transcription_lines": skipped_transcription_lines,
+        "onsets_100ms_hits": onset_hits,
+        "onsets_100ms_pct": round(100.0 * onset_hits / max(1, matched_words), 2),
+        "releases_100ms_hits": release_hits,
+        "releases_100ms_pct": round(100.0 * release_hits / max(1, matched_words), 2),
+        "both_100ms_hits": both_hits,
+        "both_100ms_pct": round(100.0 * both_hits / max(1, matched_words), 2),
+        "entire_line_onsets_100ms_hits": line_onset_hits,
+        "entire_line_onsets_100ms_pct": round(100.0 * line_onset_hits / max(1, matched_lines), 2),
+        "entire_line_both_100ms_hits": line_both_hits,
+        "entire_line_both_100ms_pct": round(100.0 * line_both_hits / max(1, matched_lines), 2),
+        "macro_onsets_100ms_pct": round(sum(per_song_macro_on) / max(1, len(per_song_macro_on)), 2),
+        "macro_releases_100ms_pct": round(
+            sum(per_song_macro_rel) / max(1, len(per_song_macro_rel)), 2
+        ),
+        "macro_both_100ms_pct": round(
+            sum(per_song_macro_both) / max(1, len(per_song_macro_both)), 2
+        ),
+        "onset_mae_ms": round(1000.0 * onset_err_sum_s / aligned_words, 1),
+        "release_mae_ms": round(1000.0 * release_err_sum_s / aligned_words, 1),
+        "worse_boundary_mae_ms": round(1000.0 * worse_err_sum_s / aligned_words, 1),
+        "onset_errors_gt_1s": onset_gt_1s,
+        "release_errors_gt_1s": release_gt_1s,
+        "either_boundary_errors_gt_1s": either_gt_1s,
+        "silence_hold_extensions_gt_250ms": silence_hold_ext_250,
+        "audible_release_errors_gt_250ms": audible_release_err_250,
+        "per_song": per_song_details,
+    }

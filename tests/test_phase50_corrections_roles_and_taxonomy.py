@@ -338,15 +338,22 @@ def test_four_bucket_failure_taxonomy_covers_all_categories() -> None:
     assert a_pres_role.role_changed is True
     assert a_pres_role.backing_words_verified == 1
 
-    # 5b) `presentation` via >250ms release offset extension while onsets are exact
+    # 5b) >250ms release offset error while onsets are exact is a timing failure (`generation` / `selection`),
+    #     NEVER an editorial `presentation` edit!
     sel_short_hold = Line(
         words=[
             Word(text="Run", start=10.00, end=10.50, role="lead"),
-            Word(text="away", start=10.50, end=10.95, role="lead"),  # 450ms shorter hold
+            Word(text="away", start=10.50, end=10.95, role="lead"),  # 450ms shorter release
         ]
     )
-    a_pres_hold = classify_line_failure(sel_short_hold, ver)
-    assert a_pres_hold.category == "presentation"
+    a_gen_hold = classify_line_failure(sel_short_hold, ver)
+    assert a_gen_hold.category == "generation"
+    a_sel_hold = classify_line_failure(
+        sel_short_hold,
+        ver,
+        [LineCandidate(source="cold", base_origin="cold", line=sel_short_hold), good_cand],
+    )
+    assert a_sel_hold.category == "selection"
 
     # 5c) `presentation` via melisma `curve` addition
     ver_curve = Line(

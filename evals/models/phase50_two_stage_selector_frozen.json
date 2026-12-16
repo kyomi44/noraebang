@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "trained_parent_git_commit": "7cbcc63",
-  "selector_pipeline_code_sha256": "aa7a5c9fccf549a0e4c15d1f144808b9403e7a8697fb168a8ca21befc88b50c8",
+  "selector_pipeline_code_sha256": "f3ec155f1e9fa8a24204f77887fb06beb65ccc8d5b3d2460eac389c6f5ee1f3e",
   "generator_config": {
     "enable_41a_repetition": true,
     "enable_41b_detached": true,
@@ -241,5 +241,5 @@
       ]
     }
   },
-  "bundle_sha256": "70d316452d05429d5cbd1df0648dcf585f3d456db5357a122ea7cb59cda75e01"
+  "bundle_sha256": "5ae401715ef4c20a69df361f055448f73d92fcd94c8902d0f52bb93834bd28bd"
 }

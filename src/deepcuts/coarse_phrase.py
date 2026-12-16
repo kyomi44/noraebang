@@ -812,6 +812,293 @@ def compute_ctc_span_character_posterior(
     return round(max(0.0, min(1.0, math.exp(max(-14.0, min(0.0, mean_lp))))), 4)
 
 
+def _ctc_span_score_for_chars(
+    chars: list[str],
+    fa: int,
+    fb: int,
+    ctc_char_log_posteriors: dict[str, list[float]],
+) -> float:
+    """Run unit-conserved `2M + 1` Graves CTC forward trellis for `chars` over `[fa, fb)`."""
+    sample_col = next(iter(ctc_char_log_posteriors.values()), [])
+    n_f = len(sample_col)
+    fa_c = max(0, min(n_f - 1, fa))
+    fb_c = max(fa_c + 1, min(n_f, fb))
+    span_f = fb_c - fa_c
+    m_ch = len(chars)
+    if m_ch == 0:
+        return 0.5
+    n_repeats = sum(1 for k in range(1, m_ch) if chars[k] == chars[k - 1])
+    if span_f < m_ch + n_repeats:
+        return 0.0
+
+    raw_blank_col = (
+        ctc_char_log_posteriors["_"]
+        if "_" in ctc_char_log_posteriors
+        else ctc_char_log_posteriors.get("<blank>")
+    )
+    all_cols = list(ctc_char_log_posteriors.values())
+    uniq_chars = sorted(set(chars))
+    b_lp = [0.0] * span_f
+    char_lp: dict[str, list[float]] = {c: [0.0] * span_f for c in uniq_chars}
+
+    for t in range(span_f):
+        f = fa_c + t
+        p_sum = 0.0
+        for col in all_cols:
+            v = float(col[f])
+            if v > -40.0:
+                p_sum += math.exp(min(20.0, v))
+        if raw_blank_col is None:
+            p_blank = max(1e-4, 1.0 - min(0.9999, p_sum))
+            tot_p = p_sum + p_blank
+            shift = math.log(tot_p) if tot_p > 1.0 + 1e-6 else 0.0
+            b_lp[t] = min(-1e-4, max(-40.0, math.log(p_blank) - shift))
+        else:
+            shift = math.log(max(1e-12, p_sum))
+            b_lp[t] = min(-1e-4, max(-40.0, float(raw_blank_col[f]) - shift))
+        for c in uniq_chars:
+            char_lp[c][t] = min(-1e-5, max(-40.0, float(ctc_char_log_posteriors[c][f]) - shift))
+
+    s_cnt = 2 * m_ch + 1
+    neg_inf = -1e12
+    dp = [neg_inf] * s_cnt
+    dp[0] = b_lp[0]
+    dp[1] = char_lp[chars[0]][0]
+    for t in range(1, span_f):
+        nxt = [neg_inf] * s_cnt
+        blp = b_lp[t]
+        nxt[0] = (dp[0] + blp) if dp[0] > neg_inf * 0.5 else neg_inf
+        for k in range(m_ch):
+            s_ch = 2 * k + 1
+            clp = char_lp[chars[k]][t]
+            can_skip = k >= 1 and chars[k] != chars[k - 1]
+            prev_lp = _logaddexp3(
+                dp[s_ch],
+                dp[s_ch - 1],
+                dp[s_ch - 2] if can_skip else neg_inf,
+                neg_inf,
+            )
+            if prev_lp > neg_inf * 0.5:
+                nxt[s_ch] = prev_lp + clp
+            s_bl = 2 * k + 2
+            prev_bl = _logaddexp2(dp[s_bl], dp[s_ch], neg_inf)
+            if prev_bl > neg_inf * 0.5:
+                nxt[s_bl] = prev_bl + blp
+        dp = nxt
+
+    total_lp = _logaddexp2(dp[s_cnt - 1], dp[s_cnt - 2], neg_inf)
+    if total_lp <= neg_inf * 0.5:
+        return 0.0
+    mean_lp = total_lp / (2.5 * float(m_ch))
+    return max(0.0, min(1.0, math.exp(max(-14.0, min(0.0, mean_lp)))))
+
+
+def compute_word_synchronous_ctc_posterior(
+    line: Line,
+    ctc_char_log_posteriors: dict[str, list[float]] | None,
+    frame_s: float,
+) -> float | None:
+    """Phase 5.5 Boundary-Specific CTC Verifier: evaluate each word's character trellis strictly
+    within its predicted `[w.start, w.end]` window plus opening-attack character support in `[w.start, w.start + 0.36s]`.
+
+    Unlike `compute_ctc_span_character_posterior` (which only sees outer phrase boundaries `[line.start, line.end]`
+    and gave identical `0.5581` scores to *Drinking Age* `L8` `"yeah"` at `68.99s` vs `72.64s`), this
+    verifier penalizes misplaced internal word boundaries even when `[line.start, line.end]` is fixed.
+    """
+    idxs = _timed_idxs(line)
+    if not idxs or not ctc_char_log_posteriors or frame_s <= 0.0:
+        return None
+    sample_col = next(iter(ctc_char_log_posteriors.values()), [])
+    n_f = len(sample_col)
+    if n_f < 2:
+        return None
+
+    word_scores: list[float] = []
+    word_weights: list[float] = []
+    for wi in idxs:
+        w = line.words[wi]
+        w_chars = [ch for ch in w.text.lower() if ch.isalpha() and ch in ctc_char_log_posteriors]
+        if not w_chars:
+            continue
+        ws = float(w.start)  # type: ignore[arg-type]
+        we = float(w.end)  # type: ignore[arg-type]
+        fa = max(0, min(n_f - 1, int(round(ws / frame_s)) - 1))
+        fb = max(fa + 1, min(n_f, int(round(we / frame_s)) + 1))
+        full_w_sc = _ctc_span_score_for_chars(w_chars, fa, fb, ctc_char_log_posteriors)
+
+        # Also check opening character activation in the first 360ms after `w.start` so stretching a
+        # word 3.6s early into silence/preceding vowel (e.g. Drinking Age L8 "yeah" at 68.99..73.10s)
+        # cannot hide behind firing its characters 3.6s later at the very end of the window!
+        att_fb = max(fa + 2, min(fb, int(round((ws + 0.38) / frame_s)) + 1))
+        open_chars = w_chars[: min(2, len(w_chars))]
+        max_open_lp = -40.0
+        for f in range(fa, att_fb):
+            for ch in open_chars:
+                max_open_lp = max(max_open_lp, float(ctc_char_log_posteriors[ch][f]))
+        open_prob = max(0.0, min(1.0, math.exp(max(-14.0, min(0.0, max_open_lp)))))
+
+        comb_w = 0.68 * full_w_sc + 0.32 * math.sqrt(open_prob)
+        word_scores.append(comb_w)
+        word_weights.append(float(len(w_chars)))
+
+    if not word_scores:
+        return None
+    w_mean = sum(s * wt for s, wt in zip(word_scores, word_weights, strict=True)) / max(
+        1.0, sum(word_weights)
+    )
+    w_min = min(word_scores)
+    return round(max(0.0, min(1.0, 0.72 * w_mean + 0.28 * w_min)), 4)
+
+
+def align_line_words_with_ctc_posteriors(
+    base_line: Line,
+    ctc_char_log_posteriors: dict[str, list[float]] | None,
+    frame_s: float,
+    *,
+    profile: TrackAcousticProfile | None = None,
+    tau_syl_s: float = 0.28,
+) -> tuple[Line | None, float]:
+    """Phase 5.5 Localized Boundary-Specific CTC Intra-Line Refiner.
+
+    Scans shared internal word boundaries `(w_{k-1}.end, w_k.start)` bordering an over-stretched
+    word (`>= 1.05s` or `>= 2.8x` expected syllable duration), keeping compact neighboring words
+    fixed while finding the split `tau` that maximizes `w_{k-1}`'s prefix CTC support + `w_k`'s
+    localized onset-window (`~0.9s`) CTC character trellis support.
+    """
+    from deepcuts.candidates import _clone_with_boundaries
+
+    idxs = _timed_idxs(base_line)
+    m_w = len(idxs)
+    if m_w < 2 or not ctc_char_log_posteriors or frame_s <= 0.0:
+        return (None, 0.0)
+    sample_col = next(iter(ctc_char_log_posteriors.values()), [])
+    n_f = len(sample_col)
+    if n_f < 6:
+        return (None, 0.0)
+
+    starts = [float(base_line.words[i].start) for i in idxs]  # type: ignore[arg-type]
+    ends = [float(base_line.words[i].end) for i in idxs]  # type: ignore[arg-type]
+    new_starts = list(starts)
+    new_ends = list(ends)
+    moved_any = False
+
+    for k in range(1, m_w):
+        w_prev = base_line.words[idxs[k - 1]]
+        w_cur = base_line.words[idxs[k]]
+        s_prev = new_starts[k - 1]
+        e_cur = new_ends[k]
+        cur_b = new_starts[k]
+        dur_prev = cur_b - s_prev
+        dur_cur = e_cur - cur_b
+
+        exp_prev = max(0.22, max(1, _est_word_syllables(w_prev.text)) * tau_syl_s)
+        exp_cur = max(0.22, max(1, _est_word_syllables(w_cur.text)) * tau_syl_s)
+        prev_stretched = dur_prev >= max(1.05, 2.8 * exp_prev)
+        cur_stretched = dur_cur >= max(1.05, 2.8 * exp_cur)
+        if not (prev_stretched or cur_stretched):
+            continue
+
+        chars_prev = [
+            ch for ch in w_prev.text.lower() if ch.isalpha() and ch in ctc_char_log_posteriors
+        ]
+        chars_cur = [
+            ch for ch in w_cur.text.lower() if ch.isalpha() and ch in ctc_char_log_posteriors
+        ]
+        if not chars_cur:
+            continue
+
+        min_prev_dur = max(0.28, min(0.50, 0.08 * max(1, len(chars_prev)) + 0.04))
+        min_cur_dur = max(0.24, min(0.45, 0.07 * len(chars_cur) + 0.04))
+        t_lo = s_prev + min_prev_dur
+        t_hi = min(e_cur - min_cur_dur, s_prev + 10.0)
+        if t_hi <= t_lo + 0.08:
+            continue
+
+        win_cur_f = max(24, min(52, int(round((0.16 * len(chars_cur) + 0.28) / frame_s))))
+        win_prev_f = max(22, min(48, int(round((0.16 * max(1, len(chars_prev)) + 0.26) / frame_s))))
+        f_prev_s = max(0, min(n_f - 2, int(round(s_prev / frame_s))))
+        f_cur_e = max(f_prev_s + 4, min(n_f, int(round(e_cur / frame_s))))
+        f_lo = max(f_prev_s + 2, int(round(t_lo / frame_s)))
+        f_hi = min(f_cur_e - 3, int(round(t_hi / frame_s)))
+        if f_hi <= f_lo:
+            continue
+
+        def _score_split(
+            f_split: int,
+            *,
+            _f_prev_s: int = f_prev_s,
+            _f_cur_e: int = f_cur_e,
+            _win_prev_f: int = win_prev_f,
+            _win_cur_f: int = win_cur_f,
+            _chars_prev: list[str] = chars_prev,
+            _chars_cur: list[str] = chars_cur,
+        ) -> float:
+            if (
+                profile is not None
+                and f_split < profile.num_frames
+                and profile.eff_db[f_split] < profile.breath_floor_db - 2.5
+                and profile.eff_db[min(profile.num_frames - 1, f_split + 1)]
+                < profile.breath_floor_db - 2.0
+            ):
+                return -1e9
+            fb_w = min(_f_cur_e, f_split + _win_cur_f)
+            sc_c = _ctc_span_score_for_chars(_chars_cur, f_split, fb_w, ctc_char_log_posteriors)
+            sc_p = (
+                _ctc_span_score_for_chars(
+                    _chars_prev,
+                    _f_prev_s,
+                    min(f_split, _f_prev_s + _win_prev_f),
+                    ctc_char_log_posteriors,
+                )
+                if _chars_prev
+                else 0.4
+            )
+            att_lp = max(
+                float(ctc_char_log_posteriors[_chars_cur[0]][af])
+                for af in range(max(0, f_split - 1), min(n_f, f_split + 5))
+            )
+            att_p = math.exp(max(-12.0, min(0.0, att_lp)))
+            cp_bonus = (
+                0.035 * min(2.5, profile.word_changepoint_score[f_split])
+                if (profile is not None and f_split < len(profile.word_changepoint_score))
+                else 0.0
+            )
+            return 0.66 * sc_c + 0.16 * sc_p + 0.18 * math.sqrt(att_p) + cp_bonus
+
+        orig_f = max(f_lo, min(f_hi, int(round(cur_b / frame_s))))
+        orig_sc = _score_split(orig_f)
+        best_f = orig_f
+        best_sc = orig_sc
+        for f in range(f_lo, f_hi + 1):
+            sc = _score_split(f)
+            if sc > best_sc:
+                best_sc = sc
+                best_f = f
+
+        best_tau = round(best_f * frame_s, 3)
+        if abs(best_tau - cur_b) >= 0.12 and best_sc >= orig_sc + 0.035:
+            new_ends[k - 1] = best_tau
+            new_starts[k] = best_tau
+            moved_any = True
+
+    if not moved_any:
+        return (None, 0.0)
+
+    cand_ln = _clone_with_boundaries(
+        base_line, new_starts, new_ends, provenance_tag="cand_ctc_word_boundary"
+    )
+    if cand_ln is None:
+        return (None, 0.0)
+
+    base_sc = (
+        compute_word_synchronous_ctc_posterior(base_line, ctc_char_log_posteriors, frame_s) or 0.0
+    )
+    cand_sc = (
+        compute_word_synchronous_ctc_posterior(cand_ln, ctc_char_log_posteriors, frame_s) or 0.0
+    )
+    return (cand_ln, round(cand_sc - base_sc, 4))
+
+
 def _word_manner_expectations(raw_text: str) -> tuple[bool, bool, bool, bool]:
     """Return `(wants_sib_onset, wants_sib_coda, wants_cons_onset, wants_vowel_nucleus)`."""
     alpha = "".join(ch for ch in raw_text.lower() if ch.isalpha())

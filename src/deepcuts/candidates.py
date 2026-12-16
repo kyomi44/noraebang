@@ -1403,6 +1403,92 @@ def generate_joint_boundary_candidates(
 # ==============================================================================
 
 
+def generate_ctc_word_boundary_candidates(
+    cold_lines: list[Line],
+    anchored_lines: list[Line],
+    profile: TrackAcousticProfile,
+    *,
+    has_machine_anchors: bool = True,
+) -> dict[int, list[LineCandidate]]:
+    """Phase 5.5: Generate intra-line word-boundary CTC Viterbi candidates (`source='ctc_word_boundary'`).
+
+    Targets multi-word lines where an interior word is severely stretched (`>= 1.10s` or `>= 3x`
+    adaptive syllable duration) or cold-vs-anchored internal boundaries disagree (`>= 0.25s`),
+    recovering transitions inside continuous vocal energy (e.g. *Drinking Age* `L8` & `L17`)
+    while preserving candidate-level gating (`L18` control).
+    """
+    from deepcuts.coarse_phrase import align_line_words_with_ctc_posteriors
+
+    out: dict[int, list[LineCandidate]] = {}
+    L = len(cold_lines)
+    ctc_post = getattr(profile, "ctc_char_log_posteriors", None)
+    if L == 0 or profile.num_frames < 10 or not ctc_post:
+        return out
+
+    tau_syl = estimate_adaptive_syllable_duration_s(
+        anchored_lines if has_machine_anchors else cold_lines
+    )
+    origin_pairs = (
+        (("anchored", anchored_lines), ("cold", cold_lines))
+        if has_machine_anchors
+        else (("cold", cold_lines),)
+    )
+
+    for li in range(L):
+        for origin_name, base_lines in origin_pairs:
+            ln = base_lines[li]
+            idxs = _timed_word_indices(ln)
+            if len(idxs) < 2:
+                continue
+            durs = [
+                float(ln.words[i].end) - float(ln.words[i].start)  # type: ignore[arg-type]
+                for i in idxs
+            ]
+            has_long_span = any(
+                d >= max(1.05, 2.8 * max(1, _est_word_syllables(ln.words[idxs[k]].text)) * tau_syl)
+                for k, d in enumerate(durs)
+            )
+            has_low_conf = any(
+                (ln.words[i].confidence is not None and float(ln.words[i].confidence) < 0.55)
+                or ln.words[i].provenance == "interpolated"
+                for i in idxs
+            )
+            if not (has_long_span or has_low_conf):
+                continue
+
+            cand_ln, ctc_gain = align_line_words_with_ctc_posteriors(
+                ln,
+                ctc_post,
+                profile.frame_s,
+                profile=profile,
+                tau_syl_s=tau_syl,
+            )
+            if cand_ln is None:
+                continue
+            max_move_s = max(
+                abs(float(cand_ln.words[i].start) - float(ln.words[i].start))  # type: ignore[arg-type]
+                for i in idxs
+            )
+            if max_move_s < 0.10 or ctc_gain < -0.02:
+                continue
+
+            base_existing = (
+                [cold_lines[li], anchored_lines[li]] if has_machine_anchors else [cold_lines[li]]
+            )
+            existing = base_existing + [c.line for c in out.get(li, [])]
+            if any(_lines_nearly_identical(cand_ln, ex) for ex in existing):
+                continue
+            out.setdefault(li, []).append(
+                LineCandidate(
+                    source="ctc_word_boundary",
+                    base_origin=origin_name,
+                    line=cand_ln,
+                    generator_score=round(max(0.10, min(2.0, 0.70 + 1.80 * ctc_gain)), 4),
+                )
+            )
+    return out
+
+
 def generate_song_line_candidates(
     cold_lines: list[Line],
     anchored_lines: list[Line],
@@ -1416,6 +1502,7 @@ def generate_song_line_candidates(
     enable_51a_musical_structure: bool = False,
     enable_51b_coarse_phrase: bool = False,
     enable_53_repetition_consensus: bool = False,
+    enable_55_ctc_word_boundary: bool = False,
     has_machine_anchors: bool = True,
 ) -> list[list[LineCandidate]]:
     """Build the `$K_i$-candidate` list for every line `0..L-1` of a song.
@@ -1494,6 +1581,12 @@ def generate_song_line_candidates(
     if enable_41d_joint_boundary:
         stage_maps.append(
             generate_joint_boundary_candidates(
+                cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
+            )
+        )
+    if enable_55_ctc_word_boundary:
+        stage_maps.append(
+            generate_ctc_word_boundary_candidates(
                 cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
             )
         )
