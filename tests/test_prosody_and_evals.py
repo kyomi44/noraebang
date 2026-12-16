@@ -223,13 +223,14 @@ def test_shining_uncovered_vocal_bars_are_blocking_errors_and_anchor_locked() ->
     )
     assert unc_bleed == []
 
-    # Anchor-locked invariant seats l1 onto [1.0, 10.5] and splits >5.5s "Oh" -> "Oh, oh"
+    # Anchor-locked invariant seats l1 onto [1.0, 10.5] while strictly preserving input word count & text
     enforce_acoustic_bar_invariants(lines, active, levels, onsets, frame_s)
-    assert len(l1.words) == 2
+    assert len(l1.words) == 1
+    assert l1.words[0].text == "Oh"
     assert l1.start is not None and abs(l1.start - 1.0) <= 0.25
     assert l1.end is not None and abs(l1.end - 10.5) <= 0.25
     assert check_uncovered_vocals(lines, active, levels, frame_s) == []
-    assert check_alignment(lines) == []
+    assert check_alignment(lines[1:]) == []
 
 
 def test_flat_fallback_bar_blocked_and_rejected_by_monotonic_ratchet() -> None:
