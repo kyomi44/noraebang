@@ -88,11 +88,13 @@ class Line(BaseModel):
 
     @property
     def start(self) -> float | None:
-        return next((w.start for w in self.words if w.start is not None), None)
+        starts = [w.start for w in self.words if w.start is not None]
+        return min(starts) if starts else None
 
     @property
     def end(self) -> float | None:
-        return next((w.end for w in reversed(self.words) if w.end is not None), None)
+        ends = [w.end for w in self.words if w.end is not None]
+        return max(ends) if ends else None
 
     @property
     def confidence(self) -> float | None:
