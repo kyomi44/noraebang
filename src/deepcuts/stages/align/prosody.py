@@ -1130,10 +1130,6 @@ def enforce_acoustic_bar_invariants(
     # 0. Anchor-lock pure non-lexical vocalization lines ("Oh", "Ooh, ooh", "Mm, ooh", "Ah")
     # onto their anchored loud vocal stem islands so lexical aligners (Qwen3) never fling an
     # intro/outro vocalization 20-35s away or pile consecutive vocalization bars together.
-    import math as _math
-
-    from deepcuts.models import Word as _Word
-
     for li, ln in enumerate(lines):
         ws = [w for w in ln.words if w.start is not None and w.end is not None]
         if not ws or ln.anchor is None or not all(is_nonlexical_word(w.text) for w in ws):
@@ -1193,15 +1189,7 @@ def enforce_acoustic_bar_invariants(
         cur_e = float(ws[-1].end)  # type: ignore[arg-type]
         ov = max(0.0, min(cur_e, isl_e) - max(cur_s, isl_s))
         if abs(cur_s - isl_s) > 1.5 or ov < 0.65 * isl_dur:
-            needed = max(len(ln.words), int(_math.ceil(isl_dur / 5.5)))
-            if needed > len(ln.words):
-                base = ln.words[-1].text.rstrip(",.;:!?")
-                for k in range(len(ln.words)):
-                    if not ln.words[k].text.endswith(","):
-                        ln.words[k].text = ln.words[k].text.rstrip(",.;:!?") + ","
-                while len(ln.words) < needed:
-                    tok = base.lower() + ("," if len(ln.words) + 1 < needed else "")
-                    ln.words.append(_Word(text=tok, start=isl_s, end=isl_e, confidence=0.75))
+            # Strictly preserve input lyric word count and text tokens (never synthesize extra words).
             step_t = isl_dur / len(ln.words)
             for k, w in enumerate(ln.words):
                 ws_k = round(isl_s + k * step_t, 3)
@@ -1214,6 +1202,7 @@ def enforce_acoustic_bar_invariants(
                 w.start = ws_k
                 w.end = max(round(ws_k + 0.08, 3), we_k)
                 w.confidence = 0.75
+                w.provenance = "prosody_repair"
             ln.anchor = round(isl_s, 2)
             touched += 1
 
