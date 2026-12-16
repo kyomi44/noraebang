@@ -407,3 +407,72 @@ def test_committed_phase56_ledger_audio_parity_and_frozen_bundle_integrity() -> 
 
     mod56 = _load_phase56_script_module()
     assert mod56.render_phase56_markdown(ledger) == readme_md
+
+
+def test_connected_repair_rejects_same_length_stale_lyrics_and_bridges() -> None:
+    """Shared word counts and even two matching ASR votes do not prove token identity."""
+    base = [
+        Line(
+            words=[
+                Word(text="we'll", start=1, end=1.25),
+                Word(text="go", start=1.25, end=1.5),
+                Word(text="home", start=1.5, end=2),
+            ]
+        ),
+        Line(words=[Word(text="oh", start=2, end=3)]),
+    ]
+    nano = [
+        Line(
+            words=[
+                Word(text="well", start=11, end=11.25),
+                Word(text="go", start=11.25, end=11.5),
+                Word(text="home", start=11.5, end=12),
+            ]
+        ),
+        Line(words=[Word(text="oh", start=12, end=13)]),
+    ]
+    asr = [{"text": "go", "start": 11.25}, {"text": "home", "start": 11.5}]
+    assert repair_connected_phrases_with_cohere(base, nano, asr).repaired_lines == base
+
+    # A stale neighboring word must not move just to make a supported switch possible.
+    nano[0].words[0].text = "we'll"
+    nano[1].words[0].text = "no"
+    assert repair_connected_phrases_with_cohere(base, nano, asr).repaired_lines == base
+
+
+def test_connected_repair_invalidates_stale_absolute_timing_features() -> None:
+    def word(text: str, t: float) -> Word:
+        return Word(
+            text=text,
+            start=t,
+            end=t + 1,
+            role="backing",
+            curve=[(t + 0.5, 50.0)],
+            onset_entropy=0.05,
+            onset_prob_100ms=0.98,
+            onset_margin=0.6,
+        )
+
+    base = [
+        Line(words=[word("(We’ll", 1), word("go!)", 2)], role="mixed", singer="A"),
+        Line(words=[word("oh", 3)]),
+        Line(words=[word("stay", 15)]),
+    ]
+    nano = [
+        Line(words=[word("we'll", 11), word("GO", 12)]),
+        Line(words=[word("oh", 13)]),
+        Line(words=[word("stay", 15)]),
+    ]
+    asr = [{"text": "we'll", "start": 11}, {"text": "go", "start": 12}]
+    out = repair_connected_phrases_with_cohere(base, nano, asr)
+    assert out.chosen_sources == ["supported", "bridge", "base"]
+    assert out.repaired_lines[0].text == base[0].text
+    assert out.repaired_lines[0].singer == "A" and out.repaired_lines[0].role == "mixed"
+    for ln in out.repaired_lines[:2]:
+        for w in ln.words:
+            assert w.role == "backing" and w.start is not None and w.start >= 11
+            assert w.curve is None
+            assert w.onset_entropy is w.onset_prob_100ms is w.onset_margin is None
+    assert out.repaired_lines[2] == base[2]
+    assert base[0].words[0].curve == [(1.5, 50.0)]
+    assert base[0].words[0].onset_prob_100ms == 0.98

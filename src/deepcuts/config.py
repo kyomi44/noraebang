@@ -149,6 +149,18 @@ class AlignConfig(BaseModel):
     """Run the frozen multi-candidate two-stage selector (Cold + Anchored + SwiftF0 + 4.1A-D + P1A + P1B.2 + P2 Consensus + Dual-Head Viterbi)."""
     selector_model: str = "evals/models/phase54_two_stage_selector_frozen.json"
     """Path to the SHA-256-verified FrozenSelectorBundle v2 JSON used when `use_selector=True`."""
+    use_phrase_repair: bool = False
+    """Run Phase 5.7 connected mandatory-LCS Cohere Nano phrase repair after base/selector alignment."""
+    phrase_repair_mode: Literal["p1b", "selective_p2", "p1b_with_selective_p2"] = (
+        "p1b_with_selective_p2"
+    )
+    """'p1b': full-song Nano draft; 'selective_p2': high-safety selective island-windowed Nano; 'p1b_with_selective_p2': P1b draft + selective P2 second opinion & >500ms disagreement review queue."""
+    cohere_model_id: str = "CohereLabs/cohere-transcribe-2.0-nano"
+    """Hugging Face model ID for Cohere Transcribe 2.0 forced + verbatim free-ASR phrase repair."""
+    phrase_repair_disagreement_review_ms: float = 500.0
+    """Onset disagreement threshold (ms) between P1b and selective P2 that queues a phrase for human Studio review."""
+    use_sustained_release_repair: bool = True
+    """Refine prematurely truncated line-final Cohere Nano word releases using unbroken voiced-pitch/SBR vowel sustain."""
 
 
 class DiarizeConfig(BaseModel):

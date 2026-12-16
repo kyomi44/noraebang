@@ -453,10 +453,15 @@ def repair_connected_phrases_with_cohere(
         )
 
     clean_asr_chunks, _stripped_loop_cnt = sanitize_free_transcript_chunks(asr_chunks)
-    cues = extract_unambiguous_asr_cues_for_lines(cohere_lines, clean_asr_chunks)
+    # Match against the current lyrics. Stale Nano text must not shift ASR cues on other lines.
+    cues = extract_unambiguous_asr_cues_for_lines(base_lines, clean_asr_chunks)
     votes: list[int] = []
     for b_ln, c_ln, cue_row in zip(base_lines, cohere_lines, cues, strict=True):
-        if len(b_ln.words) != len(c_ln.words):
+        if len(b_ln.words) != len(c_ln.words) or any(
+            normalize_transcript_token(bw.text) != normalize_transcript_token(cw.text)
+            for bw, cw in zip(b_ln.words, c_ln.words, strict=True)
+        ):
+            # Ineligible even as a no-vote bridge.
             votes.append(-999)
             continue
         v_sum = 0
@@ -527,12 +532,19 @@ def repair_connected_phrases_with_cohere(
         for bw, cw in zip(orig_base.words, chosen_ln.words, strict=True):
             merged_words.append(
                 bw.model_copy(
+                    deep=True,
                     update={
                         "start": cw.start,
                         "end": cw.end,
                         "provenance": prov,
                         "confidence": 0.90 if src_tag == "supported" else 0.62,
-                    }
+                        # The old neural evidence describes a different alignment.
+                        "onset_entropy": None,
+                        "onset_prob_100ms": None,
+                        "onset_margin": None,
+                        # Curve knots are absolute seconds. Keep them only on unchanged spans.
+                        **({"curve": None} if (bw.start, bw.end) != (cw.start, cw.end) else {}),
+                    },
                 )
             )
         repaired.append(orig_base.model_copy(update={"words": merged_words}))
@@ -554,4 +566,739 @@ def repair_connected_phrases_with_cohere(
         abstained_for_asr_failure=False,
         asr_failure_reason=None,
         three_word_drift_runs=drift_runs,
+    )
+
+
+# ==============================================================================
+# Phase 5.7 (`P0b`, `P1`, `P2`, `P3`): Cryptographic Cache Binding, Selective
+# 28-Window Routing, >500ms Disagreement Review Queue & Sustained Vowel Releases
+# ==============================================================================
+
+
+def compute_normalized_tokens_sha256(lines_or_tokens: list[Line] | list[list[str]]) -> str:
+    """Compute SHA-256 over line-structured normalized tokens so stale/edited lyrics never hit cache."""
+    import hashlib
+    import json
+
+    structured: list[list[str]] = []
+    for row in lines_or_tokens:
+        if isinstance(row, Line):
+            structured.append([normalize_transcript_token(w.text) for w in row.words])
+        else:
+            structured.append([normalize_transcript_token(str(t)) for t in row])
+    payload = json.dumps(structured, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def compute_cohere_cache_binding_key(
+    *,
+    pcm_16k_sha256: str,
+    lines_or_tokens: list[Line] | list[list[str]],
+    model_id: str,
+    window_start_s: float = 0.0,
+    window_end_s: float | None = None,
+) -> str:
+    """Bind a Cohere forced/ASR cache entry to `(pcm_16k_sha256, normalized_tokens_sha256, model_id, window_bounds)`."""
+    import hashlib
+    import json
+
+    tok_sha = compute_normalized_tokens_sha256(lines_or_tokens)
+    spec = {
+        "pcm_16k_sha256": str(pcm_16k_sha256).strip().lower(),
+        "normalized_tokens_sha256": tok_sha,
+        "model_id": str(model_id).strip(),
+        "window_start_s": round(float(window_start_s), 3),
+        "window_end_s": None if window_end_s is None else round(float(window_end_s), 3),
+    }
+    return hashlib.sha256(
+        json.dumps(spec, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def verify_cohere_cache_entry(
+    entry: dict[str, object],
+    *,
+    expected_pcm_16k_sha256: str,
+    expected_lines_or_tokens: list[Line] | list[list[str]],
+    expected_model_id: str,
+    expected_window_start_s: float = 0.0,
+    expected_window_end_s: float | None = None,
+) -> tuple[bool, str | None]:
+    """Verify a cached Cohere prediction matches PCM digest, normalized token identity, model ID, and window bounds."""
+    got_pcm = str(entry.get("pcm_16k_sha256") or "").strip().lower()
+    if not got_pcm or got_pcm != expected_pcm_16k_sha256.strip().lower():
+        return (False, "pcm_16k_sha256_mismatch")
+
+    got_model = str(entry.get("model_id") or expected_model_id).strip()
+    if got_model != expected_model_id.strip():
+        return (False, "model_id_mismatch")
+
+    if expected_window_end_s is not None:
+        ws = entry.get("window_start_s")
+        we = entry.get("window_end_s")
+        if ws is None or we is None:
+            return (False, "missing_window_bounds")
+        if (
+            abs(float(ws) - float(expected_window_start_s)) > 1e-3  # type: ignore[arg-type]
+            or abs(float(we) - float(expected_window_end_s)) > 1e-3  # type: ignore[arg-type]
+        ):
+            return (False, "window_bounds_mismatch")
+
+    # Verify normalized tokens against cached projected lines (`lines` or `cohere_boundary_10ms.lines`)
+    raw_lines = entry.get("lines")
+    if raw_lines is None and isinstance(entry.get("cohere_boundary_10ms"), dict):
+        raw_lines = entry["cohere_boundary_10ms"].get("lines")  # type: ignore[index]
+    if not isinstance(raw_lines, list):
+        return (False, "missing_cached_lines")
+
+    cached_toks = [
+        [normalize_transcript_token(str(w.get("text", ""))) for w in row if isinstance(w, dict)]
+        for row in raw_lines
+        if isinstance(row, list)
+    ]
+    exp_sha = compute_normalized_tokens_sha256(expected_lines_or_tokens)
+    got_sha = compute_normalized_tokens_sha256(cached_toks)
+    if got_sha != exp_sha:
+        return (False, "normalized_tokens_mismatch")
+
+    rec_key = entry.get("cache_binding_sha256")
+    if isinstance(rec_key, str) and rec_key:
+        exp_key = compute_cohere_cache_binding_key(
+            pcm_16k_sha256=expected_pcm_16k_sha256,
+            lines_or_tokens=expected_lines_or_tokens,
+            model_id=expected_model_id,
+            window_start_s=expected_window_start_s,
+            window_end_s=expected_window_end_s,
+        )
+        if rec_key != exp_key:
+            return (False, "cache_binding_sha256_mismatch")
+
+    return (True, None)
+
+
+def dict_lines_to_models(raw_lines: list[list[dict[str, object]]], provenance: str) -> list[Line]:
+    """Convert raw Cohere `{text, start, end}` line dicts into `Line` models."""
+    out: list[Line] = []
+    for row in raw_lines:
+        ws: list[Word] = []
+        for w in row:
+            s = float(w["start"]) if w.get("start") is not None else None  # type: ignore[arg-type]
+            e = float(w["end"]) if w.get("end") is not None else None  # type: ignore[arg-type]
+            ws.append(
+                Word(
+                    text=str(w["text"]),
+                    start=s,
+                    end=e,
+                    confidence=0.85 if s is not None else 0.0,
+                    provenance=provenance if s is not None else None,
+                )
+            )
+        out.append(Line(words=ws))
+    return out
+
+
+def assemble_windowed_nano_lines(
+    full_nano_lines: list[Line],
+    window_results: list[dict[str, object]],
+) -> list[Line]:
+    """Splice valid monotonic vocal-island-windowed Cohere Nano lines into `full_nano_lines`."""
+    merged = [ln.model_copy(deep=True) for ln in full_nano_lines]
+    for wres in window_results:
+        if wres.get("unaligned_subwords", 0) != 0:
+            continue
+        la = int(wres["line_start_idx"])  # type: ignore[arg-type]
+        w_lns = dict_lines_to_models(
+            wres["lines"],  # type: ignore[arg-type]
+            "cohere_windowed_10ms",
+        )
+        for off, cand_ln in enumerate(w_lns):
+            li = la + off
+            if (
+                li < len(merged)
+                and len(cand_ln.words) == len(merged[li].words)
+                and all(
+                    normalize_transcript_token(cw.text) == normalize_transcript_token(mw.text)
+                    for cw, mw in zip(cand_ln.words, merged[li].words, strict=True)
+                )
+                and _line_is_valid_monotonic(cand_ln)
+            ):
+                merged[li] = cand_ln
+    return merged
+
+
+def select_p1b_changed_windows(
+    windows: list[dict[str, object]],
+    p1b_result: ConnectedPhraseRepairResult,
+) -> list[dict[str, object]]:
+    """Phase 5.7 (`P2`): Filter candidate vocal-island windows strictly to those intersecting a line
+    actually switched by `P1b` (`supported_switched_indices | bridge_switched_indices`).
+
+    Eliminates 74.0% of rerun audio across the 29-song benchmark (`1,802.3s -> 468.6s`, `151 -> 28`
+    windows) with zero final timestamp difference vs full `P2`.
+    """
+    changed = set(p1b_result.supported_switched_indices) | set(p1b_result.bridge_switched_indices)
+    if not changed:
+        return []
+    selected: list[dict[str, object]] = []
+    for win in windows:
+        la = int(win["line_start_idx"])  # type: ignore[arg-type]
+        lb = int(win["line_end_idx"])  # type: ignore[arg-type]
+        if any(la <= idx <= lb for idx in changed):
+            selected.append(win)
+    return selected
+
+
+def _slice_16k_wav_bytes(samples: list[float], sr: int, t_lo: float, t_hi: float) -> bytes:
+    import array
+    import io
+    import wave
+
+    i0 = max(0, min(len(samples), int(round(t_lo * sr))))
+    i1 = max(i0 + int(0.1 * sr), min(len(samples), int(round(t_hi * sr))))
+    sub = samples[i0:i1]
+    pcm = array.array(
+        "h",
+        (max(-32768, min(32767, int(round(s * 32767.0)))) for s in sub),
+    )
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+
+def build_label_free_disputed_island_windows(
+    song_key: str,
+    base_lines: list[Line],
+    full_nano_lines: list[Line],
+    asr_doc: dict[str, object],
+    profile: object,
+    samples_16k: list[float],
+    sr: int,
+    pcm_sha256: str,
+    *,
+    model_id: str = "CohereLabs/cohere-transcribe-2.0-nano",
+    max_single_chunk_s: float | None = 34.5,
+) -> list[dict[str, object]]:
+    """Construct strictly label-free vocal-island windows `[t_lo, t_hi]` around disputed non-corroborated
+    line spans `[l_a .. l_b]`, bracketed by corroborated anchor lines and active vocal energy bounds.
+
+    Never reads reference timestamps. When `max_single_chunk_s` is set (`34.5s` default), subdivides
+    any oversized window at internal ASR/breath boundaries so every window stays within a single
+    `<= 35s` FastConformer encoder chunk.
+    """
+    from deepcuts.corrections import _line_bounds
+
+    n_lines = len(base_lines)
+    if n_lines == 0 or len(full_nano_lines) != n_lines:
+        return []
+
+    dur_s = len(samples_16k) / float(sr)
+    n_f = int(profile.num_frames)  # type: ignore[attr-defined]
+    frame_s = float(profile.frame_s)  # type: ignore[attr-defined]
+    eff_db: list[float] = profile.eff_db  # type: ignore[attr-defined]
+    sbr_w: list[float] = profile.sbr_weights  # type: ignore[attr-defined]
+    b_floor = float(profile.breath_floor_db)  # type: ignore[attr-defined]
+
+    sung_frames = [f for f in range(n_f) if eff_db[f] >= b_floor - 1.0 and sbr_w[f] >= 0.34]
+    first_vocal_s = max(0.0, (sung_frames[0] * frame_s - 0.35)) if sung_frames else 0.0
+    last_vocal_s = min(dur_s, (sung_frames[-1] * frame_s + 0.55)) if sung_frames else dur_s
+
+    asr_healthy, _ = validate_free_transcript_health(
+        asr_doc["chunks"],  # type: ignore[arg-type]
+        alignment_error=asr_doc.get("alignment_error"),  # type: ignore[arg-type]
+        unaligned_words=asr_doc.get("unaligned_words"),  # type: ignore[arg-type]
+    )
+    clean_chunks, _ = (
+        sanitize_free_transcript_chunks(asr_doc["chunks"])  # type: ignore[arg-type]
+        if asr_healthy
+        else ([], 0)
+    )
+    cues = (
+        extract_unambiguous_asr_cues_for_lines(base_lines, clean_chunks)
+        if clean_chunks
+        else [[None] * len(ln.words) for ln in base_lines]
+    )
+
+    corroborated: list[bool] = []
+    for li in range(n_lines):
+        bs0, be1 = _line_bounds(base_lines[li])
+        ns0, ne1 = _line_bounds(full_nano_lines[li])
+        c_row = [c for c in cues[li] if c is not None]
+        agree_bn = (
+            abs(bs0 - ns0) <= 0.32 and abs(be1 - ne1) <= 0.45 and (ne1 - ns0) <= 8.5 and ns0 > 0.01
+        )
+        agree_ba = bool(
+            len(c_row) >= 2
+            and all(
+                abs(float(bw.start or 0.0) - float(cs)) <= 0.25
+                for bw, cs in zip(base_lines[li].words, cues[li], strict=True)
+                if cs is not None
+            )
+        )
+        corroborated.append(agree_bn or agree_ba)
+
+    raw_spans: list[tuple[int, int]] = []
+    i = 0
+    while i < n_lines:
+        if corroborated[i]:
+            i += 1
+            continue
+        j = i + 1
+        while j < n_lines and not corroborated[j]:
+            j += 1
+        raw_spans.append((i, j - 1))
+        i = j
+
+    sub_spans: list[tuple[int, int]] = []
+    for la, lb in raw_spans:
+        cur_a = la
+        while lb - cur_a >= 8:
+            split_li = None
+            for cand_li in range(cur_a + 3, min(lb - 1, cur_a + 8)):
+                valid_cues = [c for c in cues[cand_li] if c is not None]
+                if len(valid_cues) >= 2:
+                    split_li = cand_li
+                    break
+            if split_li is None:
+                break
+            sub_spans.append((cur_a, split_li - 1))
+            cur_a = split_li
+        sub_spans.append((cur_a, lb))
+
+    def _span_bounds(la: int, lb: int) -> tuple[float, float]:
+        if la > 0 and corroborated[la - 1]:
+            t_lo = max(0.0, _line_bounds(base_lines[la - 1])[1] - 0.04)
+        elif la > 0:
+            prev_cues = [c for c in cues[la] if c is not None]
+            if prev_cues:
+                t_lo = max(0.0, float(prev_cues[0]) - 1.20)
+            else:
+                t_lo = max(
+                    0.0,
+                    min(_line_bounds(base_lines[la])[0], _line_bounds(full_nano_lines[la])[0])
+                    - 1.50,
+                )
+        else:
+            t_lo = first_vocal_s
+
+        if lb + 1 < n_lines and corroborated[lb + 1]:
+            t_hi = min(dur_s, _line_bounds(base_lines[lb + 1])[0] + 0.04)
+        elif lb + 1 < n_lines:
+            next_cues = [c for c in cues[lb + 1] if c is not None]
+            if next_cues:
+                t_hi = min(dur_s, float(next_cues[0]) - 0.02)
+            else:
+                t_hi = min(
+                    dur_s,
+                    max(_line_bounds(base_lines[lb])[1], _line_bounds(full_nano_lines[lb])[1])
+                    + 1.50,
+                )
+        else:
+            t_hi = last_vocal_s
+
+        span_cues = [float(c) for li_s in range(la, lb + 1) for c in cues[li_s] if c is not None]
+        hard_lo = (
+            _line_bounds(base_lines[la - 1])[1] - 0.04 if (la > 0 and corroborated[la - 1]) else 0.0
+        )
+        hard_hi = (
+            _line_bounds(base_lines[lb + 1])[0] + 0.04
+            if (lb + 1 < n_lines and corroborated[lb + 1])
+            else dur_s
+        )
+        if span_cues:
+            t_lo = max(hard_lo, min(t_lo, min(span_cues) - 0.55))
+            t_hi = min(hard_hi, max(t_hi, max(span_cues) + 1.60))
+        return (round(max(0.0, t_lo), 3), round(min(dur_s, t_hi), 3))
+
+    final_spans: list[tuple[int, int, float, float]] = []
+    queue_spans = list(sub_spans)
+    while queue_spans:
+        la, lb = queue_spans.pop(0)
+        t_lo, t_hi = _span_bounds(la, lb)
+        span_dur = t_hi - t_lo
+        if max_single_chunk_s is not None and span_dur > max_single_chunk_s and lb > la:
+            mid = (la + lb + 1) // 2
+            queue_spans.insert(0, (mid, lb))
+            queue_spans.insert(0, (la, mid - 1))
+            continue
+        final_spans.append((la, lb, t_lo, t_hi))
+
+    windows: list[dict[str, object]] = []
+    for la, lb, t_lo, t_hi in final_spans:
+        span_dur = t_hi - t_lo
+        max_allow = (
+            max_single_chunk_s if max_single_chunk_s is not None else min(52.0, 0.82 * dur_s)
+        )
+        if span_dur < 0.65 or span_dur > max(max_allow, 0.5) or span_dur > 0.85 * dur_s:
+            continue
+        lines_toks = [[w.text for w in base_lines[li_s].words] for li_s in range(la, lb + 1)]
+        bind_sha = compute_cohere_cache_binding_key(
+            pcm_16k_sha256=pcm_sha256,
+            lines_or_tokens=lines_toks,
+            model_id=model_id,
+            window_start_s=t_lo,
+            window_end_s=t_hi,
+        )
+        windows.append(
+            {
+                "window_id": f"{song_key}::L{la + 1:02d}-L{lb + 1:02d}",
+                "song_key": song_key,
+                "pcm_16k_sha256": pcm_sha256,
+                "model_id": model_id,
+                "cache_binding_sha256": bind_sha,
+                "line_start_idx": la,
+                "line_end_idx": lb,
+                "window_start_s": t_lo,
+                "window_end_s": t_hi,
+                "duration_s": round(span_dur, 3),
+                "lines_tokens": lines_toks,
+                "wav_16k_mono_bytes": _slice_16k_wav_bytes(samples_16k, sr, t_lo, t_hi),
+            }
+        )
+    return windows
+
+
+@dataclass(frozen=True)
+class SustainedReleaseCandidate:
+    """Phase 5.7 (`P3`): Independent acoustic sustained-vowel release proposal for a line-final word."""
+
+    line_idx: int
+    word_idx: int
+    word_text: str
+    onset_s: float
+    original_end_s: float
+    proposed_end_s: float
+    extension_s: float
+    mean_sbr: float
+    pitch_drift_st: float
+    questionable_unextended: bool = False
+
+
+def propose_sustained_vowel_release_candidates(
+    repaired_lines: list[Line],
+    chosen_sources: list[str],
+    profile: object | None,
+    asr_chunks: list[dict[str, object]] | None = None,
+) -> tuple[list[SustainedReleaseCandidate], set[int]]:
+    """Propose independent sustained-vowel release extensions on Cohere-switched line-final words.
+
+    Keeps every word onset 100% invariant. Extends `w_last.end` only when unbroken voiced harmonic
+    pitch (`<= 3.2 st` drift), clean lead-vocal SBR (`>= 0.52`), harmonicity (`>= 0.48`), and vocal
+    level persist continuously past Cohere Nano's `10ms` cutoff, strictly capped before the next
+    line start and any subsequent free-ASR word chunk. Returns `(candidates, questionable_line_indices)`.
+    """
+    if profile is None or not repaired_lines or len(chosen_sources) != len(repaired_lines):
+        return ([], set())
+
+    dur_total = float(profile.duration)  # type: ignore[attr-defined]
+    n_f = int(profile.num_frames)  # type: ignore[attr-defined]
+    frame_s = float(profile.frame_s)  # type: ignore[attr-defined]
+    b_floor = float(profile.breath_floor_db)  # type: ignore[attr-defined]
+    eff_db: list[float] = profile.eff_db  # type: ignore[attr-defined]
+    sbr_w: list[float] = profile.sbr_weights  # type: ignore[attr-defined]
+    harm: list[float] = profile.harmonicity  # type: ignore[attr-defined]
+    f0_v: list[bool] = profile.f0_voiced  # type: ignore[attr-defined]
+    f0_m: list[float] = profile.f0_midi  # type: ignore[attr-defined]
+
+    clean_asr, _ = sanitize_free_transcript_chunks(asr_chunks or [])
+    asr_starts = sorted(
+        float(c["start"])  # type: ignore[arg-type]
+        for c in clean_asr
+        if c.get("start") is not None
+    )
+
+    candidates: list[SustainedReleaseCandidate] = []
+    questionable_lines: set[int] = set()
+
+    for li, (ln, src) in enumerate(zip(repaired_lines, chosen_sources, strict=True)):
+        if src not in ("supported", "bridge") or not ln.words:
+            continue
+        w_idx = len(ln.words) - 1
+        w_last = ln.words[w_idx]
+        if w_last.start is None or w_last.end is None:
+            continue
+        s0 = float(w_last.start)
+        e0 = float(w_last.end)
+        next_ln_s = (
+            float(repaired_lines[li + 1].words[0].start)
+            if (
+                li + 1 < len(repaired_lines)
+                and repaired_lines[li + 1].words
+                and repaired_lines[li + 1].words[0].start is not None
+            )
+            else dur_total
+        )
+        next_asr_s = next((t for t in asr_starts if t > max(e0 + 0.14, s0 + 0.28)), dur_total)
+        t_cap = min(dur_total, next_ln_s - 0.04, next_asr_s - 0.04, s0 + 5.0)
+        if (e0 - s0) > 0.85 or (t_cap - e0) < 0.30:
+            continue
+
+        fa = profile.frame_at(s0)  # type: ignore[attr-defined]
+        fb = max(fa + 1, profile.frame_at(e0))  # type: ignore[attr-defined]
+        f_cap = min(n_f, profile.frame_at(t_cap))  # type: ignore[attr-defined]
+        fb_seed = min(f_cap, max(fa + 12, fb))
+        if fb >= f_cap or fa >= fb_seed:
+            continue
+
+        ref_dbs = eff_db[fa:fb_seed]
+        ref_f0s = [f0_m[f] for f in range(fa, fb_seed) if f0_v[f] and f0_m[f] > 0.0]
+        if not ref_dbs or max(ref_dbs) <= b_floor + 5.0:
+            continue
+
+        peak_db = max(ref_dbs)
+        # Check if raw tail energy remains elevated over the next 600ms (for questionable-tail review)
+        tail_end_f = min(f_cap, fb + int(round(0.60 / frame_s)))
+        tail_loud_frac = (
+            sum(1 for f in range(fb, tail_end_f) if eff_db[f] >= max(b_floor + 3.5, peak_db - 18.0))
+            / float(max(1, tail_end_f - fb))
+            if tail_end_f > fb
+            else 0.0
+        )
+
+        if not ref_f0s:
+            if tail_loud_frac >= 0.65 and (next_ln_s - e0) >= 0.80:
+                questionable_lines.add(li)
+            continue
+
+        init_f0 = sorted(ref_f0s)[len(ref_f0s) // 2]
+        cur_f0 = init_f0
+        last_good_f = fb
+        bad_run = 0
+        sbr_acc: list[float] = []
+        max_drift_st = 0.0
+
+        for f in range(fb, f_cap):
+            lvl_ok = eff_db[f] >= max(b_floor + 4.0, peak_db - 13.5)
+            sbr_ok = sbr_w[f] >= 0.52
+            harm_ok = harm[f] >= 0.48
+            v_ok = f0_v[f] and f0_m[f] > 0.0 and abs(f0_m[f] - cur_f0) <= 3.2
+            if lvl_ok and sbr_ok and harm_ok and v_ok:
+                cur_f0 = 0.85 * cur_f0 + 0.15 * f0_m[f]
+                max_drift_st = max(max_drift_st, abs(f0_m[f] - init_f0))
+                sbr_acc.append(sbr_w[f])
+                last_good_f = f + 1
+                bad_run = 0
+            elif lvl_ok and sbr_ok and bad_run < 2:
+                bad_run += 1
+            else:
+                bad_run += 1
+                if bad_run >= 3:
+                    break
+
+        prop_e = round(min(t_cap, last_good_f * frame_s), 3)
+        if prop_e >= e0 + 0.22 and sbr_acc:
+            candidates.append(
+                SustainedReleaseCandidate(
+                    line_idx=li,
+                    word_idx=w_idx,
+                    word_text=w_last.text,
+                    onset_s=round(s0, 3),
+                    original_end_s=round(e0, 3),
+                    proposed_end_s=prop_e,
+                    extension_s=round(prop_e - e0, 3),
+                    mean_sbr=round(sum(sbr_acc) / len(sbr_acc), 4),
+                    pitch_drift_st=round(max_drift_st, 3),
+                )
+            )
+        elif tail_loud_frac >= 0.65 and (next_ln_s - e0) >= 0.80:
+            questionable_lines.add(li)
+
+    return (candidates, questionable_lines)
+
+
+def apply_sustained_vowel_releases(
+    lines: list[Line],
+    candidates: list[SustainedReleaseCandidate],
+) -> list[Line]:
+    """Return a deep copy of `lines` applying `SustainedReleaseCandidate` endpoints (0 onset changes)."""
+    out = [ln.model_copy(deep=True) for ln in lines]
+    by_line = {c.line_idx: c for c in candidates}
+    for li, cand in by_line.items():
+        if 0 <= li < len(out) and 0 <= cand.word_idx < len(out[li].words):
+            next_s = (
+                float(out[li + 1].words[0].start)
+                if (
+                    li + 1 < len(out)
+                    and out[li + 1].words
+                    and out[li + 1].words[0].start is not None
+                )
+                else float("inf")
+            )
+            w = out[li].words[cand.word_idx]
+            safe_end = round(min(cand.proposed_end_s, next_s - 0.02), 3)
+            if w.end is not None and safe_end > float(w.end) + 1e-4:
+                w.end = safe_end
+                w.curve = None
+    return out
+
+
+@dataclass
+class Phase57PhraseRepairBundle:
+    """Complete Phase 5.7 (`P1b` + Selective `P2` + `>500ms` Review Queue + `P3` Releases) output."""
+
+    primary_lines: list[Line]
+    p1b_result: ConnectedPhraseRepairResult
+    selective_p2_result: ConnectedPhraseRepairResult | None
+    selected_window_ids: list[str]
+    total_candidate_windows: int
+    selected_window_audio_s: float
+    total_candidate_window_audio_s: float
+    disagreement_flagged_indices: list[int]
+    release_candidates: list[SustainedReleaseCandidate]
+    questionable_release_indices: list[int]
+
+
+def reconcile_p1b_and_selective_p2(
+    base_lines: list[Line],
+    full_nano_lines: list[Line],
+    asr_chunks: list[dict[str, object]],
+    *,
+    alignment_error: str | None = None,
+    unaligned_words: list[object] | None = None,
+    candidate_windows: list[dict[str, object]] | None = None,
+    window_runner: object | None = None,
+    precomputed_window_results: list[dict[str, object]] | None = None,
+    profile: object | None = None,
+    mode: str = "p1b_with_selective_p2",
+    disagreement_review_ms: float = 500.0,
+    use_sustained_release_repair: bool = True,
+    bridge_radius: int = 4,
+) -> Phase57PhraseRepairBundle:
+    """Run `P1b`, selectively execute `P2` ONLY on windows intersecting `P1b`-changed lines, attach
+    `> 500 ms` `P1b`-vs-`P2` disagreement & `CONNECTED BRIDGE` review metadata, and optionally apply
+    `P3` sustained-vowel release candidates.
+    """
+    p1b = repair_connected_phrases_with_cohere(
+        base_lines,
+        full_nano_lines,
+        asr_chunks,
+        alignment_error=alignment_error,
+        unaligned_words=unaligned_words,
+        bridge_radius=bridge_radius,
+    )
+
+    all_wins = list(candidate_windows or [])
+    if not all_wins and precomputed_window_results:
+        all_wins = list(precomputed_window_results)
+    tot_win_audio_s = round(
+        sum(
+            float(w.get("duration_s", float(w["window_end_s"]) - float(w["window_start_s"])))  # type: ignore[arg-type]
+            for w in all_wins
+        ),
+        3,
+    )
+
+    sel_p2: ConnectedPhraseRepairResult | None = None
+    sel_win_ids: list[str] = []
+    sel_win_audio_s = 0.0
+
+    if mode in ("selective_p2", "p1b_with_selective_p2"):
+        chosen_wins = select_p1b_changed_windows(all_wins, p1b)
+        sel_win_ids = [str(w["window_id"]) for w in chosen_wins]
+        sel_win_audio_s = round(
+            sum(
+                float(w.get("duration_s", float(w["window_end_s"]) - float(w["window_start_s"])))  # type: ignore[arg-type]
+                for w in chosen_wins
+            ),
+            3,
+        )
+        if chosen_wins:
+            if precomputed_window_results is not None:
+                id_set = set(sel_win_ids)
+                win_outs = [w for w in precomputed_window_results if str(w["window_id"]) in id_set]
+            elif callable(window_runner):
+                win_outs = list(window_runner(chosen_wins))  # type: ignore[arg-type]
+            else:
+                win_outs = []
+            merged_nano = assemble_windowed_nano_lines(full_nano_lines, win_outs)
+            sel_p2 = repair_connected_phrases_with_cohere(
+                base_lines,
+                merged_nano,
+                asr_chunks,
+                alignment_error=alignment_error,
+                unaligned_words=unaligned_words,
+                bridge_radius=bridge_radius,
+            )
+        else:
+            # Zero lines switched by P1b -> selective P2 runs 0 windows and equals P1b identically!
+            sel_p2 = ConnectedPhraseRepairResult(
+                repaired_lines=[ln.model_copy(deep=True) for ln in p1b.repaired_lines],
+                chosen_sources=list(p1b.chosen_sources),
+                line_votes=list(p1b.line_votes),
+                supported_switched_indices=list(p1b.supported_switched_indices),
+                bridge_switched_indices=list(p1b.bridge_switched_indices),
+                blocked_supported_without_bridge=p1b.blocked_supported_without_bridge,
+                abstained_for_asr_failure=p1b.abstained_for_asr_failure,
+                asr_failure_reason=p1b.asr_failure_reason,
+                three_word_drift_runs=list(p1b.three_word_drift_runs),
+            )
+
+    primary_res = sel_p2 if (mode == "selective_p2" and sel_p2 is not None) else p1b
+    alt_res = p1b if (mode == "selective_p2" and sel_p2 is not None) else sel_p2
+
+    primary_lines = [ln.model_copy(deep=True) for ln in primary_res.repaired_lines]
+    alt_lines = (
+        [ln.model_copy(deep=True) for ln in alt_res.repaired_lines] if alt_res is not None else None
+    )
+
+    rel_cands: list[SustainedReleaseCandidate] = []
+    quest_rel_set: set[int] = set()
+    if use_sustained_release_repair and profile is not None:
+        rel_cands, quest_rel_set = propose_sustained_vowel_release_candidates(
+            primary_lines,
+            primary_res.chosen_sources,
+            profile,
+            asr_chunks,
+        )
+        if rel_cands:
+            primary_lines = apply_sustained_vowel_releases(primary_lines, rel_cands)
+        if alt_lines is not None and alt_res is not None:
+            alt_rel_cands, _ = propose_sustained_vowel_release_candidates(
+                alt_lines,
+                alt_res.chosen_sources,
+                profile,
+                asr_chunks,
+            )
+            if alt_rel_cands:
+                alt_lines = apply_sustained_vowel_releases(alt_lines, alt_rel_cands)
+
+    disagree_idxs: list[int] = []
+    for li, ln in enumerate(primary_lines):
+        src = primary_res.chosen_sources[li]
+        max_diff_ms = 0.0
+        if alt_lines is not None and len(alt_lines[li].words) == len(ln.words):
+            for pw, aw in zip(ln.words, alt_lines[li].words, strict=True):
+                if pw.start is not None and aw.start is not None:
+                    max_diff_ms = max(max_diff_ms, _dist_ms(float(pw.start), float(aw.start)))
+
+        if max_diff_ms > disagreement_review_ms and alt_lines is not None:
+            disagree_idxs.append(li)
+            ln.review_uncertain = True
+            ln.review_reason = "P1B/P2 DISAGREE"
+            ln.review_disagreement_ms = round(max_diff_ms, 1)
+            ln.review_alt_words = [
+                Word(text=aw.text, start=aw.start, end=aw.end, role=aw.role)
+                for aw in alt_lines[li].words
+            ]
+        elif src == "bridge":
+            ln.review_uncertain = True
+            ln.review_reason = "CONNECTED BRIDGE"
+        elif li in quest_rel_set:
+            ln.review_uncertain = True
+            ln.review_reason = "QUESTIONABLE RELEASE"
+
+    return Phase57PhraseRepairBundle(
+        primary_lines=primary_lines,
+        p1b_result=p1b,
+        selective_p2_result=sel_p2,
+        selected_window_ids=sel_win_ids,
+        total_candidate_windows=len(all_wins),
+        selected_window_audio_s=sel_win_audio_s,
+        total_candidate_window_audio_s=tot_win_audio_s,
+        disagreement_flagged_indices=disagree_idxs,
+        release_candidates=rel_cands,
+        questionable_release_indices=sorted(quest_rel_set),
     )

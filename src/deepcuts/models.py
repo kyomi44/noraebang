@@ -61,6 +61,14 @@ class Line(BaseModel):
     anchor_end: float | None = None
     """End marker from an empty timestamped LRC line (instrumental break), if any."""
     stanza: int = 0
+    review_uncertain: bool | None = None
+    """True when this phrase requires explicit Studio human review (bridge, P1b/P2 >500ms disagreement, or ambiguous release)."""
+    review_reason: str | None = None
+    """Compact Studio review badge label (e.g. 'CONNECTED BRIDGE', 'P1B/P2 DISAGREE', 'QUESTIONABLE RELEASE')."""
+    review_disagreement_ms: float | None = None
+    """Maximum word-onset disagreement (ms) between P1b and selective P2 when exceeding threshold."""
+    review_alt_words: list[Word] | None = None
+    """Optional second-opinion word timings (e.g. selective P2 or sustained release candidate) for 1-click Studio swap."""
 
     @model_validator(mode="before")
     @classmethod

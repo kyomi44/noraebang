@@ -83,3 +83,39 @@ def run_render(song: SongDir, stems: StemSet, cfg: Config) -> dict[str, Path]:
         )
         result["video"] = paths["video"]
     return result
+
+
+def export_studio_room_json(
+    song: SongDir,
+    cfg: Config,
+    *,
+    version_key: str = "transcribed",
+) -> dict[str, object]:
+    """Export a Studio-ready `registry/rooms/<slug>.json` payload preserving repair provenance,
+    `review_uncertain`, `review_reason`, `review_disagreement_ms`, and `review_alt_words`.
+    """
+    meta = song.load_meta()
+    aln = song.load_alignment()
+    lines = prepared_lines(song, cfg)
+    dumped_lines = [line.model_dump(exclude_none=True) for line in lines]
+    meta_doc: dict[str, object] = {
+        "artist": meta.artist,
+        "title": meta.title,
+        "album": meta.album or meta.title,
+        "duration": round(float(meta.duration), 2),
+        "language": meta.language,
+        "aligner": aln.aligner,
+        "strategy": aln.strategy,
+        "ear_verified": aln.ear_verified,
+    }
+    if aln.ear_verified_at:
+        meta_doc["ear_verified_date"] = aln.ear_verified_at
+    return {
+        "meta": meta_doc,
+        "lines": dumped_lines,
+        "versions": {
+            version_key: {
+                "lines": dumped_lines,
+            }
+        },
+    }

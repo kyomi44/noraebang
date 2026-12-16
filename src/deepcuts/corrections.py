@@ -1634,22 +1634,37 @@ def _verified_lines_from_clip_doc(clip_doc: dict[str, object]) -> list[Line]:
     return out
 
 
+FROZEN_TRANSCRIPTION_EXCLUSIONS: frozenset[tuple[str, int]] = frozenset(
+    {
+        ("Sweet Trip - Milk (2021 Remaster)", 23),
+        ("Sweet Trip - Milk (2021 Remaster)", 33),
+        ("Milk (2021 Remaster)", 23),
+        ("Milk (2021 Remaster)", 33),
+    }
+)
+
+
 def score_both_boundaries_corpus(
     predictions_by_song: dict[str, list[Line]],
     clips_by_song: dict[str, dict[str, object]],
     *,
     profiles_by_song: dict[str, TrackAcousticProfile | None] | None = None,
     tol_ms: float = 100.0,
+    allowed_transcription_exclusions: (
+        set[tuple[str, int]] | frozenset[tuple[str, int]] | None
+    ) = None,
+    fail_on_unexpected_mismatch: bool = False,
 ) -> dict[str, object]:
-    """Compute standardized Phase 5.6 both-boundary & complete-line scoreboard across a song corpus.
+    """Compute standardized Phase 5.7 both-boundary & complete-line scoreboard across a song corpus.
 
     Hardening guarantees (`P0b`):
-    1. Fixed corpus identities: missing songs or missing trailing prediction lines NEVER drop out of
-       `matched_words` or `macro_*` — every missing reference word counts as `unaligned` (`0` hits,
-       `0.0%` macro) and increments `missing_prediction_words` / `missing_songs`.
-    2. Only genuine lexical transcription discrepancies (where a predicted line exists at `li` with
-       different normalized word tokens, e.g. *Milk* L24 & L34 = `9` words) are recorded in
-       `transcription_excluded_lines` / `transcription_excluded_words`.
+    1. Fixed corpus identities: missing songs, missing trailing prediction lines, empty lines, or
+       truncated/mismatched predicted lines outside the frozen `allowed_transcription_exclusions`
+       mask NEVER drop out of `matched_words` or `macro_*` — every unpredicted or mismatched word
+       counts as `unaligned` (`0` hits, `0.0%` macro) and increments `unexpected_token_mismatch_lines`
+       (or raises `ValueError` when `fail_on_unexpected_mismatch=True`).
+    2. Only explicitly frozen lexical transcription discrepancies (e.g. *Milk* L24 & L34 = `9` words,
+       with non-empty predicted tokens) are recorded in `transcription_excluded_lines` / `_words`.
     3. Undefined (`None`) MAE when zero aligned word timestamps exist (`aligned_words == 0`), never `0.0 ms`.
     4. Disjoint `>250ms` release buckets: `silence_hold_extensions_gt_250ms` (requires `prof` present
        and `< 40 ms` above `breath_floor_db + 1.5`), `ambiguous_release_holds_gt_250ms` (no profile
@@ -1663,7 +1678,15 @@ def score_both_boundaries_corpus(
     matched_lines = 0
     transcription_excluded_lines = 0
     transcription_excluded_words = 0
+    unexpected_mismatch_lines = 0
+    unexpected_mismatch_words = 0
     extra_predicted_lines = 0
+
+    eff_exclusions = (
+        FROZEN_TRANSCRIPTION_EXCLUSIONS
+        if allowed_transcription_exclusions is None
+        else frozenset(allowed_transcription_exclusions)
+    )
 
     onset_hits = 0
     release_hits = 0
@@ -1728,10 +1751,37 @@ def score_both_boundaries_corpus(
 
             pln = pred_lines[li]
             if not lines_have_token_parity(pln, vln):
-                transcription_excluded_lines += 1
-                transcription_excluded_words += m_w
-                s_trans_excl_lines += 1
-                s_trans_excl_words += m_w
+                raw_ln_docs = clip_doc.get("lines")
+                doc_flagged_excl = bool(
+                    isinstance(raw_ln_docs, list)
+                    and li < len(raw_ln_docs)
+                    and isinstance(raw_ln_docs[li], dict)
+                    and raw_ln_docs[li].get("transcription_excluded") is True
+                )
+                if len(pln.words) > 0 and ((song_name, li) in eff_exclusions or doc_flagged_excl):
+                    transcription_excluded_lines += 1
+                    transcription_excluded_words += m_w
+                    s_trans_excl_lines += 1
+                    s_trans_excl_words += m_w
+                    continue
+
+                if fail_on_unexpected_mismatch:
+                    raise ValueError(
+                        f"Unexpected token/length mismatch at {song_name!r} L{li + 1}: "
+                        f"predicted {[w.text for w in pln.words]!r} vs reference "
+                        f"{[w.text for w in vln.words]!r}"
+                    )
+                unexpected_mismatch_lines += 1
+                unexpected_mismatch_words += m_w
+                miss_cnt = max(0, m_w - len(pln.words))
+                s_lines += 1
+                matched_lines += 1
+                s_words += m_w
+                matched_words += m_w
+                s_unaligned += m_w
+                unaligned_words += m_w
+                s_missing_words += miss_cnt
+                missing_prediction_words += miss_cnt
                 continue
 
             s_lines += 1
@@ -1876,6 +1926,8 @@ def score_both_boundaries_corpus(
         "matched_lines": matched_lines,
         "transcription_excluded_lines": transcription_excluded_lines,
         "transcription_excluded_words": transcription_excluded_words,
+        "unexpected_token_mismatch_lines": unexpected_mismatch_lines,
+        "unexpected_token_mismatch_words": unexpected_mismatch_words,
         "extra_predicted_lines": extra_predicted_lines,
         "skipped_transcription_lines": transcription_excluded_lines,
         "onsets_100ms_hits": onset_hits,
