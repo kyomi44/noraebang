@@ -21,7 +21,10 @@ import tempfile
 import wave
 from pathlib import Path
 
-import modal
+try:
+    import modal
+except ImportError:  # Hermetic CI (`--extra dev`) runs without optional `--extra remote`
+    modal = None  # type: ignore[assignment]
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
@@ -40,34 +43,44 @@ COHERE_MODEL_ID = "CohereLabs/cohere-transcribe-2.0-nano"
 # Ephemeral Modal GPU Runner for `CohereLabs/cohere-transcribe-2.0-nano`
 # ==============================================================================
 
-cohere_image = (
-    modal.Image.debian_slim(python_version="3.12")
-    .apt_install("ffmpeg", "libsndfile1")
-    .pip_install(
-        "torch>=2.5.0",
-        "torchaudio>=2.5.0",
-        "transformers>=5.27.0",
-        "accelerate>=1.0.0",
-        "soundfile",
-        "librosa",
-        "sentencepiece",
-        "protobuf",
-        "numpy",
+if modal is not None:
+    cohere_image = (
+        modal.Image.debian_slim(python_version="3.12")
+        .apt_install("ffmpeg", "libsndfile1")
+        .pip_install(
+            "torch>=2.5.0",
+            "torchaudio>=2.5.0",
+            "transformers>=5.27.0",
+            "accelerate>=1.0.0",
+            "soundfile",
+            "librosa",
+            "sentencepiece",
+            "protobuf",
+            "numpy",
+        )
     )
-)
+    app = modal.App("deepcuts-phase55-cohere-nano", image=cohere_image)
+    model_vol = modal.Volume.from_name("deepcuts-models", create_if_missing=True)
+    _cls_dec = app.cls(
+        gpu="L4",
+        volumes={"/models": model_vol},
+        timeout=1800,
+        scaledown_window=120,
+    )
+    _enter_dec = modal.enter()
+    _method_dec = modal.method()
+else:
+    cohere_image = None
+    app = None
+    model_vol = None
+    _cls_dec = lambda c: c  # noqa: E731
+    _enter_dec = lambda f: f  # noqa: E731
+    _method_dec = lambda f: f  # noqa: E731
 
-app = modal.App("deepcuts-phase55-cohere-nano", image=cohere_image)
-model_vol = modal.Volume.from_name("deepcuts-models", create_if_missing=True)
 
-
-@app.cls(
-    gpu="L4",
-    volumes={"/models": model_vol},
-    timeout=1800,
-    scaledown_window=120,
-)
+@_cls_dec
 class CohereNanoWorker:
-    @modal.enter()
+    @_enter_dec
     def load(self) -> None:
         import os
 
@@ -86,7 +99,8 @@ class CohereNanoWorker:
             device_map="cuda",
         )
         self.model.eval()
-        model_vol.commit()
+        if model_vol is not None:
+            model_vol.commit()
 
     def _count_deferred_chunk_cuts(
         self,
@@ -154,7 +168,7 @@ class CohereNanoWorker:
             first_chunk, first_label = cut, first_label + len(kept)
         return deferred
 
-    @modal.method()
+    @_method_dec
     def run_batch(self, items: list[dict[str, object]]) -> list[dict[str, object]]:
         """Run `cohere_ctc_80ms`, `cohere_boundary_10ms`, and `cohere_verbatim_asr_10ms` for a batch of songs."""
         import time
