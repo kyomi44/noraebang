@@ -147,7 +147,7 @@ class AlignConfig(BaseModel):
     """Seconds of grace around vocal activity, kept tight so reverb tails don't drag highlights."""
     use_selector: bool = False
     """Run the frozen multi-candidate two-stage selector (Cold + Anchored + SwiftF0 + 4.1A-D + P1A + P1B.2 + P2 Consensus + Dual-Head Viterbi)."""
-    selector_model: str = "evals/models/phase53_two_stage_selector_frozen.json"
+    selector_model: str = "evals/models/phase54_two_stage_selector_frozen.json"
     """Path to the SHA-256-verified FrozenSelectorBundle v2 JSON used when `use_selector=True`."""
 
 

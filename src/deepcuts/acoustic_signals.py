@@ -810,12 +810,235 @@ def compute_song_stem_sha256s(
     return out
 
 
+_CTC_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
+_CTC_ONNX_REPO = "Xenova/wav2vec2-base-960h"
+_CTC_ONNX_SESSION_CACHE: tuple[object, dict[str, int]] | None = None
+
+
+def _ctc_model_cache_dir() -> Path:
+    import os
+
+    env_d = os.environ.get("DEEPCUTS_CTC_MODEL_DIR")
+    if env_d:
+        return Path(env_d)
+    return Path.home() / ".cache" / "deepcuts" / "ctc_onnx" / "wav2vec2_base_960h_fp16"
+
+
+def _ctc_posterior_cache_dir() -> Path:
+    import os
+
+    env_d = os.environ.get("DEEPCUTS_CTC_CACHE_DIR")
+    if env_d:
+        return Path(env_d)
+    return Path.home() / ".cache" / "deepcuts" / "ctc_posteriors_v1"
+
+
+def _get_ctc_onnx_session_and_vocab(
+    *, allow_download: bool = True
+) -> tuple[object, dict[str, int]] | None:
+    """Lazy singleton loader for the deterministic fp16 Wav2Vec2 character-CTC ONNX model."""
+    global _CTC_ONNX_SESSION_CACHE
+    if _CTC_ONNX_SESSION_CACHE is not None:
+        return _CTC_ONNX_SESSION_CACHE
+
+    try:
+        import json
+        import os
+
+        import onnxruntime as ort
+    except Exception:
+        return None
+
+    m_dir = _ctc_model_cache_dir()
+    vocab_p = m_dir / "vocab.json"
+    onnx_p = m_dir / "onnx_model_fp16.onnx"
+
+    if not (vocab_p.exists() and onnx_p.exists()):
+        if not allow_download:
+            return None
+        try:
+            import httpx
+
+            m_dir.mkdir(parents=True, exist_ok=True)
+            files = [
+                ("vocab.json", vocab_p),
+                ("onnx/model_fp16.onnx", onnx_p),
+            ]
+            for remote_rel, dst_p in files:
+                if dst_p.exists() and dst_p.stat().st_size > 0:
+                    continue
+                tmp_p = dst_p.with_suffix(f".tmp.{os.getpid()}")
+                url = f"https://huggingface.co/{_CTC_ONNX_REPO}/resolve/main/{remote_rel}"
+                with httpx.stream("GET", url, follow_redirects=True, timeout=90.0) as resp:
+                    resp.raise_for_status()
+                    with tmp_p.open("wb") as fh:
+                        for chunk in resp.iter_bytes(262144):
+                            fh.write(chunk)
+                tmp_p.replace(dst_p)
+        except Exception:
+            return None
+
+    try:
+        vocab_raw = json.loads(vocab_p.read_text(encoding="utf-8"))
+        vocab: dict[str, int] = {str(k): int(v) for k, v in vocab_raw.items()}
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        sess = ort.InferenceSession(
+            str(onnx_p), sess_options=opts, providers=["CPUExecutionProvider"]
+        )
+        _CTC_ONNX_SESSION_CACHE = (sess, vocab)
+        return _CTC_ONNX_SESSION_CACHE
+    except Exception:
+        return None
+
+
+def extract_neural_ctc_char_log_posteriors(
+    samples: list[float],
+    sr: int,
+    target_num_frames: int,
+    *,
+    allow_download: bool = True,
+) -> dict[str, list[float]] | None:
+    """Extract 20ms framewise character-level CTC log-posteriors (`'a'..'z'` + `'_'` blank).
+
+    Uses the deterministic Wav2Vec2 character-CTC ONNX graph (`CPUExecutionProvider`) with
+    content-addressed SHA-256 `.npz` disk caching (`float16`, bit-identical cold vs warm runs),
+    falling back to `ctc_forced_aligner` (`MMS-300M`) if PyTorch is installed without ONNX.
+    """
+    if not samples or sr <= 0 or target_num_frames < 2:
+        return None
+    try:
+        import hashlib
+        import os
+
+        import numpy as np
+    except Exception:
+        return None
+
+    arr = np.asarray(samples, dtype=np.float32)
+    if sr != 16000:
+        n_16k = max(160, int(round(len(arr) * 16000.0 / sr)))
+        old_idx = np.linspace(0.0, max(0.0, float(len(arr) - 1)), num=len(arr), dtype=np.float32)
+        new_idx = np.linspace(0.0, max(0.0, float(len(arr) - 1)), num=n_16k, dtype=np.float32)
+        arr = np.interp(new_idx, old_idx, arr).astype(np.float32)
+
+    if len(arr) < 640:
+        return None
+
+    h = hashlib.sha256()
+    h.update(b"ctc_char_post_v1_w2v2_fp16\0")
+    h.update(str(len(arr)).encode("ascii") + b"\0")
+    q_bytes = np.clip(arr * 32767.0, -32768.0, 32767.0).astype(np.int16).tobytes()
+    h.update(q_bytes)
+    cache_key = h.hexdigest()[:28]
+
+    c_dir = _ctc_posterior_cache_dir()
+    cache_file = c_dir / f"{cache_key}.npz"
+    mat_f16 = None
+
+    if cache_file.exists():
+        try:
+            with np.load(cache_file) as npz:
+                loaded = npz["logp_f16"]
+                if loaded.ndim == 2 and loaded.shape[1] == 27 and loaded.shape[0] >= 1:
+                    mat_f16 = loaded.astype(np.float16, copy=False)
+        except Exception:
+            mat_f16 = None
+
+    if mat_f16 is None:
+        loaded_ort = _get_ctc_onnx_session_and_vocab(allow_download=allow_download)
+        if loaded_ort is not None:
+            sess, vocab = loaded_ort
+            in_name = sess.get_inputs()[0].name  # type: ignore[attr-defined]
+            win = 30 * 16000
+            pad = 16000
+            n_s = len(arr)
+            chunks = []
+            pos = 0
+            while pos < n_s:
+                end = min(n_s, pos + win)
+                lo = max(0, pos - pad)
+                hi = min(n_s, end + pad)
+                seg = arr[lo:hi]
+                if len(seg) < 640:
+                    seg = np.pad(seg, (0, 640 - len(seg)))
+                seg_norm = (seg - float(seg.mean())) / (float(seg.std()) + 1e-7)
+                logits = sess.run(None, {in_name: seg_norm[None, :]})[0][0].astype(np.float32)  # type: ignore[attr-defined]
+                lse = np.logaddexp.reduce(logits, axis=-1, keepdims=True)
+                lp = logits - lse
+                trim_l = (pos - lo) // 320
+                keep_n = max(1, int(round((end - pos) / 320.0)))
+                sliced = lp[trim_l : trim_l + keep_n]
+                if len(sliced) == 0:
+                    sliced = lp[-1:]
+                chunks.append(sliced)
+                pos = end
+            full_lp = np.concatenate(chunks, axis=0)
+            cols_27 = [full_lp[:, vocab[ch.upper()]] for ch in _CTC_ALPHABET]
+            blank_lp = np.logaddexp(full_lp[:, vocab["<pad>"]], full_lp[:, vocab["|"]])
+            cols_27.append(blank_lp)
+            mat_f16 = np.stack(cols_27, axis=1).astype(np.float16)
+        else:
+            # Optional PyTorch / MMS-300M fallback if ONNX session is unavailable
+            try:
+                import ctc_forced_aligner as cfa
+                import torch
+
+                device = "cuda" if torch.cuda.is_available() else "cpu"
+                model, tokenizer = cfa.load_alignment_model(device, dtype=torch.float32)
+                wav_t = torch.from_numpy(arr).to(dtype=model.dtype, device=model.device)
+                emissions, _stride = cfa.generate_emissions(model, wav_t, batch_size=8)
+                em_np = emissions.detach().float().cpu().numpy()
+                lse = np.logaddexp.reduce(em_np, axis=-1, keepdims=True)
+                lp = em_np - lse
+                t_vocab = {str(k).lower(): int(v) for k, v in tokenizer.get_vocab().items()}
+                cols_27 = [
+                    lp[:, t_vocab[ch]]
+                    if ch in t_vocab
+                    else np.full(len(lp), -12.0, dtype=np.float32)
+                    for ch in _CTC_ALPHABET
+                ]
+                b_id = int(t_vocab.get("<blank>", getattr(tokenizer, "pad_token_id", 0) or 0))
+                u_id = t_vocab.get("|") or t_vocab.get("<unk>")
+                b_col = lp[:, b_id]
+                if u_id is not None and u_id != b_id:
+                    b_col = np.logaddexp(b_col, lp[:, int(u_id)])
+                cols_27.append(b_col)
+                mat_f16 = np.stack(cols_27, axis=1).astype(np.float16)
+            except Exception:
+                return None
+
+        try:
+            c_dir.mkdir(parents=True, exist_ok=True)
+            tmp_npz = c_dir / f"{cache_key}.tmp.{os.getpid()}.npz"
+            np.savez_compressed(tmp_npz, logp_f16=mat_f16)
+            Path(str(tmp_npz) if str(tmp_npz).endswith(".npz") else f"{tmp_npz}.npz").replace(
+                cache_file
+            )
+        except Exception:
+            pass
+
+    t_cur = int(mat_f16.shape[0])
+    if t_cur < target_num_frames:
+        pad_rows = np.repeat(mat_f16[-1:, :], target_num_frames - t_cur, axis=0)
+        aligned_f32 = np.concatenate([mat_f16, pad_rows], axis=0).astype(np.float32)
+    else:
+        aligned_f32 = mat_f16[:target_num_frames, :].astype(np.float32)
+
+    out: dict[str, list[float]] = {
+        ch: aligned_f32[:, idx].tolist() for idx, ch in enumerate(_CTC_ALPHABET)
+    }
+    out["_"] = aligned_f32[:, 26].tolist()
+    return out
+
+
 def extract_label_free_acoustic_profile(
     song_dir_root: Path,
     stem_name: str | None = None,
     *,
     frame_s: float = 0.02,
     use_f0: bool = True,
+    use_ctc_posteriors: bool | None = None,
     lead_wav_override: Path | None = None,
     backing_wav_override: Path | None = None,
 ) -> TrackAcousticProfile | None:
@@ -865,22 +1088,65 @@ def extract_label_free_acoustic_profile(
                         vocals_wav, lead_wav, spans, Path(td) / "vocals_gated.wav"
                     )
                     voc_samples, sr = _load_mono_16k(gated)
-                    return build_acoustic_profile_from_samples(
+                    prof = build_acoustic_profile_from_samples(
                         voc_samples,
                         sr,
                         frame_s=frame_s,
                         inst_samples=inst_samples,
                         use_f0=use_f0,
                     )
+                    _maybe_attach_ctc_posteriors(
+                        prof,
+                        voc_samples,
+                        sr,
+                        stem_name=stem_name,
+                        use_ctc_posteriors=use_ctc_posteriors,
+                    )
+                    return prof
             target_wav = lead_wav
 
     voc_samples, sr = _load_mono_16k(target_wav)
-    return build_acoustic_profile_from_samples(
+    prof = build_acoustic_profile_from_samples(
         voc_samples,
         sr,
         frame_s=frame_s,
         inst_samples=inst_samples,
         use_f0=use_f0,
+    )
+    _maybe_attach_ctc_posteriors(
+        prof,
+        voc_samples,
+        sr,
+        stem_name=stem_name,
+        use_ctc_posteriors=use_ctc_posteriors,
+    )
+    return prof
+
+
+def _maybe_attach_ctc_posteriors(
+    prof: TrackAcousticProfile,
+    voc_samples: list[float],
+    sr: int,
+    *,
+    stem_name: str | None,
+    use_ctc_posteriors: bool | None,
+) -> None:
+    import os
+
+    if use_ctc_posteriors is False:
+        return
+    if use_ctc_posteriors is None and stem_name == "backing.wav":
+        return
+    in_pytest = "PYTEST_CURRENT_TEST" in os.environ
+    if use_ctc_posteriors is None and in_pytest:
+        # Keep synthetic CI tests hermetic & offline unless explicitly requested (`use_ctc_posteriors=True`)
+        return
+    allow_dl = True if use_ctc_posteriors is True else (not in_pytest)
+    prof.ctc_char_log_posteriors = extract_neural_ctc_char_log_posteriors(
+        voc_samples,
+        sr,
+        prof.num_frames,
+        allow_download=allow_dl,
     )
 
 

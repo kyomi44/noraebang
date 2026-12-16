@@ -71,9 +71,6 @@ def fit_to_voicing(
         if not timed:
             continue
         phrase_end_ids.add(id(timed[-1]))
-        for k in range(len(timed) - 1):
-            if timed[k + 1].text.lstrip().startswith("("):
-                phrase_end_ids.add(id(timed[k]))
         if has_levels:
             f0 = max(0, int(timed[0].start / frame_s))  # type: ignore[operator]
             f1 = min(n, max(f0 + 1, int(round(timed[-1].end / frame_s))))  # type: ignore[operator]
@@ -93,7 +90,7 @@ def fit_to_voicing(
         gap_after = next_start - w.end  # type: ignore[operator]
         subphrase_gap = False
         if gap_after >= 0.35:
-            has_clause_punct = w.text.rstrip().endswith((",", ";", ":", "—", "?", "!"))
+            has_clause_punct = w.text.rstrip(")]\"' ").endswith((",", ";", ":", "—", "?", "!"))
             if has_clause_punct or not is_unstressed_function_word(w.text):
                 subphrase_gap = True
             else:
@@ -335,7 +332,7 @@ def clamp_silence_canyons(
             # Pass B: Internal deep silence-canyon offset clamp on phrase/clause-final words
             is_clause_end = (
                 wi == len(timed) - 1
-                or w.text.rstrip().endswith((",", ";", ":", "—", "?", "!"))
+                or w.text.rstrip(")]\"' ").endswith((",", ";", ":", "—", "?", "!"))
                 or (wi + 1 < len(timed) and float(timed[wi + 1].start) - e0 >= 0.15)  # type: ignore[arg-type]
             )
             if not is_clause_end or dur < 0.85:

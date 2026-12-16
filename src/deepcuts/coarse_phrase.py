@@ -691,15 +691,36 @@ def _compute_phonetic_trajectory_agreement(
     return max(0.0, min(1.0, 0.55 * pos_match + 0.45 * seq_corr_01))
 
 
+def _logaddexp2(a: float, b: float, neg_inf: float = -1e12) -> float:
+    if a <= neg_inf * 0.5:
+        return b if b > neg_inf * 0.5 else neg_inf
+    if b <= neg_inf * 0.5:
+        return a
+    hi = a if a >= b else b
+    lo = b if a >= b else a
+    diff = lo - hi
+    return hi if diff < -36.0 else (hi + math.log1p(math.exp(diff)))
+
+
+def _logaddexp3(a: float, b: float, c: float, neg_inf: float = -1e12) -> float:
+    return _logaddexp2(_logaddexp2(a, b, neg_inf), c, neg_inf)
+
+
 def compute_ctc_span_character_posterior(
     line: Line,
     ctc_char_log_posteriors: dict[str, list[float]],
     frame_s: float,
 ) -> float | None:
-    """Compute monotonic CTC character-alignment posterior (`[0, 1]`) for `line` over its `[s0, e1]` span.
+    """Compute exact Graves (2006) `2M + 1` CTC character-alignment posterior (`[0, 1]`) for `line`.
 
-    `ctc_char_log_posteriors` maps lowercase characters `'a'..'z'` (plus optional `' '` / `'_'` blank)
-    to per-frame log-probabilities at `frame_s` resolution.
+    Guarantees:
+    1. Exact `2M + 1` expanded state lattice `[<blank>, c_0, <blank>, ..., c_{M-1}, <blank>]` with
+       mandatory `<blank>` separation between identical consecutive characters (`chars[k] == chars[k-1]`).
+    2. Returns `0.0` whenever `span_f < M + n_repeats` (physically impossible CTC span).
+    3. Strict unit `1.0` per-frame probability conservation (`sum_v P(v | t) <= 1.0`, `P(<blank> | t) < 1`)
+       and strict terminal boundary enforcement in `{2M, 2M - 1}` at `t = span_f - 1`, normalized by
+       `2.5 * M` (independent of `span_f`) so appending trailing silence or trailing garbage strictly
+       lowers the score instead of inflating it.
     """
     idxs = _timed_idxs(line)
     if not idxs or not ctc_char_log_posteriors or frame_s <= 0.0:
@@ -723,40 +744,72 @@ def compute_ctc_span_character_posterior(
     fb = max(fa + 1, min(n_f, int(round(e1 / frame_s))))
     span_f = fb - fa
     m_ch = len(chars)
-    blank_col = ctc_char_log_posteriors.get("_") or ctc_char_log_posteriors.get("<blank>")
+    n_repeats = sum(1 for k in range(1, m_ch) if chars[k] == chars[k - 1])
+    min_frames = m_ch + n_repeats
+    if span_f < min_frames:
+        return 0.0
 
-    # Monotonic character sequence Viterbi DP across `[fa .. fb)` allowing blanks/holds between characters
-    neg_inf = -1e12
-    dp_prev = [neg_inf] * span_f
-    c0_col = ctc_char_log_posteriors[chars[0]]
-    run_blank = 0.0
+    raw_blank_col = (
+        ctc_char_log_posteriors["_"]
+        if "_" in ctc_char_log_posteriors
+        else ctc_char_log_posteriors.get("<blank>")
+    )
+    all_cols = list(ctc_char_log_posteriors.values())
+    uniq_chars = sorted(set(chars))
+    b_lp = [0.0] * span_f
+    char_lp: dict[str, list[float]] = {c: [0.0] * span_f for c in uniq_chars}
+
     for t in range(span_f):
-        lp = max(-12.0, float(c0_col[fa + t]))
-        dp_prev[t] = run_blank + lp
-        b_lp = max(-8.0, float(blank_col[fa + t])) if blank_col is not None else -0.35
-        run_blank += 0.25 * b_lp
+        f = fa + t
+        p_sum = 0.0
+        for col in all_cols:
+            v = float(col[f])
+            if v > -40.0:
+                p_sum += math.exp(min(20.0, v))
+        if raw_blank_col is None:
+            p_blank = max(1e-4, 1.0 - min(0.9999, p_sum))
+            tot_p = p_sum + p_blank
+            shift = math.log(tot_p) if tot_p > 1.0 + 1e-6 else 0.0
+            b_lp[t] = min(-1e-4, max(-40.0, math.log(p_blank) - shift))
+        else:
+            shift = math.log(max(1e-12, p_sum))
+            b_lp[t] = min(-1e-4, max(-40.0, float(raw_blank_col[f]) - shift))
+        for c in uniq_chars:
+            char_lp[c][t] = min(-1e-5, max(-40.0, float(ctc_char_log_posteriors[c][f]) - shift))
 
-    for ci in range(1, m_ch):
-        col = ctc_char_log_posteriors[chars[ci]]
-        prev_col = ctc_char_log_posteriors[chars[ci - 1]]
-        dp_cur = [neg_inf] * span_f
-        best_so_far = neg_inf
-        for t in range(span_f):
-            lp = max(-12.0, float(col[fa + t]))
-            stay = dp_cur[t - 1] + 0.35 * lp if t > 0 else neg_inf
-            adv = best_so_far + lp
-            dp_cur[t] = max(stay, adv)
-            if dp_prev[t] > best_so_far:
-                best_so_far = dp_prev[t]
-            else:
-                b_lp = float(blank_col[fa + t]) if blank_col is not None else -6.0
-                hold_lp = max(-8.0, float(prev_col[fa + t]), b_lp)
-                best_so_far += 0.15 * hold_lp
-        dp_prev = dp_cur
+    s_cnt = 2 * m_ch + 1
+    neg_inf = -1e12
+    dp = [neg_inf] * s_cnt
+    dp[0] = b_lp[0]
+    dp[1] = char_lp[chars[0]][0]
 
-    best_lp = max(dp_prev)
-    mean_char_lp = best_lp / max(1.0, m_ch + 0.25 * max(0, span_f - m_ch))
-    return round(max(0.0, min(1.0, math.exp(max(-10.0, min(0.0, mean_char_lp))))), 4)
+    for t in range(1, span_f):
+        nxt = [neg_inf] * s_cnt
+        blp = b_lp[t]
+        nxt[0] = (dp[0] + blp) if dp[0] > neg_inf * 0.5 else neg_inf
+        for k in range(m_ch):
+            s_ch = 2 * k + 1
+            clp = char_lp[chars[k]][t]
+            can_skip = k >= 1 and chars[k] != chars[k - 1]
+            prev_lp = _logaddexp3(
+                dp[s_ch],
+                dp[s_ch - 1],
+                dp[s_ch - 2] if can_skip else neg_inf,
+                neg_inf,
+            )
+            if prev_lp > neg_inf * 0.5:
+                nxt[s_ch] = prev_lp + clp
+            s_bl = 2 * k + 2
+            prev_bl = _logaddexp2(dp[s_bl], dp[s_ch], neg_inf)
+            if prev_bl > neg_inf * 0.5:
+                nxt[s_bl] = prev_bl + blp
+        dp = nxt
+
+    total_lp = _logaddexp2(dp[s_cnt - 1], dp[s_cnt - 2], neg_inf)
+    if total_lp <= neg_inf * 0.5:
+        return 0.0
+    mean_lp = total_lp / (2.5 * float(m_ch))
+    return round(max(0.0, min(1.0, math.exp(max(-14.0, min(0.0, mean_lp))))), 4)
 
 
 def _word_manner_expectations(raw_text: str) -> tuple[bool, bool, bool, bool]:
@@ -963,7 +1016,9 @@ def compute_span_phonetic_verification(
         - canyon_pen
     )
     if neural_ctc_sc is not None:
-        acoustic_comp = 0.72 * acoustic_comp + 0.28 * neural_ctc_sc
+        # Conservative conjunctive phonetic verification: low character-CTC support pulls down
+        # `composite_score`, while high character-CTC support never inflates an acoustically weak span.
+        acoustic_comp = min(acoustic_comp, 0.72 * acoustic_comp + 0.28 * neural_ctc_sc)
     comp = max(0.0, min(1.0, acoustic_comp))
     return PhoneticSpanVerification(
         voiced_word_coverage=round(v_word_cov, 4),
@@ -1064,8 +1119,15 @@ def verify_coarse_jump_phonetic_plausibility(
         return (False, 0.0)
     if not all_nonlex and cand_ver.phonetic_sequence_score < 0.28:
         return (False, 0.0)
-    if cand_ver.neural_ctc_score is not None and cand_ver.neural_ctc_score < 0.22:
-        return (False, 0.0)
+    if cand_ver.neural_ctc_score is not None:
+        if cand_ver.neural_ctc_score < 0.22:
+            return (False, 0.0)
+        if (
+            base_ver.neural_ctc_score is not None
+            and base_ver.neural_ctc_score >= 0.30
+            and cand_ver.neural_ctc_score < 0.50 * base_ver.neural_ctc_score
+        ):
+            return (False, 0.0)
 
     # Assess whether `base_line` is already acoustically & structurally healthy
     b_s0, b_e1 = _bounds(base_line)

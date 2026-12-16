@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
+import re
 from pathlib import Path
 
 from deepcuts.config import AlignConfig
@@ -360,7 +361,12 @@ class CtcAligner:
             return False
         try:
             tokens, text_starred = self._preprocess(
-                " ".join(normalize_melisma_word(w.text) for w in targets), language, star
+                " ".join(
+                    normalize_melisma_word(re.sub(r"[()\[\]{}]", "", w.text) or w.text)
+                    for w in targets
+                ),
+                language,
+                star,
             )
             # Guard ctc-forced-aligner's C++ kernel against impossible T < L windows (repeated
             # characters require interleaved blanks, so < 2*chars frames can segfault in C++).

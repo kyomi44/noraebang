@@ -3106,7 +3106,7 @@ class LearnedTwoStageSelector:
             while b_end < n_lns and per_ci_by_line[b_end] is not None:
                 b_end += 1
             m_blk = b_end - b_start
-            if m_blk >= 3:
+            if m_blk >= 2:
                 blk_entries = [
                     (li, int(per_ci_by_line[li]), *raw_lifts[li][int(per_ci_by_line[li])])  # type: ignore[arg-type]
                     for li in range(b_start, b_end)

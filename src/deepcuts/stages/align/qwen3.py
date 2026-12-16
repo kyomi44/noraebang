@@ -280,8 +280,7 @@ def _anchors_verified(lines: list[Line], islands: list[Island]) -> bool:
     offset = estimate_lrc_island_offset(anchors, islands)
     core_dists: list[float] = []
     for line, a in zip(lines, anchors, strict=True):
-        txt = line.text.strip()
-        is_adlib = (txt.startswith("(") and txt.endswith(")")) or len(line.words) <= 1
+        is_adlib = len(line.words) <= 1 or all(is_nonlexical_word(w.text) for w in line.words)
         t = a + offset
         d = min(
             0.0 if (isl.start <= t <= isl.end) else min(abs(t - isl.start), abs(t - isl.end))
@@ -1182,15 +1181,9 @@ class Qwen3Aligner:
         )
 
         # Stage 3: Fine alignment inside each bounded singing chunk via Qwen3-ForcedAligner.
-        # Trailing inline parenthetical backing phrases `Lead phrase (overlapping echo)` are
-        # held aside during the main vocal pass so they never crush the next lead line's entrance,
-        # then placed cleanly into the remaining inter-line window.
+        # Phase 5.4 punctuation invariance: keep all words in the acoustic pass regardless of
+        # editorial parentheses `(...)` so adding/removing parentheses never changes timestamps.
         paren_tails: list[tuple[int, list[Word]]] = []
-        for li, ln in enumerate(out):
-            mw, pw = split_inline_parenthetical(ln.words)
-            if pw:
-                ln.words = mw
-                paren_tails.append((li, pw))
 
         lang_name = qwen3_language(language)
         with tempfile.TemporaryDirectory() as td:

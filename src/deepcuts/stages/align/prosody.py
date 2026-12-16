@@ -111,11 +111,7 @@ def line_prosody_defects(
     breath_floor: float | None = None,
 ) -> list[tuple[str, str]]:
     """Return `(code, detail)` intra-bar prosody or acoustic defects for one line's words."""
-    ws = [
-        w
-        for w in words
-        if w.start is not None and w.end is not None and not w.text.lstrip().startswith("(")
-    ]
+    ws = [w for w in words if w.start is not None and w.end is not None]
     if len(ws) < 2 or frame_s <= 0:
         return []
     if all(is_nonlexical_word(w.text) for w in ws):
@@ -212,7 +208,7 @@ def line_prosody_defects(
         if (
             tok in UNSTRESSED_FUNCTION_WORDS
             and j < len(ws) - 1
-            and not w.text.rstrip().endswith((",", ";", ":", "—"))
+            and not w.text.rstrip(")]\"' ").endswith((",", ";", ":", "—"))
             and wd >= 1.15
         ):
             min_content = min(
@@ -299,11 +295,7 @@ def flat_fallback_reason(line: Line) -> str | None:
     """
     from deepcuts.stages.align.matching import expand_rhythmic_word
 
-    ws = [
-        w
-        for w in line.words
-        if w.start is not None and w.end is not None and not w.text.lstrip().startswith("(")
-    ]
+    ws = [w for w in line.words if w.start is not None and w.end is not None]
     if len(ws) < 3:
         return None
     if all(is_nonlexical_word(w.text) for w in ws) or any(
@@ -348,7 +340,7 @@ def bar_defect_score(
     from deepcuts.stages.align.islands import apply_sbr_confidence_db
     from deepcuts.stages.align.singability import is_alignable
 
-    al = [w for w in line.words if is_alignable(w.text) and not w.text.lstrip().startswith("(")]
+    al = [w for w in line.words if is_alignable(w.text)]
     if not al:
         return 0.0
     untimed = sum(1 for w in al if not w.timed)
@@ -516,11 +508,7 @@ def parallel_line_groups(
     """
     groups: dict[tuple[str, ...], list[tuple[int, int, list[Word]]]] = {}
     for i, ln in enumerate(lines):
-        ws = [
-            w
-            for w in ln.words
-            if w.start is not None and w.end is not None and not w.text.lstrip().startswith("(")
-        ]
+        ws = [w for w in ln.words if w.start is not None and w.end is not None]
         if len(ws) < 4 or all(is_nonlexical_word(w.text) for w in ws):
             continue
         toks = [normalize_lyric_token(w.text) for w in ws]
@@ -724,7 +712,7 @@ def realign_words_with_prosody(
         flex: list[float] = []
         for idx, w in enumerate(words):
             is_last = idx == k_words - 1
-            has_comma = w.text.rstrip().endswith((",", ";", ":"))
+            has_comma = w.text.rstrip(")]\"' ").endswith((",", ";", ":"))
             syl = estimate_syllables(w.text)
             if not is_last and not has_comma and is_unstressed_function_word(w.text):
                 base.append(min(0.24, 0.18 * syl))
@@ -937,11 +925,7 @@ def repair_prosody_and_cutoffs(
 
     # Step B2: Uncram lines compressed >6.3 w/s or median word dur <105ms into open neighbour audio.
     for li, ln in enumerate(lines):
-        ws_t = [
-            w
-            for w in ln.words
-            if w.start is not None and w.end is not None and not w.text.lstrip().startswith("(")
-        ]
+        ws_t = [w for w in ln.words if w.start is not None and w.end is not None]
         if len(ws_t) < 3:
             continue
         s0, e1 = target_windows.get(li, (float(ws_t[0].start), float(ws_t[-1].end)))  # type: ignore[arg-type]
@@ -1018,7 +1002,7 @@ def repair_prosody_and_cutoffs(
     fixed = 0
     for li in sorted(repaired_lines):
         ln = lines[li]
-        ws = [w for w in ln.words if is_alignable(w.text) and not w.text.lstrip().startswith("(")]
+        ws = [w for w in ln.words if is_alignable(w.text)]
         timed = [w for w in ws if w.start is not None and w.end is not None]
         if len(timed) < 2:
             continue
@@ -1246,16 +1230,8 @@ def enforce_acoustic_bar_invariants(
     # `lines[li-1]`'s trailing vowel across an inter-line breath pause, leaving a >=0.50s dead gap
     # before word 2 or a <=0.14s word 1 + >=1.35s stretched word 2).
     for li in range(1, len(lines)):
-        prev_ws = [
-            w
-            for w in lines[li - 1].words
-            if w.start is not None and w.end is not None and not w.text.lstrip().startswith("(")
-        ]
-        cur_ws = [
-            w
-            for w in lines[li].words
-            if w.start is not None and w.end is not None and not w.text.lstrip().startswith("(")
-        ]
+        prev_ws = [w for w in lines[li - 1].words if w.start is not None and w.end is not None]
+        cur_ws = [w for w in lines[li].words if w.start is not None and w.end is not None]
         if not prev_ws or len(cur_ws) < 2:
             continue
         w0, w1 = cur_ws[0], cur_ws[1]
@@ -1376,11 +1352,7 @@ def enforce_acoustic_bar_invariants(
     pulled_onset_lines: set[int] = set()
     for _pass in range(2):
         for li, tail_end, _ in detect_early_line_cutoffs(lines, energy_active, levels_db, frame_s):
-            ws = [
-                w
-                for w in lines[li].words
-                if w.start is not None and w.end is not None and not w.text.lstrip().startswith("(")
-            ]
+            ws = [w for w in lines[li].words if w.start is not None and w.end is not None]
             if not ws:
                 continue
             lo_lim, hi_lim = _bounds_around(li)
@@ -1404,11 +1376,7 @@ def enforce_acoustic_bar_invariants(
             li = iss.line_idx
             if li in pulled_onset_lines:
                 continue
-            ws = [
-                w
-                for w in lines[li].words
-                if w.start is not None and w.end is not None and not w.text.lstrip().startswith("(")
-            ]
+            ws = [w for w in lines[li].words if w.start is not None and w.end is not None]
             if not ws:
                 continue
             lo_lim, hi_lim = _bounds_around(li)

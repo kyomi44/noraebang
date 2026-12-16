@@ -550,15 +550,18 @@ def generate_periodic_structure_candidates(
     tau_syl = estimate_adaptive_syllable_duration_s(base_lines)
     full_keys = [_full_alnum_key(ln) for ln in base_lines]
 
-    # Discover contiguous blocks `[i0 .. i1]` (`M >= min_repetitions`) sharing identical alphanumeric tokens
+    # Discover contiguous blocks `[i0 .. i1]` (`M >= min_repetitions` full bars, OR `M >= min_repetitions - 1`
+    # full bars followed immediately by 1 guarded exact-prefix-truncated trailing bar when a collapsed
+    # zipper bar + stolen/stretched neighbor bar is present).
     blocks: list[tuple[int, int]] = []
     i = 0
     while i < n_lines:
         fkey = full_keys[i]
+        has_lexical = any(not is_nonlexical_word(tok) for tok in fkey)
         if (
             len(fkey) < 2
             or len(fkey) != len(base_lines[i].words)
-            or not any(not is_nonlexical_word(tok) for tok in fkey)
+            or (not has_lexical and len(fkey) < 4)
         ):
             i += 1
             continue
@@ -569,14 +572,74 @@ def generate_periodic_structure_candidates(
             and len(base_lines[j].words) == len(base_lines[i].words)
         ):
             j += 1
-        if j - i >= min_repetitions:
-            blocks.append((i, j - 1))
-        i = j
+
+        full_cnt = j - i
+        include_truncated_tail = False
+        if full_cnt >= max(2, min_repetitions - 1) and j < n_lines:
+            tr_key = full_keys[j]
+            k_tr = len(tr_key)
+            min_tr = max(3, int(math.ceil(0.60 * len(fkey))))
+            is_end_of_run = (j + 1 >= n_lines) or (
+                full_keys[j + 1][: min(2, len(fkey))] != fkey[: min(2, len(fkey))]
+            )
+            if (
+                min_tr <= k_tr < len(fkey)
+                and k_tr == len(base_lines[j].words)
+                and tr_key == fkey[:k_tr]
+                and is_end_of_run
+            ):
+                cand_idxs = list(range(i, j + 1))
+                bar_spans = [
+                    max(0.0, _bounds(base_lines[idx])[1] - _bounds(base_lines[idx])[0])
+                    for idx in cand_idxs
+                ]
+                tot_span = max(0.5, _bounds(base_lines[j])[1] - _bounds(base_lines[i])[0])
+                approx_b = max(1.4, tot_span / len(cand_idxs))
+                has_healthy_full = any(
+                    bar_spans[u] >= 0.55 * approx_b
+                    and min(
+                        (
+                            float(w.end) - float(w.start)  # type: ignore[arg-type]
+                            for w in base_lines[i + u].words
+                            if w.start is not None and w.end is not None
+                        ),
+                        default=0.0,
+                    )
+                    >= 0.11
+                    for u in range(full_cnt)
+                )
+                has_collapsed_bar = any(
+                    bar_spans[u] <= 0.40 * approx_b
+                    or (
+                        sorted(
+                            float(w.end) - float(w.start)  # type: ignore[arg-type]
+                            for w in base_lines[i + u].words
+                            if w.start is not None and w.end is not None
+                        )[len(base_lines[i + u].words) // 2]
+                        < 0.105
+                    )
+                    for u in range(1, len(cand_idxs))
+                    if _timed_idxs(base_lines[i + u])
+                )
+                has_stolen_stretched_bar = any(
+                    bar_spans[u] >= 1.28 * approx_b for u in range(1, len(cand_idxs))
+                )
+                if has_healthy_full and has_collapsed_bar and has_stolen_stretched_bar:
+                    include_truncated_tail = True
+
+        if include_truncated_tail:
+            blocks.append((i, j))
+            i = j + 1
+        else:
+            if full_cnt >= min_repetitions:
+                blocks.append((i, j - 1))
+            i = j
 
     for i0, i1 in blocks:
         m_bars = i1 - i0 + 1
         full_key = full_keys[i0]
         n_words = len(base_lines[i0].words)
+        has_truncated_tail = len(base_lines[i1].words) < n_words
 
         # Safe outer window bounded by non-block neighbors
         hard_floor = 0.0
@@ -631,15 +694,25 @@ def generate_periodic_structure_candidates(
             0.0, (b_s0 - approx_bar_s) if prev_suffix_template is not None else (b_s0 - 0.5)
         )
         acf_hi = min(profile.duration, hard_ceil, b_e1 + 1.2 * approx_bar_s)
+        f_scan_lo = profile.frame_at(max(0.0, b_s0))
+        f_scan_hi = min(profile.num_frames, profile.frame_at(min(profile.duration, hard_ceil)))
+        last_aud_f = f_scan_lo
+        for f_sc in range(f_scan_lo, f_scan_hi):
+            if profile.eff_db[f_sc] >= profile.breath_floor_db - 1.0:
+                last_aud_f = f_sc
+        last_aud_s = max(b_e1, (last_aud_f + 1) * profile.frame_s)
+        phys_max_period_s = max(1.6, (last_aud_s - b_s0 + 0.35) / max(1.0, float(m_bars) - 0.60))
+        eff_max_period_s = min(12.0, 1.65 * approx_bar_s + 1.0, phys_max_period_s)
+        eff_min_period_s = min(max(1.5, 0.55 * approx_bar_s), max(1.2, eff_max_period_s - 0.3))
         per = detect_vocal_period_s(
             profile,
             acf_lo,
             acf_hi,
-            min_period_s=max(1.5, 0.55 * approx_bar_s),
-            max_period_s=min(12.0, 1.65 * approx_bar_s + 1.0),
+            min_period_s=eff_min_period_s,
+            max_period_s=eff_max_period_s,
             expected_period_s=approx_bar_s,
         )
-        if per is None:
+        if per is None or (has_truncated_tail and per.confidence < 0.26):
             continue
         period_s = per.period_s
 
@@ -668,21 +741,23 @@ def generate_periodic_structure_candidates(
             w_phs = sorted(
                 float(base_lines[i0 + k].words[wi].start or base_block_s0s[k]) - k * t_own
                 for k in range(m_bars)
+                if wi < len(base_lines[i0 + k].words)
             )
             word_t0s.append(
-                w_phs[m_bars // 2]
-                if m_bars % 2 == 1
-                else 0.5 * (w_phs[m_bars // 2 - 1] + w_phs[m_bars // 2])
+                w_phs[len(w_phs) // 2]
+                if len(w_phs) % 2 == 1
+                else 0.5 * (w_phs[len(w_phs) // 2 - 1] + w_phs[len(w_phs) // 2])
             )
         bar_med_resids: list[float] = []
         bar_fills: list[float] = []
         for k in range(m_bars):
             ln_k = base_lines[i0 + k]
+            nw_k = min(n_words, len(ln_k.words))
             res_k = sorted(
                 abs(float(ln_k.words[wi].start or base_block_s0s[k]) - (word_t0s[wi] + k * t_own))
-                for wi in range(n_words)
+                for wi in range(nw_k)
             )
-            bar_med_resids.append(res_k[n_words // 2])
+            bar_med_resids.append(res_k[nw_k // 2])
             bk_s0, bk_e1 = _bounds(ln_k)
             bar_fills.append((bk_e1 - bk_s0) / max(0.5, period_s))
         max_bar_med_resid = max(bar_med_resids)
@@ -709,6 +784,7 @@ def generate_periodic_structure_candidates(
         best_lead_q = -1e9
         best_lead_ln: Line | None = None
         best_lead_idxs: tuple[int, ...] = lead_indices
+        best_lead_bar_k: int | None = None
         used_uncontaminated_solo_tpl = False
 
         if prev_suffix_template is not None:
@@ -721,6 +797,8 @@ def generate_periodic_structure_candidates(
                 used_uncontaminated_solo_tpl = has_two_part_split
 
         for li in range(i0, i1 + 1):
+            if len(base_lines[li].words) < n_words:
+                continue
             cand_lns = (
                 (anchored_lines[li], cold_lines[li]) if has_machine_anchors else (cold_lines[li],)
             )
@@ -730,6 +808,7 @@ def generate_periodic_structure_candidates(
                     best_lead_q = q
                     best_lead_ln = c_ln
                     best_lead_idxs = lead_indices
+                    best_lead_bar_k = li - i0
                     used_uncontaminated_solo_tpl = False
 
         if best_lead_ln is None or best_lead_q < 0.25:
@@ -766,6 +845,10 @@ def generate_periodic_structure_candidates(
             else:
                 t0_lo = max(hard_floor + 0.02, b_s0 - 0.65 * period_s)
                 t0_hi = min(hard_ceil - (m_bars - 0.15) * period_s, b_s0 + 0.65 * period_s)
+        elif has_truncated_tail and best_lead_bar_k is not None:
+            pred_t0 = tpl_s0 - best_lead_bar_k * period_s
+            t0_lo = max(hard_floor + 0.02, pred_t0 - 0.28)
+            t0_hi = min(hard_ceil - (m_bars - 0.25) * period_s, pred_t0 + 0.28)
         else:
             t0_lo = max(hard_floor + 0.02, b_s0 - 0.65 * period_s)
             t0_hi = min(hard_ceil - (m_bars - 0.15) * period_s, b_s0 + 0.65 * period_s)
@@ -793,8 +876,15 @@ def generate_periodic_structure_candidates(
                     max(profile.onset_strength[max(0, fk - 1) : min(n_f, fk + 2)])
                     + 0.40 * profile.word_changepoint_score[fk]
                 )
-                # Voiced SBR support across lead span
-                fk_end = min(n_f, fk + lead_dur_f)
+                # Voiced SBR support across lead span (sliced cleanly for a prefix-truncated final bar)
+                nw_k = len(base_lines[i0 + k].words)
+                lead_k_cnt = sum(1 for wi in lead_indices if wi < nw_k)
+                dur_f_k = (
+                    max(2, int(round(rel_lead_ends[lead_k_cnt - 1] / profile.frame_s)))
+                    if lead_k_cnt > 0
+                    else lead_dur_f
+                )
+                fk_end = min(n_f, fk + dur_f_k)
                 v_sup = sum(
                     (1.0 if profile.eff_db[f] >= profile.breath_floor_db else 0.0)
                     * profile.sbr_weights[f]
@@ -967,10 +1057,12 @@ def generate_periodic_structure_candidates(
             else:
                 delta_b = 0.0
 
+            base_ln = base_lines[li]
+            nw_bar = len(base_ln.words)
             abs_starts = [
-                max(prev_bar_end, round(bar_t0 + delta_b + rs, 3)) for rs in rel_all_starts
+                max(prev_bar_end, round(bar_t0 + delta_b + rs, 3)) for rs in rel_all_starts[:nw_bar]
             ]
-            abs_ends = [round(bar_t0 + delta_b + re, 3) for re in rel_all_ends]
+            abs_ends = [round(bar_t0 + delta_b + re, 3) for re in rel_all_ends[:nw_bar]]
 
             # Clamp bar end cleanly before `next_bar_t0` (and extend final bar outro hold if audible!)
             if k < m_bars - 1:
@@ -978,8 +1070,9 @@ def generate_periodic_structure_candidates(
                 abs_ends[-1] = min(abs_ends[-1], ceil_k)
             else:
                 # Final bar of vamp: allow final sustained vowel/echo to ring until vocal drops below breath floor
+                max_tail_ext = 0.85 if nw_bar < n_words else 3.2
                 f_tail = profile.frame_at(abs_ends[-1])
-                f_max_tail = min(n_f, profile.frame_at(min(hard_ceil, abs_ends[-1] + 3.2)))
+                f_max_tail = min(n_f, profile.frame_at(min(hard_ceil, abs_ends[-1] + max_tail_ext)))
                 while (
                     f_tail < f_max_tail
                     and profile.eff_db[f_tail] >= profile.breath_floor_db
@@ -988,7 +1081,6 @@ def generate_periodic_structure_candidates(
                     f_tail += 1
                 abs_ends[-1] = round(max(abs_ends[-1], min(hard_ceil, f_tail * profile.frame_s)), 3)
 
-            base_ln = base_lines[li]
             cand_ln = _clone_with_boundaries(
                 base_ln,
                 abs_starts,
@@ -1357,12 +1449,19 @@ def generate_repetition_consensus_candidates(
     profile: TrackAcousticProfile,
     *,
     has_machine_anchors: bool = True,
+    include_whole_line_jumps: bool = False,
+    review_only_out: dict[int, list[object]] | None = None,
 ) -> dict[int, list[object]]:
-    """Phase 5.3 (`P2`): Role-free Multi-Occurrence Bidirectional Acoustic Repetition Consensus.
+    """Phase 5.3 / 5.4 (`P1`/`P2`): Role-free Multi-Occurrence Bidirectional Acoustic Repetition Consensus.
 
     Compares ALL occurrences (`j != i`, earlier AND later) of repeated lyrical lines and shared
     `>= 5`-word chorus sub-phrases across a song, with zero dependence on `Word.role`, `Line.role`,
     or `(parentheses)`.
+
+    Phase 5.4 (`P1`) operating point: Mode A (anchor-subspan consensus) enters active Viterbi
+    candidate pools, while Mode B (whole-line repetition jumps) defaults to review-only
+    (`include_whole_line_jumps=False`) and can be retrieved via `review_only_out` or
+    `find_review_only_repetition_jumps()`.
     """
     from deepcuts.candidates import LineCandidate, _clone_with_boundaries, _lines_nearly_identical
     from deepcuts.coarse_phrase import align_words_inside_span_dp
@@ -1918,7 +2017,10 @@ def generate_repetition_consensus_candidates(
 
     # --------------------------------------------------------------------------
     # Mode B: Whole-Occurrence Cross-Chorus Spectral Template Rescue
+    # (Phase 5.4 P1: review-only by default unless `include_whole_line_jumps=True` or `review_only_out` is supplied)
     # --------------------------------------------------------------------------
+    if not include_whole_line_jumps and review_only_out is None:
+        return out
     for key, l_idxs in full_groups.items():
         if len(l_idxs) < 2:
             continue
@@ -2146,13 +2248,39 @@ def generate_repetition_consensus_candidates(
                     ),
                     4,
                 )
-                out.setdefault(li, []).append(
-                    LineCandidate(
-                        source="repetition_dtw",
-                        base_origin="repetition",
-                        line=cand_ln,
-                        generator_score=gs,
-                    )
+                cand_obj = LineCandidate(
+                    source="repetition_dtw"
+                    if include_whole_line_jumps
+                    else "repetition_whole_line_review",
+                    base_origin="repetition",
+                    line=cand_ln,
+                    generator_score=gs,
                 )
+                if review_only_out is not None:
+                    review_only_out.setdefault(li, []).append(cand_obj)
+                if include_whole_line_jumps:
+                    out.setdefault(li, []).append(cand_obj)
 
     return out
+
+
+def find_review_only_repetition_jumps(
+    cold_lines: list[Line],
+    anchored_lines: list[Line],
+    profile: TrackAcousticProfile,
+    *,
+    has_machine_anchors: bool = True,
+) -> dict[int, list[object]]:
+    """Return Mode B whole-line repetition jump suggestions for human Studio review without
+    injecting them into active Viterbi candidate pools.
+    """
+    rev: dict[int, list[object]] = {}
+    generate_repetition_consensus_candidates(
+        cold_lines,
+        anchored_lines,
+        profile,
+        has_machine_anchors=has_machine_anchors,
+        include_whole_line_jumps=False,
+        review_only_out=rev,
+    )
+    return rev

@@ -70,8 +70,10 @@ def normalize_melisma_word(word: str) -> str:
 def expand_rhythmic_word(word: str) -> list[str]:
     """Split multi-beat hyphenated syllable repeats (`mah-mah-mah-mah` -> 4x `mah`, `la-la-la` -> 3x `la`)
     so forced aligners allocate duration across all `N` rhythmic attacks instead of 1 collapsed token.
+    Strips editorial bracket characters `()[]{}` so parenthetical cues never alter neural prompts.
     """
-    normed = normalize_melisma_word(word)
+    debracketed = re.sub(r"[()\[\]{}]", "", word) or word
+    normed = normalize_melisma_word(debracketed)
     if "-" not in normed:
         return [normed]
     raw_parts = [p for p in normed.split("-") if any(ch.isalnum() for ch in p)]

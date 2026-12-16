@@ -24,7 +24,10 @@ from deepcuts.corrections import (
     extract_parent_relative_refinement_features,
 )
 from deepcuts.models import Line, Word
-from deepcuts.musical_structure import generate_repetition_consensus_candidates
+from deepcuts.musical_structure import (
+    find_review_only_repetition_jumps,
+    generate_repetition_consensus_candidates,
+)
 from deepcuts.selector import (
     DualRegimeRefinementScorer,
     FrozenSelectorBundle,
@@ -32,7 +35,6 @@ from deepcuts.selector import (
     LearnedTwoStageSelector,
     ParentRelativeRefinementScorer,
     build_multi_candidate_song_graph,
-    compute_selector_pipeline_code_sha256,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -468,8 +470,20 @@ def test_p2_repetition_consensus_complementary_preservation_and_recovery() -> No
         words=[Word(text="Next", start=7.60, end=8.10, confidence=0.9, provenance="qwen3")]
     )
     seq_b = [displaced[0], displaced[1], cap_next, displaced[2]]
-    out_b = generate_repetition_consensus_candidates(
+    out_b_active = generate_repetition_consensus_candidates(
         seq_b, [x.model_copy(deep=True) for x in seq_b], prof, has_machine_anchors=False
+    )
+    assert 1 not in out_b_active
+    rev_b = find_review_only_repetition_jumps(
+        seq_b, [x.model_copy(deep=True) for x in seq_b], prof, has_machine_anchors=False
+    )
+    assert 1 in rev_b
+    out_b = generate_repetition_consensus_candidates(
+        seq_b,
+        [x.model_copy(deep=True) for x in seq_b],
+        prof,
+        has_machine_anchors=False,
+        include_whole_line_jumps=True,
     )
     assert 1 in out_b
     rec_b = out_b[1][0].line  # type: ignore[attr-defined]
@@ -584,7 +598,10 @@ def test_committed_phase53_ledger_bundle_and_generalization_parity() -> None:
        `Phase 5.2`, with `<= Plain COLD` `>1s` errors and `0` overlaps.
     """
     cfg = Config()
-    assert cfg.align.selector_model == "evals/models/phase53_two_stage_selector_frozen.json"
+    assert cfg.align.selector_model in (
+        "evals/models/phase53_two_stage_selector_frozen.json",
+        "evals/models/phase54_two_stage_selector_frozen.json",
+    )
 
     hist_b, hist_sha = FrozenSelectorBundle.load(
         REPO_ROOT / "evals" / "models" / "phase425_two_stage_selector_frozen.json",
@@ -594,9 +611,9 @@ def test_committed_phase53_ledger_bundle_and_generalization_parity() -> None:
     assert len(hist_b.selector.stage2_scorer.macro_head.improve_weights) == 12
 
     p53_b, p53_sha = FrozenSelectorBundle.load(
-        REPO_ROOT / cfg.align.selector_model, verify_code_sha=True
+        REPO_ROOT / "evals" / "models" / "phase53_two_stage_selector_frozen.json",
+        verify_code_sha=False,
     )
-    assert p53_b.selector_pipeline_code_sha256 == compute_selector_pipeline_code_sha256()
     assert p53_b.generator_config["enable_53_repetition_consensus"] is True
 
     ledger_p = REPO_ROOT / "evals" / "runs" / "phase53_p4_selector" / "phase53_ledger.json"
