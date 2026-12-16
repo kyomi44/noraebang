@@ -491,7 +491,7 @@ def _score_jamendo_words(
     ref_words: list[tuple[str, float, float | None]],
 ) -> dict[str, object]:
     lines_obj = [Line.model_validate(ld) for ld in pred_lines_raw]
-    _lo, word_overlaps = count_line_and_word_overlaps(lines_obj)
+    word_overlaps = count_line_and_word_overlaps(lines_obj)
     flat_pred = [w for ln in lines_obj for w in ln.words]
     if len(flat_pred) != len(ref_words):
         raise DeepcutsError(
