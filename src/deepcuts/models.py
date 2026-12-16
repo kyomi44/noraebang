@@ -6,8 +6,12 @@ All times are seconds on the timeline of the song's ingested ``audio.wav``.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+VocalRole = Literal["lead", "backing"]
+LineVocalRole = Literal["lead", "backing", "mixed"]
 
 
 class Word(BaseModel):
@@ -16,6 +20,8 @@ class Word(BaseModel):
     end: float | None = None
     confidence: float | None = None
     """0..1 from the aligner. 0.0 means the time was interpolated; None means never aligned."""
+    role: VocalRole | None = None
+    """Vocal stream assignment ('lead' or 'backing') preserved across Studio & training."""
     curve: list[tuple[float, float]] | None = None
     """Optional piecewise intra-word syllable wipe keypoints `[(time_s, pct_0_100), ...]`."""
     provenance: str | None = None
@@ -27,6 +33,18 @@ class Word(BaseModel):
     onset_margin: float | None = None
     """0..1 top-1 minus top-2 non-adjacent peak margin in neural boundary distribution."""
 
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_vocal_role(cls, data: Any) -> Any:
+        if (
+            isinstance(data, dict)
+            and data.get("role") is None
+            and isinstance(data.get("backing"), bool)
+        ):
+            data = dict(data)
+            data["role"] = "backing" if data["backing"] else "lead"
+        return data
+
     @property
     def timed(self) -> bool:
         return self.start is not None and self.end is not None
@@ -36,11 +54,25 @@ class Line(BaseModel):
     words: list[Word]
     singer: str | None = None
     """Duet part: "A", "B" or "AB". From ``@A``/``@B`` tags in the lyrics, or diarization."""
+    role: LineVocalRole | None = None
+    """Optional line-level vocal stream assignment ('lead', 'backing', or 'mixed')."""
     anchor: float | None = None
     """Line start from synced (LRC) lyrics; a prior for alignment, not ground truth."""
     anchor_end: float | None = None
     """End marker from an empty timestamped LRC line (instrumental break), if any."""
     stanza: int = 0
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_line_role(cls, data: Any) -> Any:
+        if (
+            isinstance(data, dict)
+            and data.get("role") is None
+            and isinstance(data.get("backing"), bool)
+        ):
+            data = dict(data)
+            data["role"] = "backing" if data["backing"] else "lead"
+        return data
 
     @property
     def text(self) -> str:
@@ -106,6 +138,18 @@ class Alignment(BaseModel):
     """True once a human has audited and locked this alignment version by ear."""
     ear_verified_at: str | None = None
     """ISO date (YYYY-MM-DD) when this alignment version was ear-verified and locked."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_ear_verified_date(cls, data: Any) -> Any:
+        if (
+            isinstance(data, dict)
+            and data.get("ear_verified_at") is None
+            and isinstance(data.get("ear_verified_date"), str)
+        ):
+            data = dict(data)
+            data["ear_verified_at"] = data["ear_verified_date"]
+        return data
 
 
 class Overrides(BaseModel):

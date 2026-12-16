@@ -124,7 +124,7 @@ def _clone_with_boundaries(
 
 def _label_free_reference_quality(
     ln: Line,
-    disagreement_s: float,
+    disagreement_s: float | None,
     profile: TrackAcousticProfile,
     tau_syl_s: float,
 ) -> float:
@@ -136,8 +136,8 @@ def _label_free_reference_quality(
     if e1 - s0 < 0.35:
         return -10.0
 
-    # 1) Cold-vs-anchored agreement bonus
-    agree_score = math.exp(-disagreement_s / 0.30)
+    # 1) Cold-vs-anchored agreement bonus (neutral 0.5 prior when anchor-free so fake 0ms agreement isn't rewarded)
+    agree_score = 0.5 if disagreement_s is None else math.exp(-disagreement_s / 0.30)
 
     # 2) Voiced + high-SBR + low-bleed-coherence support
     v_sum = 0.0
@@ -254,6 +254,8 @@ def generate_repetition_dtw_candidates(
     cold_lines: list[Line],
     anchored_lines: list[Line],
     profile: TrackAcousticProfile,
+    *,
+    has_machine_anchors: bool = True,
 ) -> dict[int, list[LineCandidate]]:
     """Phase 4.1A: Generate repeated-phrase candidates via flexible multi-speed Subsequence DTW."""
     out: dict[int, list[LineCandidate]] = {}
@@ -261,7 +263,9 @@ def generate_repetition_dtw_candidates(
     if L < 2 or profile.num_frames < 10:
         return out
 
-    tau_syl = estimate_adaptive_syllable_duration_s(anchored_lines)
+    tau_syl = estimate_adaptive_syllable_duration_s(
+        anchored_lines if has_machine_anchors else cold_lines
+    )
     groups: dict[tuple[str, ...], list[int]] = {}
     for li, ln in enumerate(cold_lines):
         key = _line_key(ln)
@@ -282,8 +286,11 @@ def generate_repetition_dtw_candidates(
         for li in indices:
             cb = _line_bounds(cold_lines[li])
             ab = _line_bounds(anchored_lines[li])
-            dis = abs(cb[0] - ab[0])
-            for cand_ln in (anchored_lines[li], cold_lines[li]):
+            dis: float | None = abs(cb[0] - ab[0]) if has_machine_anchors else None
+            cand_lns = (
+                (anchored_lines[li], cold_lines[li]) if has_machine_anchors else (cold_lines[li],)
+            )
+            for cand_ln in cand_lns:
                 q = _label_free_reference_quality(cand_ln, dis, profile, tau_syl)
                 if q > best_q:
                     best_q = q
@@ -318,19 +325,25 @@ def generate_repetition_dtw_candidates(
             # Define safe search window bounded by neighboring lines + generous margin around Cold/Anchored
             prev_floor = 0.0
             if tgt_li > 0:
-                prev_floor = min(
-                    _line_bounds(cold_lines[tgt_li - 1])[1],
-                    _line_bounds(anchored_lines[tgt_li - 1])[1],
+                c_prev_e = _line_bounds(cold_lines[tgt_li - 1])[1]
+                prev_floor = (
+                    min(c_prev_e, _line_bounds(anchored_lines[tgt_li - 1])[1])
+                    if has_machine_anchors
+                    else c_prev_e
                 )
             next_ceil = profile.duration
             if tgt_li + 1 < L:
-                next_ceil = max(
-                    _line_bounds(cold_lines[tgt_li + 1])[0],
-                    _line_bounds(anchored_lines[tgt_li + 1])[0],
+                c_next_s = _line_bounds(cold_lines[tgt_li + 1])[0]
+                next_ceil = (
+                    max(c_next_s, _line_bounds(anchored_lines[tgt_li + 1])[0])
+                    if has_machine_anchors
+                    else c_next_s
                 )
 
-            win_lo_s = max(0.0, prev_floor - 0.04, min(cb[0], ab[0]) - 2.2)
-            win_hi_s = min(profile.duration, next_ceil + 0.04, max(cb[1], ab[1]) + 2.2)
+            lo_ref = min(cb[0], ab[0]) if has_machine_anchors else cb[0]
+            hi_ref = max(cb[1], ab[1]) if has_machine_anchors else cb[1]
+            win_lo_s = max(0.0, prev_floor - 0.04, lo_ref - 2.2)
+            win_hi_s = min(profile.duration, next_ceil + 0.04, hi_ref + 2.2)
             if win_hi_s - win_lo_s < max(0.60, 0.55 * ref_dur):
                 continue
 
@@ -477,12 +490,14 @@ def generate_repetition_dtw_candidates(
                 if len(new_starts) == 1 or snapped_s0 < new_starts[1] - 0.05:
                     new_starts[0] = snapped_s0
 
+            base_tgt = a_ln if has_machine_anchors else c_ln
             cand_line = _clone_with_boundaries(
-                a_ln, new_starts, new_ends, provenance_tag="cand_rep_dtw"
+                base_tgt, new_starts, new_ends, provenance_tag="cand_rep_dtw"
             )
-            if cand_line is not None and not (
-                _lines_nearly_identical(cand_line, c_ln) or _lines_nearly_identical(cand_line, a_ln)
-            ):
+            dup_of_base = _lines_nearly_identical(cand_line, c_ln) or (
+                has_machine_anchors and _lines_nearly_identical(cand_line, a_ln)
+            )
+            if cand_line is not None and not dup_of_base:
                 out.setdefault(tgt_li, []).append(
                     LineCandidate(
                         source="repetition_dtw",
@@ -586,6 +601,8 @@ def generate_detached_island_candidates(
     cold_lines: list[Line],
     anchored_lines: list[Line],
     profile: TrackAcousticProfile,
+    *,
+    has_machine_anchors: bool = True,
 ) -> dict[int, list[LineCandidate]]:
     """Phase 4.1B: Recover uncovered detached vocal sub-islands separated by genuine quiet rests."""
     out: dict[int, list[LineCandidate]] = {}
@@ -595,9 +612,14 @@ def generate_detached_island_candidates(
 
     min_rest_s = 0.35
     min_rest_f = max(4, int(round(min_rest_s / profile.frame_s)))
+    origins: tuple[tuple[str, list[Line]], ...] = (
+        (("anchored", anchored_lines), ("cold", cold_lines))
+        if has_machine_anchors
+        else (("cold", cold_lines),)
+    )
 
     for li in range(L):
-        for origin_name, base_lines in (("anchored", anchored_lines), ("cold", cold_lines)):
+        for origin_name, base_lines in origins:
             ln = base_lines[li]
             idxs = _timed_word_indices(ln)
             if not idxs:
@@ -693,7 +715,10 @@ def generate_detached_island_candidates(
             )
             if cand_ln is None:
                 continue
-            existing = [cold_lines[li], anchored_lines[li]] + [c.line for c in out.get(li, [])]
+            base_existing = (
+                [cold_lines[li], anchored_lines[li]] if has_machine_anchors else [cold_lines[li]]
+            )
+            existing = base_existing + [c.line for c in out.get(li, [])]
             if any(_lines_nearly_identical(cand_ln, ex) for ex in existing):
                 continue
             out.setdefault(li, []).append(
@@ -952,7 +977,12 @@ def generate_voicing_changepoint_candidates(
                 )
                 if cand_ln is None:
                     continue
-                existing = [cold_lines[li], anchored_lines[li]] + [c.line for c in out.get(li, [])]
+                base_existing = (
+                    [cold_lines[li], anchored_lines[li]]
+                    if has_machine_anchors
+                    else [cold_lines[li]]
+                )
+                existing = base_existing + [c.line for c in out.get(li, [])]
                 if any(_lines_nearly_identical(cand_ln, ex) for ex in existing):
                     continue
                 out.setdefault(li, []).append(
@@ -1349,7 +1379,10 @@ def generate_joint_boundary_candidates(
             )
             if opt_ln is None or gain < 0.08:
                 continue
-            existing = [cold_lines[li], anchored_lines[li]] + [c.line for c in out.get(li, [])]
+            base_existing = (
+                [cold_lines[li], anchored_lines[li]] if has_machine_anchors else [cold_lines[li]]
+            )
+            existing = base_existing + [c.line for c in out.get(li, [])]
             if any(_lines_nearly_identical(opt_ln, ex) for ex in existing):
                 continue
             out.setdefault(li, []).append(
@@ -1405,14 +1438,17 @@ def generate_song_line_candidates(
 
     stage_maps: list[dict[int, list[LineCandidate]]] = []
     if enable_41a_repetition:
-        stage_maps.append(generate_repetition_dtw_candidates(cold_lines, anchored_lines, profile))
+        stage_maps.append(
+            generate_repetition_dtw_candidates(
+                cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
+            )
+        )
     if enable_41b_detached:
-        det_map = generate_detached_island_candidates(cold_lines, anchored_lines, profile)
-        if not has_machine_anchors:
-            det_map = {
-                li: [c for c in cs if c.base_origin != "anchored"] for li, cs in det_map.items()
-            }
-        stage_maps.append(det_map)
+        stage_maps.append(
+            generate_detached_island_candidates(
+                cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
+            )
+        )
     if enable_41c_changepoint:
         stage_maps.append(
             generate_voicing_changepoint_candidates(

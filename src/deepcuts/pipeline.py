@@ -259,6 +259,7 @@ class Pipeline:
         if self.cfg.align.use_selector:
             from deepcuts.acoustic_signals import extract_label_free_acoustic_profile
             from deepcuts.candidates import generate_song_line_candidates
+            from deepcuts.corrections import build_song_alignment_snapshot
             from deepcuts.errors import DeepcutsError
             from deepcuts.selector import FrozenSelectorBundle, build_multi_candidate_song_graph
 
@@ -339,6 +340,22 @@ class Pipeline:
             for s in sel_res.chosen_sources:
                 src_counts[s] = src_counts.get(s, 0) + 1
             src_summary = ", ".join(f"{k}:{v}" for k, v in sorted(src_counts.items()))
+            snapshot_path = song.root / "alignment.oneshot_snapshot.json"
+            if not snapshot_path.exists():
+                snap = build_song_alignment_snapshot(
+                    song=song.name,
+                    artist=meta.artist,
+                    cold_lines=cold_aln.lines,
+                    anchored_lines=anc_aln.lines,
+                    selected_lines=sel_res.selected_lines,
+                    chosen_sources=list(sel_res.chosen_sources),
+                    candidate_pools=pools,
+                    has_machine_anchors=has_mach_anc,
+                    selector_bundle_sha256=bundle_sha,
+                    selector_pipeline_code_sha256=frozen_bundle.selector_pipeline_code_sha256,
+                    baseline_note="Automatic pre-review Pipeline.align selector snapshot",
+                )
+                snapshot_path.write_text(snap.model_dump_json(indent=2) + "\n", encoding="utf-8")
             song.save_alignment(aln)
             song.mark("align", fp)
             self._done(

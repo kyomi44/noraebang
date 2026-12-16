@@ -338,9 +338,15 @@ def test_committed_phase425_ledger_funnel_anchor_free_and_parity() -> None:
     )
 
     froz = ledger["frozen_selector_bundle"]
-    loaded_b, b_sha = FrozenSelectorBundle.load(REPO_ROOT / froz["path"], verify_code_sha=True)
+    # Historical Phase 4.25/4.3 bundle remains permanently untouched at its recorded SHA-256
+    loaded_b, b_sha = FrozenSelectorBundle.load(REPO_ROOT / froz["path"], verify_code_sha=False)
     assert b_sha == froz["bundle_sha256"]
-    assert loaded_b.selector_pipeline_code_sha256 == compute_selector_pipeline_code_sha256()
+    assert loaded_b.selector_pipeline_code_sha256 == froz["selector_pipeline_code_sha256"]
+    # Active Phase 5.0 bundle carries identical weights and passes live verify_code_sha=True
+    p50_p = REPO_ROOT / "evals" / "models" / "phase50_two_stage_selector_frozen.json"
+    loaded_p50, _p50_sha = FrozenSelectorBundle.load(p50_p, verify_code_sha=True)
+    assert loaded_p50.selector_pipeline_code_sha256 == compute_selector_pipeline_code_sha256()
+    assert loaded_p50.selector.stage1_selector.weights == loaded_b.selector.stage1_selector.weights
     # Precision head locks `w[0]` (`parent_disagreement_norm`) to 0.0
     assert loaded_b.selector.stage2_scorer.precision_head.improve_weights[0] == 0.0
     assert loaded_b.selector.stage2_scorer.precision_head.damage_weights[0] == 0.0

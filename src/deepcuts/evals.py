@@ -2559,7 +2559,7 @@ def run_blind_holdout(
         eff_bundle_path = (
             selector_bundle_path
             if selector_bundle_path is not None
-            else (base_evals / "models" / "phase425_two_stage_selector_frozen.json")
+            else (base_evals / "models" / "phase50_two_stage_selector_frozen.json")
         )
         # Unconditionally verify both canonical bundle SHA-256 AND live selector pipeline code SHA-256
         # even when `--selector-model` (`selector_bundle_path`) is explicitly specified.

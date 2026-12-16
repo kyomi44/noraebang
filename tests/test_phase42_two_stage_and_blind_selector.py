@@ -401,7 +401,7 @@ def test_blind_eval_selector_mode_synthetic_and_dev_integration(tmp_path: Path) 
         dev_sd = resolve_song("ear - Real Life", real_cfg.library_path)
     except FileNotFoundError:
         dev_sd = None
-    real_frozen = REPO_ROOT / "evals" / "models" / "phase425_two_stage_selector_frozen.json"
+    real_frozen = REPO_ROOT / "evals" / "models" / "phase50_two_stage_selector_frozen.json"
     if dev_sd is not None and real_frozen.exists():
         cold_saved = json.loads(
             (REPO_ROOT / "evals" / "runs" / "phase42_replay" / "phase42b_dev_cold.json").read_text(

@@ -1,0 +1,1927 @@
+{
+  "lines": [
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 3.56,
+          "end": 3.94,
+          "confidence": 0.457,
+          "provenance": "qwen3",
+          "onset_entropy": 0.278,
+          "onset_prob_100ms": 0.8746,
+          "onset_margin": 0.5178
+        },
+        {
+          "text": "let's",
+          "start": 3.94,
+          "end": 4.22,
+          "confidence": 0.305,
+          "provenance": "qwen3",
+          "onset_entropy": 0.2797,
+          "onset_prob_100ms": 0.8374,
+          "onset_margin": 0.6661
+        },
+        {
+          "text": "design",
+          "start": 4.22,
+          "end": 4.9,
+          "confidence": 0.595,
+          "provenance": "qwen3",
+          "onset_entropy": 0.1799,
+          "onset_prob_100ms": 0.9157,
+          "onset_margin": 0.7981
+        },
+        {
+          "text": "new",
+          "start": 4.9,
+          "end": 5.06,
+          "confidence": 0.259,
+          "provenance": "qwen3",
+          "onset_entropy": 0.3933,
+          "onset_prob_100ms": 0.7859,
+          "onset_margin": 0.4379
+        },
+        {
+          "text": "comfort",
+          "start": 5.06,
+          "end": 7.98,
+          "confidence": 0.862,
+          "provenance": "qwen3",
+          "onset_entropy": 0.3356,
+          "onset_prob_100ms": 0.85,
+          "onset_margin": 0.4585
+        }
+      ],
+      "anchor": 3.62,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Spread",
+          "start": 8.38,
+          "end": 8.7,
+          "confidence": 0.298,
+          "provenance": "ctc",
+          "onset_entropy": 0.9135,
+          "onset_prob_100ms": 0.2932,
+          "onset_margin": 0.1149
+        },
+        {
+          "text": "the",
+          "start": 8.7,
+          "end": 8.86,
+          "confidence": 0.453,
+          "provenance": "ctc",
+          "onset_entropy": 0.8449,
+          "onset_prob_100ms": 0.4676,
+          "onset_margin": 0.0153
+        },
+        {
+          "text": "towels",
+          "start": 8.86,
+          "end": 9.38,
+          "confidence": 0.67,
+          "provenance": "ctc",
+          "onset_entropy": 0.8292,
+          "onset_prob_100ms": 0.3937,
+          "onset_margin": 0.0247
+        },
+        {
+          "text": "and",
+          "start": 9.38,
+          "end": 9.58,
+          "confidence": 0.47,
+          "provenance": "ctc",
+          "onset_entropy": 0.8707,
+          "onset_prob_100ms": 0.3516,
+          "onset_margin": 0.0192
+        },
+        {
+          "text": "bring",
+          "start": 9.58,
+          "end": 9.78,
+          "confidence": 0.745,
+          "provenance": "ctc",
+          "onset_entropy": 0.8703,
+          "onset_prob_100ms": 0.5061,
+          "onset_margin": 0.0187
+        },
+        {
+          "text": "out",
+          "start": 9.78,
+          "end": 10.06,
+          "confidence": 0.54,
+          "provenance": "ctc",
+          "onset_entropy": 0.8493,
+          "onset_prob_100ms": 0.3229,
+          "onset_margin": 0.0038
+        },
+        {
+          "text": "the",
+          "start": 10.06,
+          "end": 10.28,
+          "confidence": 0.514,
+          "provenance": "ctc",
+          "onset_entropy": 0.8246,
+          "onset_prob_100ms": 0.5025,
+          "onset_margin": 0.0473
+        },
+        {
+          "text": "lotion",
+          "start": 10.28,
+          "end": 13.58,
+          "confidence": 0.587,
+          "provenance": "ctc",
+          "onset_entropy": 0.8325,
+          "onset_prob_100ms": 0.1424,
+          "onset_margin": 0.0131
+        }
+      ],
+      "anchor": 8.42,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Girl,",
+          "start": 14.2,
+          "end": 14.46,
+          "confidence": 0.323,
+          "provenance": "ctc",
+          "onset_entropy": 0.9321,
+          "onset_prob_100ms": 0.4573,
+          "onset_margin": 0.0289
+        },
+        {
+          "text": "now",
+          "start": 14.46,
+          "end": 14.64,
+          "confidence": 0.363,
+          "provenance": "ctc",
+          "onset_entropy": 0.9018,
+          "onset_prob_100ms": 0.3413,
+          "onset_margin": 0.0097
+        },
+        {
+          "text": "let's",
+          "start": 14.64,
+          "end": 14.88,
+          "confidence": 0.289,
+          "provenance": "ctc",
+          "onset_entropy": 0.8769,
+          "onset_prob_100ms": 0.4227,
+          "onset_margin": 0.0017
+        },
+        {
+          "text": "design",
+          "start": 14.88,
+          "end": 15.58,
+          "confidence": 0.607,
+          "provenance": "ctc",
+          "onset_entropy": 0.8455,
+          "onset_prob_100ms": 0.422,
+          "onset_margin": 0.002
+        },
+        {
+          "text": "each",
+          "start": 15.58,
+          "end": 15.86,
+          "confidence": 0.494,
+          "provenance": "ctc",
+          "onset_entropy": 0.866,
+          "onset_prob_100ms": 0.3843,
+          "onset_margin": 0.0376
+        },
+        {
+          "text": "other",
+          "start": 15.86,
+          "end": 18.68,
+          "confidence": 0.563,
+          "provenance": "ctc",
+          "onset_entropy": 0.8584,
+          "onset_prob_100ms": 0.5914,
+          "onset_margin": 0.014
+        }
+      ],
+      "anchor": 14.1,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Close",
+          "start": 19.1,
+          "end": 19.4,
+          "confidence": 0.402,
+          "provenance": "ctc",
+          "onset_entropy": 0.9154,
+          "onset_prob_100ms": 0.4793,
+          "onset_margin": 0.0155
+        },
+        {
+          "text": "your",
+          "start": 19.4,
+          "end": 19.6,
+          "confidence": 0.363,
+          "provenance": "ctc",
+          "onset_entropy": 0.9123,
+          "onset_prob_100ms": 0.3964,
+          "onset_margin": 0.0303
+        },
+        {
+          "text": "eyes",
+          "start": 19.6,
+          "end": 19.82,
+          "confidence": 0.431,
+          "provenance": "ctc",
+          "onset_entropy": 0.9059,
+          "onset_prob_100ms": 0.288,
+          "onset_margin": 0.016
+        },
+        {
+          "text": "until",
+          "start": 19.82,
+          "end": 20.18,
+          "confidence": 0.532,
+          "provenance": "ctc",
+          "onset_entropy": 0.8885,
+          "onset_prob_100ms": 0.383,
+          "onset_margin": 0.0074
+        },
+        {
+          "text": "the",
+          "start": 20.18,
+          "end": 20.38,
+          "confidence": 0.422,
+          "provenance": "ctc",
+          "onset_entropy": 0.8559,
+          "onset_prob_100ms": 0.4211,
+          "onset_margin": 0.0093
+        },
+        {
+          "text": "logic's",
+          "start": 20.38,
+          "end": 21.12,
+          "confidence": 0.573,
+          "provenance": "ctc",
+          "onset_entropy": 0.8358,
+          "onset_prob_100ms": 0.3324,
+          "onset_margin": 0.0174
+        },
+        {
+          "text": "gone",
+          "start": 21.12,
+          "end": 24.48,
+          "confidence": 0.331,
+          "provenance": "ctc",
+          "onset_entropy": 0.8552,
+          "onset_prob_100ms": 0.371,
+          "onset_margin": 0.1042
+        }
+      ],
+      "anchor": 18.89,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Run",
+          "start": 24.92,
+          "end": 25.2,
+          "confidence": 0.357,
+          "provenance": "ctc",
+          "onset_entropy": 0.9973,
+          "onset_prob_100ms": 0.3809,
+          "onset_margin": 0.0037
+        },
+        {
+          "text": "away,",
+          "start": 25.2,
+          "end": 25.7,
+          "confidence": 0.604,
+          "provenance": "ctc",
+          "onset_entropy": 0.9969,
+          "onset_prob_100ms": 0.3753,
+          "onset_margin": 0.003
+        },
+        {
+          "text": "(run",
+          "start": 25.7,
+          "end": 25.98,
+          "confidence": 0.246,
+          "provenance": "ctc",
+          "onset_entropy": 0.9983,
+          "onset_prob_100ms": 0.3564,
+          "onset_margin": 0.0189
+        },
+        {
+          "text": "away)",
+          "start": 25.98,
+          "end": 26.4,
+          "confidence": 0.441,
+          "provenance": "ctc",
+          "onset_entropy": 0.9995,
+          "onset_prob_100ms": 0.3617,
+          "onset_margin": 0.0073
+        },
+        {
+          "text": "deeper",
+          "start": 26.4,
+          "end": 27.06,
+          "confidence": 0.39,
+          "provenance": "ctc",
+          "onset_entropy": 0.9984,
+          "onset_prob_100ms": 0.3747,
+          "onset_margin": 0.0029
+        },
+        {
+          "text": "to",
+          "start": 27.06,
+          "end": 27.26,
+          "confidence": 0.443,
+          "provenance": "ctc",
+          "onset_entropy": 0.9947,
+          "onset_prob_100ms": 0.3799,
+          "onset_margin": 0.0003
+        },
+        {
+          "text": "see",
+          "start": 27.26,
+          "end": 28.43,
+          "confidence": 0.81,
+          "provenance": "ctc",
+          "onset_entropy": 0.9956,
+          "onset_prob_100ms": 0.387,
+          "onset_margin": 0.0003
+        }
+      ],
+      "anchor": 24.96,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 28.46,
+          "end": 28.62,
+          "confidence": 0.168,
+          "provenance": "ctc",
+          "onset_entropy": 0.9141,
+          "onset_prob_100ms": 0.5489,
+          "onset_margin": 0.0527
+        },
+        {
+          "text": "run",
+          "start": 28.62,
+          "end": 28.74,
+          "confidence": 0.095,
+          "provenance": "ctc",
+          "onset_entropy": 0.9251,
+          "onset_prob_100ms": 0.513,
+          "onset_margin": 0.0394
+        },
+        {
+          "text": "away,",
+          "start": 28.74,
+          "end": 29.24,
+          "confidence": 0.721,
+          "provenance": "ctc",
+          "onset_entropy": 0.9287,
+          "onset_prob_100ms": 0.3676,
+          "onset_margin": 0.0339
+        },
+        {
+          "text": "(run",
+          "start": 29.24,
+          "end": 29.32,
+          "confidence": 0.039,
+          "provenance": "ctc",
+          "onset_entropy": 0.9686,
+          "onset_prob_100ms": 0.3126,
+          "onset_margin": 0.0718
+        },
+        {
+          "text": "away)",
+          "start": 29.32,
+          "end": 29.6,
+          "confidence": 0.313,
+          "provenance": "ctc",
+          "onset_entropy": 0.9924,
+          "onset_prob_100ms": 0.3469,
+          "onset_margin": 0.0076
+        },
+        {
+          "text": "deeper",
+          "start": 29.6,
+          "end": 30.28,
+          "confidence": 0.399,
+          "provenance": "ctc",
+          "onset_entropy": 0.9921,
+          "onset_prob_100ms": 0.361,
+          "onset_margin": 0.0071
+        },
+        {
+          "text": "to",
+          "start": 30.28,
+          "end": 30.82,
+          "confidence": 0.715,
+          "provenance": "ctc",
+          "onset_entropy": 0.9996,
+          "onset_prob_100ms": 0.3563,
+          "onset_margin": 0.0053
+        },
+        {
+          "text": "see",
+          "start": 30.82,
+          "end": 31.59,
+          "confidence": 0.253,
+          "provenance": "ctc",
+          "onset_entropy": 0.9981,
+          "onset_prob_100ms": 0.3745,
+          "onset_margin": 0.0031
+        }
+      ],
+      "anchor": 28.06,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 31.63,
+          "end": 32.02,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.6351,
+          "onset_prob_100ms": 0.392,
+          "onset_margin": 0.1892
+        },
+        {
+          "text": "run",
+          "start": 32.02,
+          "end": 32.27,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.4873,
+          "onset_prob_100ms": 0.6945,
+          "onset_margin": 0.426
+        },
+        {
+          "text": "away,",
+          "start": 32.27,
+          "end": 33.52,
+          "confidence": 0.841,
+          "provenance": "qwen3",
+          "onset_entropy": 0.4789,
+          "onset_prob_100ms": 0.6299,
+          "onset_margin": 0.4143
+        },
+        {
+          "text": "to",
+          "start": 33.52,
+          "end": 34.0,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.6728,
+          "onset_prob_100ms": 0.3444,
+          "onset_margin": 0.1182
+        },
+        {
+          "text": "the",
+          "start": 34.0,
+          "end": 34.27,
+          "confidence": 0.6,
+          "provenance": "singability_repair",
+          "onset_entropy": 0.7099,
+          "onset_prob_100ms": 0.2322,
+          "onset_margin": 0.0224
+        },
+        {
+          "text": "sun,",
+          "start": 34.27,
+          "end": 35.15,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.7082,
+          "onset_prob_100ms": 0.3076,
+          "onset_margin": 0.1185
+        },
+        {
+          "text": "to",
+          "start": 35.15,
+          "end": 35.31,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.7107,
+          "onset_prob_100ms": 0.2743,
+          "onset_margin": 0.055
+        },
+        {
+          "text": "the",
+          "start": 35.31,
+          "end": 35.47,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.7455,
+          "onset_prob_100ms": 0.2082,
+          "onset_margin": 0.0414
+        },
+        {
+          "text": "comfort",
+          "start": 35.47,
+          "end": 37.12,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.5639,
+          "onset_prob_100ms": 0.5538,
+          "onset_margin": 0.2118
+        }
+      ],
+      "anchor": 31.54,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Run",
+          "start": 39.2,
+          "end": 39.44,
+          "confidence": 0.6,
+          "provenance": "cand_joint_boundary",
+          "onset_entropy": 0.9787,
+          "onset_prob_100ms": 0.4897,
+          "onset_margin": 0.0201
+        },
+        {
+          "text": "away,",
+          "start": 39.44,
+          "end": 39.56,
+          "confidence": 0.6,
+          "provenance": "cand_joint_boundary"
+        },
+        {
+          "text": "(run",
+          "start": 39.56,
+          "end": 40.02,
+          "confidence": 0.056,
+          "provenance": "cand_joint_boundary",
+          "onset_entropy": 0.9824,
+          "onset_prob_100ms": 0.3832,
+          "onset_margin": 0.0163
+        },
+        {
+          "text": "away)",
+          "start": 40.02,
+          "end": 40.68,
+          "confidence": 0.6,
+          "provenance": "cand_joint_boundary"
+        },
+        {
+          "text": "deeper",
+          "start": 40.68,
+          "end": 41.12,
+          "confidence": 0.6,
+          "provenance": "cand_joint_boundary"
+        },
+        {
+          "text": "to",
+          "start": 41.12,
+          "end": 41.36,
+          "confidence": 0.6,
+          "provenance": "cand_joint_boundary"
+        },
+        {
+          "text": "see",
+          "start": 41.36,
+          "end": 42.42,
+          "confidence": 0.6,
+          "provenance": "cand_joint_boundary"
+        }
+      ],
+      "anchor": 39.01,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 42.48,
+          "end": 42.72,
+          "confidence": 0.161,
+          "provenance": "ctc",
+          "onset_entropy": 0.9998,
+          "onset_prob_100ms": 0.3649,
+          "onset_margin": 0.001
+        },
+        {
+          "text": "run",
+          "start": 42.72,
+          "end": 42.82,
+          "confidence": 0.012,
+          "provenance": "ctc",
+          "onset_entropy": 0.9998,
+          "onset_prob_100ms": 0.371,
+          "onset_margin": 0.001
+        },
+        {
+          "text": "away,",
+          "start": 42.82,
+          "end": 42.92,
+          "confidence": 0.6,
+          "provenance": "ctc",
+          "onset_entropy": 0.9998,
+          "onset_prob_100ms": 0.3675,
+          "onset_margin": 0.001
+        },
+        {
+          "text": "(run",
+          "start": 42.92,
+          "end": 43.06,
+          "confidence": 0.059,
+          "provenance": "ctc",
+          "onset_entropy": 0.9998,
+          "onset_prob_100ms": 0.3661,
+          "onset_margin": 0.001
+        },
+        {
+          "text": "away)",
+          "start": 43.06,
+          "end": 43.74,
+          "confidence": 0.478,
+          "provenance": "ctc",
+          "onset_entropy": 0.9999,
+          "onset_prob_100ms": 0.368,
+          "onset_margin": 0.0013
+        },
+        {
+          "text": "deep",
+          "start": 43.74,
+          "end": 44.64,
+          "confidence": 0.551,
+          "provenance": "ctc",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3666,
+          "onset_margin": 0.0001
+        },
+        {
+          "text": "summer",
+          "start": 44.64,
+          "end": 45.08,
+          "confidence": 0.191,
+          "provenance": "ctc",
+          "onset_entropy": 0.9996,
+          "onset_prob_100ms": 0.3672,
+          "onset_margin": 0.0002
+        },
+        {
+          "text": "sea",
+          "start": 45.08,
+          "end": 46.23,
+          "confidence": 0.168,
+          "provenance": "ctc",
+          "onset_entropy": 0.9997,
+          "onset_prob_100ms": 0.3627,
+          "onset_margin": 0.0011
+        }
+      ],
+      "anchor": 42.47,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 46.24,
+          "end": 47.8,
+          "confidence": 0.7,
+          "provenance": "ctc",
+          "onset_entropy": 0.9984,
+          "onset_prob_100ms": 0.4553,
+          "onset_margin": 0.0031
+        },
+        {
+          "text": "run",
+          "start": 47.8,
+          "end": 47.9,
+          "confidence": 0.095,
+          "provenance": "ctc",
+          "onset_entropy": 0.994,
+          "onset_prob_100ms": 0.3858,
+          "onset_margin": 0.0083
+        },
+        {
+          "text": "away,",
+          "start": 47.9,
+          "end": 48.1,
+          "confidence": 0.146,
+          "provenance": "ctc",
+          "onset_entropy": 0.9943,
+          "onset_prob_100ms": 0.39,
+          "onset_margin": 0.0083
+        },
+        {
+          "text": "to",
+          "start": 48.1,
+          "end": 48.24,
+          "confidence": 0.062,
+          "provenance": "ctc",
+          "onset_entropy": 0.9867,
+          "onset_prob_100ms": 0.3176,
+          "onset_margin": 0.0188
+        },
+        {
+          "text": "the",
+          "start": 48.24,
+          "end": 48.48,
+          "confidence": 0.371,
+          "provenance": "ctc",
+          "onset_entropy": 0.9872,
+          "onset_prob_100ms": 0.3671,
+          "onset_margin": 0.019
+        },
+        {
+          "text": "sun,",
+          "start": 48.48,
+          "end": 49.36,
+          "confidence": 0.707,
+          "provenance": "ctc",
+          "onset_entropy": 0.9819,
+          "onset_prob_100ms": 0.3031,
+          "onset_margin": 0.0095
+        },
+        {
+          "text": "to",
+          "start": 49.36,
+          "end": 49.54,
+          "confidence": 0.408,
+          "provenance": "ctc",
+          "onset_entropy": 0.9752,
+          "onset_prob_100ms": 0.3241,
+          "onset_margin": 0.0297
+        },
+        {
+          "text": "the",
+          "start": 49.54,
+          "end": 49.74,
+          "confidence": 0.301,
+          "provenance": "ctc",
+          "onset_entropy": 0.9722,
+          "onset_prob_100ms": 0.4305,
+          "onset_margin": 0.0285
+        },
+        {
+          "text": "comfort",
+          "start": 49.74,
+          "end": 51.36,
+          "confidence": 0.317,
+          "provenance": "ctc",
+          "onset_entropy": 0.9725,
+          "onset_prob_100ms": 0.3613,
+          "onset_margin": 0.0285
+        }
+      ],
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 53.36,
+          "end": 53.85,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.3071,
+          "onset_prob_100ms": 0.7319,
+          "onset_margin": 0.2614
+        },
+        {
+          "text": "here's",
+          "start": 53.85,
+          "end": 54.01,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.3676,
+          "onset_prob_100ms": 0.8142,
+          "onset_margin": 0.3604
+        },
+        {
+          "text": "our",
+          "start": 54.01,
+          "end": 54.2,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.1543,
+          "onset_prob_100ms": 0.8974,
+          "onset_margin": 0.8406
+        },
+        {
+          "text": "time,",
+          "start": 54.2,
+          "end": 54.73,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.1962,
+          "onset_prob_100ms": 0.935,
+          "onset_margin": 0.7361
+        },
+        {
+          "text": "let's",
+          "start": 54.73,
+          "end": 54.92,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.1972,
+          "onset_prob_100ms": 0.9571,
+          "onset_margin": 0.5103
+        },
+        {
+          "text": "do",
+          "start": 54.92,
+          "end": 55.46,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.1086,
+          "onset_prob_100ms": 0.9664,
+          "onset_margin": 0.8856
+        },
+        {
+          "text": "it",
+          "start": 55.46,
+          "end": 57.78,
+          "confidence": 0.65,
+          "provenance": "singability_repair",
+          "onset_entropy": 0.5475,
+          "onset_prob_100ms": 0.4787,
+          "onset_margin": 0.1767
+        }
+      ],
+      "anchor": 53.22,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "You",
+          "start": 58.06,
+          "end": 58.22,
+          "confidence": 0.349,
+          "provenance": "ctc",
+          "onset_entropy": 0.7536,
+          "onset_prob_100ms": 0.4745,
+          "onset_margin": 0.0114
+        },
+        {
+          "text": "know",
+          "start": 58.22,
+          "end": 58.46,
+          "confidence": 0.374,
+          "provenance": "ctc",
+          "onset_entropy": 0.7886,
+          "onset_prob_100ms": 0.346,
+          "onset_margin": 0.0169
+        },
+        {
+          "text": "your",
+          "start": 58.46,
+          "end": 58.58,
+          "confidence": 0.196,
+          "provenance": "ctc",
+          "onset_entropy": 0.7777,
+          "onset_prob_100ms": 0.3478,
+          "onset_margin": 0.0032
+        },
+        {
+          "text": "psychic",
+          "start": 58.58,
+          "end": 59.06,
+          "confidence": 0.262,
+          "provenance": "ctc",
+          "onset_entropy": 0.7771,
+          "onset_prob_100ms": 0.4354,
+          "onset_margin": 0.0036
+        },
+        {
+          "text": "love",
+          "start": 59.06,
+          "end": 59.26,
+          "confidence": 0.189,
+          "provenance": "ctc",
+          "onset_entropy": 0.8105,
+          "onset_prob_100ms": 0.4008,
+          "onset_margin": 0.0148
+        },
+        {
+          "text": "says",
+          "start": 59.26,
+          "end": 59.56,
+          "confidence": 0.603,
+          "provenance": "ctc",
+          "onset_entropy": 0.8187,
+          "onset_prob_100ms": 0.3188,
+          "onset_margin": 0.0026
+        },
+        {
+          "text": "to",
+          "start": 59.56,
+          "end": 59.78,
+          "confidence": 0.617,
+          "provenance": "ctc",
+          "onset_entropy": 0.8041,
+          "onset_prob_100ms": 0.3569,
+          "onset_margin": 0.0028
+        },
+        {
+          "text": "consume",
+          "start": 59.78,
+          "end": 60.92,
+          "confidence": 0.779,
+          "provenance": "ctc",
+          "onset_entropy": 0.7978,
+          "onset_prob_100ms": 0.4243,
+          "onset_margin": 0.0002
+        },
+        {
+          "text": "it",
+          "start": 60.92,
+          "end": 63.36,
+          "confidence": 0.475,
+          "provenance": "ctc",
+          "onset_entropy": 0.8954,
+          "onset_prob_100ms": 0.2344,
+          "onset_margin": 0.0386
+        }
+      ],
+      "anchor": 57.34,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Synchronize",
+          "start": 64.0,
+          "end": 64.72,
+          "confidence": 0.411,
+          "provenance": "ctc",
+          "onset_entropy": 0.817,
+          "onset_prob_100ms": 0.4718,
+          "onset_margin": 0.0012
+        },
+        {
+          "text": "your",
+          "start": 64.72,
+          "end": 64.86,
+          "confidence": 0.078,
+          "provenance": "ctc",
+          "onset_entropy": 0.8085,
+          "onset_prob_100ms": 0.4163,
+          "onset_margin": 0.0056
+        },
+        {
+          "text": "time",
+          "start": 64.86,
+          "end": 65.42,
+          "confidence": 0.575,
+          "provenance": "ctc",
+          "onset_entropy": 0.7761,
+          "onset_prob_100ms": 0.4751,
+          "onset_margin": 0.0069
+        },
+        {
+          "text": "in",
+          "start": 65.42,
+          "end": 65.52,
+          "confidence": 0.577,
+          "provenance": "ctc",
+          "onset_entropy": 0.75,
+          "onset_prob_100ms": 0.4401,
+          "onset_margin": 0.0118
+        },
+        {
+          "text": "motion",
+          "start": 65.52,
+          "end": 68.86,
+          "confidence": 0.618,
+          "provenance": "ctc",
+          "onset_entropy": 0.7584,
+          "onset_prob_100ms": 0.4475,
+          "onset_margin": 0.0116
+        }
+      ],
+      "anchor": 63.84,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Engineers",
+          "start": 68.91,
+          "end": 69.82,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.6527,
+          "onset_prob_100ms": 0.3019,
+          "onset_margin": 0.0553
+        },
+        {
+          "text": "of",
+          "start": 69.82,
+          "end": 70.04,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.5609,
+          "onset_prob_100ms": 0.5234,
+          "onset_margin": 0.3704
+        },
+        {
+          "text": "this",
+          "start": 70.04,
+          "end": 70.26,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.4973,
+          "onset_prob_100ms": 0.4771,
+          "onset_margin": 0.1718
+        },
+        {
+          "text": "gorgeous",
+          "start": 70.26,
+          "end": 70.92,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.4977,
+          "onset_prob_100ms": 0.5947,
+          "onset_margin": 0.4095
+        },
+        {
+          "text": "song",
+          "start": 70.92,
+          "end": 73.58,
+          "confidence": 0.442,
+          "provenance": "singability_repair",
+          "onset_entropy": 0.4204,
+          "onset_prob_100ms": 0.7821,
+          "onset_margin": 0.3577
+        }
+      ],
+      "anchor": 68.81,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Run",
+          "start": 73.62,
+          "end": 74.36,
+          "confidence": 0.454,
+          "provenance": "ctc",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.4738,
+          "onset_margin": 0.0
+        },
+        {
+          "text": "away,",
+          "start": 74.36,
+          "end": 74.86,
+          "confidence": 0.22,
+          "provenance": "ctc",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3668,
+          "onset_margin": 0.0
+        },
+        {
+          "text": "(run",
+          "start": 74.86,
+          "end": 74.98,
+          "confidence": 0.014,
+          "provenance": "ctc",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3667,
+          "onset_margin": 0.0001
+        },
+        {
+          "text": "away)",
+          "start": 74.98,
+          "end": 76.0,
+          "confidence": 0.564,
+          "provenance": "ctc",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.367,
+          "onset_margin": 0.0001
+        },
+        {
+          "text": "deeper",
+          "start": 76.0,
+          "end": 76.86,
+          "confidence": 0.355,
+          "provenance": "ctc",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3661,
+          "onset_margin": 0.0003
+        },
+        {
+          "text": "to",
+          "start": 76.86,
+          "end": 77.04,
+          "confidence": 0.236,
+          "provenance": "ctc",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3672,
+          "onset_margin": 0.0001
+        },
+        {
+          "text": "see",
+          "start": 77.04,
+          "end": 78.03,
+          "confidence": 0.655,
+          "provenance": "ctc",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3678,
+          "onset_margin": 0.0001
+        }
+      ],
+      "anchor": 74.65,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 78.26,
+          "end": 78.42,
+          "confidence": 0.6,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 0.9992,
+          "onset_prob_100ms": 0.392,
+          "onset_margin": 0.0156
+        },
+        {
+          "text": "run",
+          "start": 78.42,
+          "end": 78.5,
+          "confidence": 0.6,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 0.9994,
+          "onset_prob_100ms": 0.5103,
+          "onset_margin": 0.0126
+        },
+        {
+          "text": "away,",
+          "start": 78.5,
+          "end": 79.02,
+          "confidence": 0.063,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 0.9995,
+          "onset_prob_100ms": 0.4708,
+          "onset_margin": 0.011
+        },
+        {
+          "text": "(run",
+          "start": 79.02,
+          "end": 79.08,
+          "confidence": 0.012,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3672,
+          "onset_margin": 0.0003
+        },
+        {
+          "text": "away)",
+          "start": 79.08,
+          "end": 79.38,
+          "confidence": 0.558,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3665,
+          "onset_margin": 0.0003
+        },
+        {
+          "text": "deeper",
+          "start": 79.38,
+          "end": 80.06,
+          "confidence": 0.405,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3653,
+          "onset_margin": 0.0021
+        },
+        {
+          "text": "to",
+          "start": 80.06,
+          "end": 80.62,
+          "confidence": 0.314,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 0.9998,
+          "onset_prob_100ms": 0.3689,
+          "onset_margin": 0.0018
+        },
+        {
+          "text": "see",
+          "start": 80.62,
+          "end": 81.35,
+          "confidence": 0.16,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 0.9998,
+          "onset_prob_100ms": 0.3722,
+          "onset_margin": 0.0018
+        }
+      ],
+      "anchor": 77.78,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 81.38,
+          "end": 81.72,
+          "confidence": 0.476,
+          "provenance": "ctc",
+          "onset_entropy": 0.9853,
+          "onset_prob_100ms": 0.4786,
+          "onset_margin": 0.0249
+        },
+        {
+          "text": "run",
+          "start": 81.72,
+          "end": 82.08,
+          "confidence": 0.365,
+          "provenance": "ctc",
+          "onset_entropy": 0.9905,
+          "onset_prob_100ms": 0.3679,
+          "onset_margin": 0.0395
+        },
+        {
+          "text": "away,",
+          "start": 82.08,
+          "end": 83.44,
+          "confidence": 0.757,
+          "provenance": "ctc",
+          "onset_entropy": 0.9998,
+          "onset_prob_100ms": 0.3696,
+          "onset_margin": 0.0015
+        },
+        {
+          "text": "to",
+          "start": 83.44,
+          "end": 83.7,
+          "confidence": 0.444,
+          "provenance": "ctc",
+          "onset_entropy": 0.9989,
+          "onset_prob_100ms": 0.378,
+          "onset_margin": 0.0047
+        },
+        {
+          "text": "the",
+          "start": 83.7,
+          "end": 84.02,
+          "confidence": 0.459,
+          "provenance": "ctc",
+          "onset_entropy": 0.9979,
+          "onset_prob_100ms": 0.3775,
+          "onset_margin": 0.0065
+        },
+        {
+          "text": "sun,",
+          "start": 84.02,
+          "end": 84.9,
+          "confidence": 0.733,
+          "provenance": "ctc",
+          "onset_entropy": 0.9977,
+          "onset_prob_100ms": 0.3397,
+          "onset_margin": 0.005
+        },
+        {
+          "text": "to",
+          "start": 84.9,
+          "end": 85.08,
+          "confidence": 0.577,
+          "provenance": "ctc",
+          "onset_entropy": 0.9976,
+          "onset_prob_100ms": 0.3571,
+          "onset_margin": 0.0027
+        },
+        {
+          "text": "the",
+          "start": 85.08,
+          "end": 85.8,
+          "confidence": 0.189,
+          "provenance": "cand_voicing_cp",
+          "onset_entropy": 0.9979,
+          "onset_prob_100ms": 0.3818,
+          "onset_margin": 0.0063
+        },
+        {
+          "text": "comfort",
+          "start": 85.8,
+          "end": 86.9,
+          "confidence": 0.375,
+          "provenance": "cand_voicing_cp",
+          "onset_entropy": 0.9978,
+          "onset_prob_100ms": 0.3674,
+          "onset_margin": 0.0063
+        }
+      ],
+      "anchor": 81.33,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Run",
+          "start": 88.94,
+          "end": 89.16,
+          "confidence": 0.6,
+          "provenance": "prosody_repair",
+          "onset_entropy": 0.9911,
+          "onset_prob_100ms": 0.4791,
+          "onset_margin": 0.0283
+        },
+        {
+          "text": "away,",
+          "start": 89.16,
+          "end": 89.24,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "(run",
+          "start": 89.24,
+          "end": 89.72,
+          "confidence": 0.081,
+          "provenance": "ctc",
+          "onset_entropy": 0.9935,
+          "onset_prob_100ms": 0.4066,
+          "onset_margin": 0.0198
+        },
+        {
+          "text": "away)",
+          "start": 89.72,
+          "end": 90.24,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "deeper",
+          "start": 90.24,
+          "end": 90.88,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "to",
+          "start": 90.88,
+          "end": 91.22,
+          "confidence": 0.6,
+          "provenance": "sibilant_snap"
+        },
+        {
+          "text": "see",
+          "start": 91.22,
+          "end": 92.44,
+          "confidence": 0.6,
+          "provenance": "sibilant_snap"
+        }
+      ],
+      "anchor": 88.86,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 92.48,
+          "end": 92.62,
+          "confidence": 0.124,
+          "provenance": "ctc",
+          "onset_entropy": 0.752,
+          "onset_prob_100ms": 0.5122,
+          "onset_margin": 0.0183
+        },
+        {
+          "text": "run",
+          "start": 92.62,
+          "end": 92.7,
+          "confidence": 0.022,
+          "provenance": "ctc",
+          "onset_entropy": 0.7751,
+          "onset_prob_100ms": 0.4587,
+          "onset_margin": 0.0144
+        },
+        {
+          "text": "away,",
+          "start": 92.7,
+          "end": 92.8,
+          "confidence": 0.6,
+          "provenance": "ctc",
+          "onset_entropy": 0.7885,
+          "onset_prob_100ms": 0.3456,
+          "onset_margin": 0.0122
+        },
+        {
+          "text": "(run",
+          "start": 92.8,
+          "end": 92.88,
+          "confidence": 0.002,
+          "provenance": "ctc",
+          "onset_entropy": 0.7703,
+          "onset_prob_100ms": 0.3609,
+          "onset_margin": 0.0162
+        },
+        {
+          "text": "away)",
+          "start": 92.88,
+          "end": 93.64,
+          "confidence": 0.718,
+          "provenance": "ctc",
+          "onset_entropy": 0.7615,
+          "onset_prob_100ms": 0.5688,
+          "onset_margin": 0.0474
+        },
+        {
+          "text": "deep",
+          "start": 93.64,
+          "end": 94.38,
+          "confidence": 0.717,
+          "provenance": "ctc",
+          "onset_entropy": 1.0,
+          "onset_prob_100ms": 0.3631,
+          "onset_margin": 0.0025
+        },
+        {
+          "text": "summer",
+          "start": 94.38,
+          "end": 94.84,
+          "confidence": 0.399,
+          "provenance": "ctc",
+          "onset_entropy": 0.7757,
+          "onset_prob_100ms": 0.2552,
+          "onset_margin": 0.0065
+        },
+        {
+          "text": "sea",
+          "start": 94.84,
+          "end": 95.76,
+          "confidence": 0.548,
+          "provenance": "ctc",
+          "onset_entropy": 0.7695,
+          "onset_prob_100ms": 0.485,
+          "onset_margin": 0.0036
+        }
+      ],
+      "anchor": 92.15,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "Baby,",
+          "start": 95.8,
+          "end": 96.02,
+          "confidence": 0.6,
+          "provenance": "ctc",
+          "onset_entropy": 0.7628,
+          "onset_prob_100ms": 0.3319,
+          "onset_margin": 0.0064
+        },
+        {
+          "text": "run",
+          "start": 96.02,
+          "end": 96.48,
+          "confidence": 0.6,
+          "provenance": "prosody_repair",
+          "onset_entropy": 0.7876,
+          "onset_prob_100ms": 0.4057,
+          "onset_margin": 0.0044
+        },
+        {
+          "text": "away,",
+          "start": 96.48,
+          "end": 97.52,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "to",
+          "start": 97.52,
+          "end": 98.02,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "the",
+          "start": 98.02,
+          "end": 98.44,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "sun,",
+          "start": 98.44,
+          "end": 99.14,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "to",
+          "start": 99.14,
+          "end": 99.26,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "the",
+          "start": 99.26,
+          "end": 99.66,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "comfort",
+          "start": 99.66,
+          "end": 101.14,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        }
+      ],
+      "anchor": 95.69,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "To",
+          "start": 102.76,
+          "end": 102.92,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.4011,
+          "onset_prob_100ms": 0.6226,
+          "onset_margin": 0.1756
+        },
+        {
+          "text": "the",
+          "start": 102.92,
+          "end": 103.14,
+          "confidence": 0.85,
+          "provenance": "qwen3",
+          "onset_entropy": 0.5007,
+          "onset_prob_100ms": 0.5854,
+          "onset_margin": 0.3166
+        },
+        {
+          "text": "comfort",
+          "start": 103.14,
+          "end": 103.96,
+          "confidence": 0.85,
+          "provenance": "entrance_recovery",
+          "onset_entropy": 0.6019,
+          "onset_prob_100ms": 0.5684,
+          "onset_margin": 0.23
+        },
+        {
+          "text": "(woah-oh,",
+          "start": 103.96,
+          "end": 104.12,
+          "confidence": 0.35,
+          "provenance": "paren_echo"
+        },
+        {
+          "text": "oh-oh-oh)",
+          "start": 104.12,
+          "end": 104.28,
+          "confidence": 0.35,
+          "provenance": "paren_echo"
+        }
+      ],
+      "anchor": 102.52,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "To",
+          "start": 104.32,
+          "end": 104.5,
+          "confidence": 0.6,
+          "provenance": "acoustic_invariant"
+        },
+        {
+          "text": "the",
+          "start": 104.5,
+          "end": 104.72,
+          "confidence": 0.6,
+          "provenance": "acoustic_invariant"
+        },
+        {
+          "text": "comfort",
+          "start": 104.72,
+          "end": 105.22,
+          "confidence": 0.6,
+          "provenance": "acoustic_invariant"
+        },
+        {
+          "text": "(woah-oh,",
+          "start": 105.22,
+          "end": 106.22,
+          "confidence": 0.6,
+          "provenance": "acoustic_invariant"
+        },
+        {
+          "text": "oh-oh-oh)",
+          "start": 106.22,
+          "end": 109.18,
+          "confidence": 0.6,
+          "provenance": "acoustic_invariant"
+        }
+      ],
+      "anchor": 106.26,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "To",
+          "start": 109.78,
+          "end": 109.9,
+          "confidence": 0.6,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "the",
+          "start": 109.9,
+          "end": 110.3,
+          "confidence": 0.6,
+          "provenance": "acoustic_invariant"
+        },
+        {
+          "text": "comfort",
+          "start": 110.3,
+          "end": 110.74,
+          "confidence": 0.6,
+          "provenance": "acoustic_invariant"
+        },
+        {
+          "text": "(woah-oh,",
+          "start": 110.74,
+          "end": 111.46,
+          "confidence": 0.6,
+          "provenance": "acoustic_invariant"
+        },
+        {
+          "text": "oh-oh-oh)",
+          "start": 111.46,
+          "end": 112.82,
+          "confidence": 0.468,
+          "provenance": "acoustic_invariant"
+        }
+      ],
+      "anchor": 109.77,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "To",
+          "start": 112.86,
+          "end": 113.54,
+          "confidence": 0.451,
+          "provenance": "prosody_repair"
+        },
+        {
+          "text": "the",
+          "start": 113.54,
+          "end": 115.42,
+          "confidence": 0.294,
+          "provenance": "cand_voicing_cp"
+        },
+        {
+          "text": "comfort",
+          "start": 115.42,
+          "end": 115.96,
+          "confidence": 0.51,
+          "provenance": "cand_voicing_cp"
+        },
+        {
+          "text": "(woah-oh,",
+          "start": 115.96,
+          "end": 116.42,
+          "confidence": 0.065,
+          "provenance": "paren_echo"
+        },
+        {
+          "text": "oh-oh-oh)",
+          "start": 116.42,
+          "end": 116.88,
+          "confidence": 0.251,
+          "provenance": "paren_echo"
+        }
+      ],
+      "anchor": 113.25,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "To",
+          "start": 116.9,
+          "end": 117.0,
+          "confidence": 0.706,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 0.9192,
+          "onset_prob_100ms": 0.2888,
+          "onset_margin": 0.0083
+        },
+        {
+          "text": "the",
+          "start": 117.0,
+          "end": 117.4,
+          "confidence": 0.282,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 0.9135,
+          "onset_prob_100ms": 0.4661,
+          "onset_margin": 0.0171
+        },
+        {
+          "text": "comfort",
+          "start": 117.4,
+          "end": 117.88,
+          "confidence": 0.523,
+          "provenance": "cand_rep_dtw",
+          "onset_entropy": 0.9157,
+          "onset_prob_100ms": 0.3761,
+          "onset_margin": 0.0158
+        },
+        {
+          "text": "(woah-oh,",
+          "start": 117.88,
+          "end": 118.44,
+          "confidence": 0.16,
+          "provenance": "cand_rep_dtw"
+        },
+        {
+          "text": "oh-oh-oh)",
+          "start": 118.44,
+          "end": 119.96,
+          "confidence": 0.211,
+          "provenance": "cand_rep_dtw"
+        }
+      ],
+      "anchor": 117.06,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "To",
+          "start": 120.46,
+          "end": 120.92,
+          "confidence": 0.85,
+          "provenance": "cand_voicing_cp",
+          "onset_entropy": 0.5284,
+          "onset_prob_100ms": 0.5685,
+          "onset_margin": 0.1015
+        },
+        {
+          "text": "the",
+          "start": 120.92,
+          "end": 122.5,
+          "confidence": 0.85,
+          "provenance": "cand_voicing_cp",
+          "onset_entropy": 0.731,
+          "onset_prob_100ms": 0.4885,
+          "onset_margin": 0.0943
+        },
+        {
+          "text": "comfort",
+          "start": 122.5,
+          "end": 122.98,
+          "confidence": 0.85,
+          "provenance": "stanza_recovery",
+          "onset_entropy": 0.8249,
+          "onset_prob_100ms": 0.2866,
+          "onset_margin": 0.0033
+        },
+        {
+          "text": "(woah-oh,",
+          "start": 122.98,
+          "end": 123.45,
+          "confidence": 0.0,
+          "provenance": "paren_echo"
+        },
+        {
+          "text": "oh-oh-oh)",
+          "start": 123.45,
+          "end": 123.92,
+          "confidence": 0.0,
+          "provenance": "paren_echo"
+        }
+      ],
+      "anchor": 120.3,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "To",
+          "start": 123.92,
+          "end": 124.04,
+          "confidence": 0.6,
+          "provenance": "singability_repair"
+        },
+        {
+          "text": "the",
+          "start": 124.04,
+          "end": 126.06,
+          "confidence": 0.24,
+          "provenance": "cand_voicing_cp",
+          "onset_entropy": 0.7031,
+          "onset_prob_100ms": 0.8428,
+          "onset_margin": 0.0711
+        },
+        {
+          "text": "comfort",
+          "start": 126.06,
+          "end": 126.9,
+          "confidence": 0.597,
+          "provenance": "cand_voicing_cp",
+          "onset_entropy": 0.7453,
+          "onset_prob_100ms": 0.0859,
+          "onset_margin": 0.0171
+        },
+        {
+          "text": "(woah-oh,",
+          "start": 126.9,
+          "end": 127.06,
+          "confidence": 0.236,
+          "provenance": "paren_echo"
+        },
+        {
+          "text": "oh-oh-oh)",
+          "start": 127.06,
+          "end": 127.22,
+          "confidence": 0.35,
+          "provenance": "paren_echo"
+        }
+      ],
+      "anchor": 123.97,
+      "stanza": 0
+    },
+    {
+      "words": [
+        {
+          "text": "To",
+          "start": 127.22,
+          "end": 127.7,
+          "confidence": 0.7,
+          "provenance": "entrance_recovery"
+        },
+        {
+          "text": "the",
+          "start": 127.7,
+          "end": 127.88,
+          "confidence": 0.12,
+          "provenance": "ctc",
+          "onset_entropy": 0.7206,
+          "onset_prob_100ms": 0.4981,
+          "onset_margin": 0.0447
+        },
+        {
+          "text": "comfort",
+          "start": 127.88,
+          "end": 130.06,
+          "confidence": 0.572,
+          "provenance": "cand_voicing_cp",
+          "onset_entropy": 0.7228,
+          "onset_prob_100ms": 0.2852,
+          "onset_margin": 0.015
+        },
+        {
+          "text": "(woah-oh,",
+          "start": 130.06,
+          "end": 130.94,
+          "confidence": 0.213,
+          "provenance": "cand_voicing_cp"
+        },
+        {
+          "text": "oh-oh-oh)",
+          "start": 130.94,
+          "end": 131.44,
+          "confidence": 0.332,
+          "provenance": "paren_echo"
+        }
+      ],
+      "anchor": 127.43,
+      "anchor_end": 133.3,
+      "stanza": 0
+    }
+  ],
+  "aligner": "qwen3+two_stage_selector",
+  "stem": "vocals.wav",
+  "strategy": "two_stage_k_selector",
+  "lrc_offset": 0.0,
+  "compute_backend": "modal",
+  "non_vocal_spans": [],
+  "ear_verified": false
+}
