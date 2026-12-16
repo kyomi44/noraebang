@@ -30,7 +30,7 @@ from deepcuts.evals import (
     check_silence_canyons,
     verify_candidate_pair_compatibility,
 )
-from deepcuts.models import Line
+from deepcuts.models import Line, Word
 from deepcuts.stages.align.islands import VocalFeatures, apply_sbr_confidence_db
 from deepcuts.stages.align.matching import is_nonlexical_word
 from deepcuts.stages.align.prosody import vocal_floors
@@ -798,6 +798,77 @@ def build_song_candidate_graph(
     )
 
 
+def _norm_loss_word_tok(text: str) -> str:
+    return "".join(ch for ch in str(text).lower() if ch.isalnum())
+
+
+def _align_pred_indices_to_gt_words(
+    pred_words: list[Word],
+    gt_ws: list[object],
+) -> tuple[list[int | None], int]:
+    """Map each ground-truth word `wi` in `gt_ws` to a monotonic predicted word index `pj | None`.
+
+    Fast-paths to exact `1:1` positional indices when `len(pred_words) == len(gt_ws)` (preserving
+    byte-for-byte historical DEV losses), and uses Needleman-Wunsch monotonic token DP whenever
+    transcription discrepancies cause `len(pred_words) != len(gt_ws)` (e.g. *Milk* `L24` & `L34`).
+    """
+    n_gt = len(gt_ws)
+    n_pr = len(pred_words)
+    if n_pr == n_gt:
+        return (list(range(n_gt)), 0)
+    if n_gt == 0 or n_pr == 0:
+        return ([None] * n_gt, n_pr)
+
+    g_toks = [_norm_loss_word_tok(row[0]) for row in gt_ws]  # type: ignore[index]
+    p_toks = [_norm_loss_word_tok(w.text) for w in pred_words]
+
+    # Maximize matched token score via monotonic sequence alignment DP
+    dp = [[0.0] * (n_pr + 1) for _ in range(n_gt + 1)]
+    bt = [[0] * (n_pr + 1) for _ in range(n_gt + 1)]  # 1: match/sub, 2: skip gt, 3: skip pred
+    for i in range(1, n_gt + 1):
+        bt[i][0] = 2
+    for j in range(1, n_pr + 1):
+        bt[0][j] = 3
+
+    for i in range(1, n_gt + 1):
+        gi = g_toks[i - 1]
+        for j in range(1, n_pr + 1):
+            pj = p_toks[j - 1]
+            gain = (
+                2.0
+                if (gi and gi == pj)
+                else (0.5 if (gi and pj and (gi in pj or pj in gi)) else -0.25)
+            )
+            v_diag = dp[i - 1][j - 1] + gain
+            v_up = dp[i - 1][j]
+            v_left = dp[i][j - 1]
+            if v_diag >= v_up and v_diag >= v_left and gain > 0.0:
+                dp[i][j] = v_diag
+                bt[i][j] = 1
+            elif v_up >= v_left:
+                dp[i][j] = v_up
+                bt[i][j] = 2
+            else:
+                dp[i][j] = v_left
+                bt[i][j] = 3
+
+    mapping: list[int | None] = [None] * n_gt
+    i, j = n_gt, n_pr
+    matched = 0
+    while i > 0 or j > 0:
+        op = bt[i][j]
+        if i > 0 and j > 0 and op == 1:
+            mapping[i - 1] = j - 1
+            matched += 1
+            i -= 1
+            j -= 1
+        elif i > 0 and (j == 0 or op == 2):
+            i -= 1
+        else:
+            j -= 1
+    return (mapping, max(0, n_pr - matched))
+
+
 def compute_line_ground_truth_losses_s(
     cold_lines: list[Line],
     anchored_lines: list[Line],
@@ -806,6 +877,7 @@ def compute_line_ground_truth_losses_s(
     """Compute per-line combined error cost (in seconds + 0.15s per PCO@100 miss) on training folds.
 
     Used strictly on the 4 training songs inside Leave-One-Song-Out CV; never called on held-out songs.
+    Supports 4-field `[text, start, end, role]` clips and unequal word counts safely.
     """
     gt_entries = clip_spec["lines"]
     assert len(gt_entries) == len(cold_lines) == len(anchored_lines)
@@ -814,12 +886,24 @@ def compute_line_ground_truth_losses_s(
         gt_ws = entry["words"]
         c_ws = cold_lines[li].words
         a_ws = anchored_lines[li].words
-        loss_c = 0.0
-        loss_a = 0.0
-        for wi, (_txt, gs, _ge) in enumerate(gt_ws):
-            gs_f = float(gs)
-            ec = abs(float(c_ws[wi].start) - gs_f) if c_ws[wi].start is not None else 10.0
-            ea = abs(float(a_ws[wi].start) - gs_f) if a_ws[wi].start is not None else 10.0
+        c_map, c_extra = _align_pred_indices_to_gt_words(c_ws, gt_ws)
+        a_map, a_extra = _align_pred_indices_to_gt_words(a_ws, gt_ws)
+        loss_c = 0.20 * c_extra
+        loss_a = 0.20 * a_extra
+        for wi, gt_row in enumerate(gt_ws):
+            gs_f = float(gt_row[1])
+            ci_w = c_map[wi]
+            ai_w = a_map[wi]
+            ec = (
+                abs(float(c_ws[ci_w].start) - gs_f)
+                if (ci_w is not None and c_ws[ci_w].start is not None)
+                else 10.0
+            )
+            ea = (
+                abs(float(a_ws[ai_w].start) - gs_f)
+                if (ai_w is not None and a_ws[ai_w].start is not None)
+                else 10.0
+            )
             # Smooth Huber-capped onset loss + PCO@100 hit bonus so both catastrophic & 100ms hits count
             loss_c += min(4.0, ec) + (0.20 if round(ec * 1000.0, 3) > 100.0 else 0.0)
             loss_a += min(4.0, ea) + (0.20 if round(ea * 1000.0, 3) > 100.0 else 0.0)
@@ -1828,11 +1912,21 @@ def compute_multi_candidate_ground_truth_losses_s(
         row_l: list[float] = []
         for ci in range(graph.candidate_count(li)):
             ws = graph.candidate_line(li, ci).words
-            loss = 0.0
-            for wi, (_txt, gs, ge) in enumerate(gt_ws):
-                gs_f, ge_f = float(gs), float(ge)
-                ec = abs(float(ws[wi].start) - gs_f) if ws[wi].start is not None else 10.0
-                eo = abs(float(ws[wi].end) - ge_f) if ws[wi].end is not None else 10.0
+            w_map, extra_pred = _align_pred_indices_to_gt_words(ws, gt_ws)
+            loss = (1000.0 if pco_first else (1.0 if for_coverage_oracle else 0.45)) * extra_pred
+            for wi, gt_row in enumerate(gt_ws):
+                gs_f, ge_f = float(gt_row[1]), float(gt_row[2])
+                pj = w_map[wi]
+                ec = (
+                    abs(float(ws[pj].start) - gs_f)
+                    if (pj is not None and ws[pj].start is not None)
+                    else 10.0
+                )
+                eo = (
+                    abs(float(ws[pj].end) - ge_f)
+                    if (pj is not None and ws[pj].end is not None)
+                    else 10.0
+                )
                 is_miss = round(ec * 1000.0, 3) > 100.0
                 if pco_first:
                     loss += (1000.0 if is_miss else 0.0) + 0.15 * min(4.0, ec) + 0.03 * min(4.0, eo)
@@ -1902,10 +1996,18 @@ def summarize_dual_pooled_and_macro(
         clip = clips_by_song[sname]
         reps.append(score_word_clip_strict(lines, clip))
         for li, entry in enumerate(clip["lines"]):
-            ws = lines[li].words
-            for wi, (_txt, gs, ge) in enumerate(entry["words"]):
-                ec_ms = round(abs(float(ws[wi].start) - float(gs)) * 1000.0, 3)  # type: ignore[arg-type]
-                eo_ms = round(abs(float(ws[wi].end) - float(ge)) * 1000.0, 3)  # type: ignore[arg-type]
+            ws = lines[li].words if li < len(lines) else []
+            gt_ws = entry["words"]
+            w_map, _extra = _align_pred_indices_to_gt_words(ws, gt_ws)
+            for wi, gt_row in enumerate(gt_ws):
+                gs, ge = gt_row[1], gt_row[2]
+                pj = w_map[wi]
+                if pj is not None and ws[pj].start is not None and ws[pj].end is not None:
+                    ec_ms = round(abs(float(ws[pj].start) - float(gs)) * 1000.0, 3)
+                    eo_ms = round(abs(float(ws[pj].end) - float(ge)) * 1000.0, 3)
+                else:
+                    ec_ms = 5000.0
+                    eo_ms = 5000.0
                 all_onset_errs_ms.append(ec_ms)
                 all_offset_errs_ms.append(eo_ms)
 
@@ -2255,19 +2357,29 @@ def is_macro_refinement_regime(generator_source: str, max_onset_shift_s: float) 
     return float(max_onset_shift_s) >= MACRO_SHIFT_THRESHOLD_S or generator_source in (
         "repetition_dtw",
         "detached_island",
+        "periodic_structure",
+        "coarse_phrase",
     )
 
 
 def compute_selector_pipeline_code_sha256() -> str:
-    """Compute a deterministic SHA-256 over the Phase 4 signal, candidate, correction & selector modules."""
+    """Compute a deterministic SHA-256 over the Phase 4/5 signal, candidate, correction & selector modules."""
     import hashlib
 
     pkg_dir = Path(__file__).resolve().parent
     h = hashlib.sha256()
-    for fname in ("acoustic_signals.py", "candidates.py", "corrections.py", "selector.py"):
+    for fname in (
+        "acoustic_signals.py",
+        "candidates.py",
+        "coarse_phrase.py",
+        "corrections.py",
+        "musical_structure.py",
+        "selector.py",
+    ):
         p = pkg_dir / fname
-        h.update(fname.encode("utf-8") + b"\0")
-        h.update(p.read_bytes() + b"\0")
+        if p.exists():
+            h.update(fname.encode("utf-8") + b"\0")
+            h.update(p.read_bytes() + b"\0")
     return h.hexdigest()
 
 
@@ -2714,12 +2826,21 @@ class LearnedTwoStageSelector:
                 prev_end = _line_bounds(g.candidate_line(li - 1, prev_ci))[1] if li > 0 else 0.0
                 dis_s = g.line_disagreements_s[li]
                 gt_ws = gt_lines[li]["words"]
+                if len(parent_ln.words) != len(gt_ws):
+                    continue
 
                 for ci in range(2, k_li):
                     cand_obj = g.candidates[li][ci]
-                    if str(cand_obj.base_origin) not in (parent_src, "repetition"):  # type: ignore[attr-defined]
+                    if str(cand_obj.base_origin) not in (
+                        parent_src,
+                        "repetition",
+                        "periodic",
+                        "coarse",
+                    ):  # type: ignore[attr-defined]
                         continue
                     cand_ln = g.candidate_line(li, ci)
+                    if len(cand_ln.words) != len(gt_ws):
+                        continue
                     feats = extract_parent_relative_refinement_features(
                         cand_obj,  # type: ignore[arg-type]
                         parent_ln,
@@ -2810,7 +2931,12 @@ class LearnedTwoStageSelector:
 
                 for ci in range(2, k_li):
                     cand_obj = graph.candidates[li][ci]
-                    if str(cand_obj.base_origin) not in (parent_src, "repetition"):  # type: ignore[attr-defined]
+                    if str(cand_obj.base_origin) not in (
+                        parent_src,
+                        "repetition",
+                        "periodic",
+                        "coarse",
+                    ):  # type: ignore[attr-defined]
                         p_row.append(False)
                         r_row.append(False)
                         row_u.append(_NEG_INF)

@@ -1256,7 +1256,8 @@ def score_word_clip(
         li = int(entry["line"]) - 1
         gt_words = entry["words"]
         pred_words = lines[li].words
-        for (gt_txt, gs, ge), pw in zip(gt_words, pred_words, strict=True):
+        for gt_row, pw in zip(gt_words, pred_words, strict=True):
+            gt_txt, gs, ge = gt_row[0], gt_row[1], gt_row[2]
             assert pw.start is not None and pw.end is not None, f"untimed word {gt_txt}"
             onset_errs.append(abs(pw.start - float(gs)) * 1000.0)
             offset_errs.append(abs(pw.end - float(ge)) * 1000.0)
@@ -1650,7 +1651,8 @@ def score_word_clip_strict(
         elif len(p_words) < len(gt_words) and pred_lines is not None:
             errs_notes.append(f"L{li + 1}: {len(p_words)} predicted words vs {len(gt_words)} gold")
 
-        for wi, (gt_txt, gs, ge) in enumerate(gt_words):
+        for wi, gt_row in enumerate(gt_words):
+            gt_txt, gs, ge = gt_row[0], gt_row[1], gt_row[2]
             if wi >= len(p_words):
                 mismatched += 1
                 prov_counts["missing"] = prov_counts.get("missing", 0) + 1

@@ -770,18 +770,60 @@ def build_acoustic_profile_from_samples(
     )
 
 
+def compute_song_stem_sha256s(
+    song_dir_root: Path,
+    *,
+    lead_wav_override: Path | None = None,
+    backing_wav_override: Path | None = None,
+) -> dict[str, str]:
+    """Compute SHA-256 digests for all stem WAV files present under `song_dir_root / 'stems'`."""
+    import hashlib
+
+    stems_dir = song_dir_root / "stems"
+    out: dict[str, str] = {}
+    if not stems_dir.exists():
+        return out
+    candidates: list[tuple[str, Path]] = [
+        ("vocals.wav", stems_dir / "vocals.wav"),
+        ("instrumental.wav", stems_dir / "instrumental.wav"),
+        ("karaoke.wav", stems_dir / "karaoke.wav"),
+        (
+            "lead.wav",
+            lead_wav_override if lead_wav_override is not None else (stems_dir / "lead.wav"),
+        ),
+        (
+            "backing.wav",
+            backing_wav_override
+            if backing_wav_override is not None
+            else (stems_dir / "backing.wav"),
+        ),
+    ]
+    for label, wav_p in candidates:
+        if wav_p.exists() and wav_p.is_file():
+            h = hashlib.sha256()
+            with wav_p.open("rb") as fh:
+                while chunk := fh.read(1024 * 1024):
+                    h.update(chunk)
+            key = label if wav_p.name == label else f"{label}({wav_p.name})"
+            out[key] = h.hexdigest()
+    return out
+
+
 def extract_label_free_acoustic_profile(
     song_dir_root: Path,
     stem_name: str | None = None,
     *,
     frame_s: float = 0.02,
     use_f0: bool = True,
+    lead_wav_override: Path | None = None,
+    backing_wav_override: Path | None = None,
 ) -> TrackAcousticProfile | None:
     """Extract a full label-free Phase 4.0 `TrackAcousticProfile` from `song_dir_root / 'stems'`.
 
     Applies the same label-free pure-backing choir gating used by alignment (`vocals.wav` vs
     `lead.wav` / `backing.wav`) and pairs against `instrumental.wav` for soft SBR and cross-stem
-    time-frequency coherence. Never reads `alignment.json` or any ground-truth annotation.
+    time-frequency coherence. Supports `lead_wav_override` / `backing_wav_override` for exact
+    historical stem-revision replay. Never reads `alignment.json` or any ground-truth annotation.
     """
     from deepcuts.evals import _is_lead_globally_gutted
     from deepcuts.stages.align import _build_choir_gated_wav, find_pure_backing_choir_spans
@@ -789,8 +831,10 @@ def extract_label_free_acoustic_profile(
 
     stems_dir = song_dir_root / "stems"
     vocals_wav = stems_dir / "vocals.wav"
-    lead_wav = stems_dir / "lead.wav"
-    back_wav = stems_dir / "backing.wav"
+    lead_wav = lead_wav_override if lead_wav_override is not None else (stems_dir / "lead.wav")
+    back_wav = (
+        backing_wav_override if backing_wav_override is not None else (stems_dir / "backing.wav")
+    )
     inst_wav = stems_dir / "instrumental.wav"
     if not vocals_wav.exists():
         return None
@@ -803,7 +847,9 @@ def extract_label_free_acoustic_profile(
             inst_samples = None
 
     target_wav = vocals_wav
-    if stem_name == "lead.wav" and lead_wav.exists():
+    if stem_name == "backing.wav" and back_wav.exists():
+        target_wav = back_wav
+    elif stem_name == "lead.wav" and lead_wav.exists():
         target_wav = lead_wav
     elif lead_wav.exists() and back_wav.exists():
         lf = extract_vocal_features(lead_wav, use_vad=False, use_f0=False)

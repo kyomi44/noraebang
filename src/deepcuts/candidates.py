@@ -1406,17 +1406,19 @@ def generate_song_line_candidates(
     anchored_lines: list[Line],
     profile: TrackAcousticProfile | None,
     *,
+    backing_profile: TrackAcousticProfile | None = None,
     enable_41a_repetition: bool = True,
     enable_41b_detached: bool = True,
     enable_41c_changepoint: bool = True,
     enable_41d_joint_boundary: bool = True,
+    enable_51a_musical_structure: bool = False,
+    enable_51b_coarse_phrase: bool = False,
     has_machine_anchors: bool = True,
 ) -> list[list[LineCandidate]]:
     """Build the `$K_i$-candidate` list for every line `0..L-1` of a song.
 
     Indices `0` and `1` are ALWAYS the unmodified `cold` and `anchored` candidates, followed by
-    deduplicated generated alternatives from enabled `4.1A-D` stages. When `has_machine_anchors`
-    is `False`, only `cold`-origin and independent `4.1A` repetition candidates are generated.
+    deduplicated generated alternatives from enabled `4.1A-D` and `5.1A-B` stages.
     """
     L = len(cold_lines)
     assert len(anchored_lines) == L
@@ -1443,10 +1445,33 @@ def generate_song_line_candidates(
                 cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
             )
         )
+    if enable_51a_musical_structure:
+        from deepcuts.musical_structure import generate_periodic_structure_candidates
+
+        stage_maps.append(
+            generate_periodic_structure_candidates(  # type: ignore[arg-type]
+                cold_lines,
+                anchored_lines,
+                profile,
+                backing_profile=backing_profile,
+                has_machine_anchors=has_machine_anchors,
+            )
+        )
     if enable_41b_detached:
         stage_maps.append(
             generate_detached_island_candidates(
                 cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
+            )
+        )
+    if enable_51b_coarse_phrase:
+        from deepcuts.coarse_phrase import generate_independent_coarse_phrase_candidates
+
+        stage_maps.append(
+            generate_independent_coarse_phrase_candidates(  # type: ignore[arg-type]
+                cold_lines,
+                anchored_lines,
+                profile,
+                has_machine_anchors=has_machine_anchors,
             )
         )
     if enable_41c_changepoint:

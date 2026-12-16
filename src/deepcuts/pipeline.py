@@ -257,7 +257,10 @@ class Pipeline:
             self._done("align", f"{aln.aligner}/{aln.strategy}", cached=True)
             return aln
         if self.cfg.align.use_selector:
-            from deepcuts.acoustic_signals import extract_label_free_acoustic_profile
+            from deepcuts.acoustic_signals import (
+                compute_song_stem_sha256s,
+                extract_label_free_acoustic_profile,
+            )
             from deepcuts.candidates import generate_song_line_candidates
             from deepcuts.corrections import build_song_alignment_snapshot
             from deepcuts.errors import DeepcutsError
@@ -309,10 +312,18 @@ class Pipeline:
                         f"Silent F0 backend substitution forbidden for {song.name!r}: "
                         f"expected 'swift_f0', got {prof.f0_source!r}"
                     )
+                back_prof = (
+                    extract_label_free_acoustic_profile(
+                        song.root, stem_name="backing.wav", use_f0=False
+                    )
+                    if (stems.backing and stems.backing.exists())
+                    else None
+                )
                 pools = generate_song_line_candidates(
                     cold_aln.lines,
                     anc_aln.lines,
                     prof,
+                    backing_profile=back_prof,
                     has_machine_anchors=has_mach_anc,
                     **frozen_bundle.generator_config,
                 )
@@ -342,6 +353,13 @@ class Pipeline:
             src_summary = ", ".join(f"{k}:{v}" for k, v in sorted(src_counts.items()))
             snapshot_path = song.root / "alignment.oneshot_snapshot.json"
             if not snapshot_path.exists():
+                s1_idxs, _, _, _, _ = frozen_bundle.selector.evaluate_gate_masks_and_potentials(
+                    m_graph, prof
+                )
+                s1_parent_srcs = [
+                    ("anchored" if ci == 1 else "cold") if has_mach_anc else "cold"
+                    for ci in s1_idxs
+                ]
                 snap = build_song_alignment_snapshot(
                     song=song.name,
                     artist=meta.artist,
@@ -353,6 +371,8 @@ class Pipeline:
                     has_machine_anchors=has_mach_anc,
                     selector_bundle_sha256=bundle_sha,
                     selector_pipeline_code_sha256=frozen_bundle.selector_pipeline_code_sha256,
+                    stage1_parent_sources=s1_parent_srcs,
+                    stem_sha256s=compute_song_stem_sha256s(song.root),
                     baseline_note="Automatic pre-review Pipeline.align selector snapshot",
                 )
                 snapshot_path.write_text(snap.model_dump_json(indent=2) + "\n", encoding="utf-8")

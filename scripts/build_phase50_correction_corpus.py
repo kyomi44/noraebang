@@ -35,7 +35,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from deepcuts.acoustic_signals import extract_label_free_acoustic_profile  # noqa: E402
+from deepcuts.acoustic_signals import (  # noqa: E402
+    compute_song_stem_sha256s,
+    extract_label_free_acoustic_profile,
+)
 from deepcuts.candidates import LineCandidate, generate_song_line_candidates  # noqa: E402
 from deepcuts.corrections import (  # noqa: E402
     REFINEMENT_FEATURE_NAMES,
@@ -49,6 +52,7 @@ from deepcuts.corrections import (  # noqa: E402
 from deepcuts.models import Line, Word  # noqa: E402
 from deepcuts.selector import (  # noqa: E402
     FrozenSelectorBundle,
+    build_multi_candidate_song_graph,
     compute_selector_pipeline_code_sha256,
 )
 
@@ -187,7 +191,8 @@ def render_phase50_markdown(ledger: dict) -> str:
         f"- **Active Selector Bundle:** `{ledger['active_selector_bundle']['path']}` (`bundle_sha256={ledger['active_selector_bundle']['bundle_sha256'][:16]}...`, `code_sha256={ledger['active_selector_bundle']['selector_pipeline_code_sha256'][:16]}...`)",
         f"- **Historical Phase 4.25/4.3 Bundle (Untouched):** `{ledger['historical_phase425_bundle']['path']}` (`bundle_sha256={ledger['historical_phase425_bundle']['bundle_sha256'][:16]}...`)",
         f"- **Post-Freeze Ear-Verified Songs:** `{agg['song_count']}` (`{agg['total_lines']}` lines, `{agg['total_verified_words']}` verified words, `{agg['backing_words_verified']}` explicit backing-role words preserved)",
-        f"- **Extracted Stage-2 Training Examples (`JamendoLyrics` excluded):** `{ledger['training_corpus']['total_examples']}` (`{ledger['training_corpus']['studio_pool_examples']}` candidate-pool + `{ledger['training_corpus']['studio_correction_examples']}` human corrections; `{ledger['training_corpus']['improved_examples']}` improved, `{ledger['training_corpus']['damaged_examples']}` damaged/rejected, `{ledger['training_corpus']['neutral_examples']}` neutral)",
+        f"- **Extracted Genuine Machine Stage-2 Examples (`JamendoLyrics` & synthetic human targets excluded):** `{ledger['training_corpus']['total_examples']}` (`{ledger['training_corpus']['improved_examples']}` improved, `{ledger['training_corpus']['damaged_examples']}` damaged/rejected, `{ledger['training_corpus']['neutral_examples']}` neutral; plus `{ledger['training_corpus']['human_reference_target_lines']}` human reference target lines preserved separately; Phase 5.1 expanded pool: `{ledger['phase51_expanded_training_corpus']['total_examples']}` genuine proposals)",
+        f"- **Non-Overlapping DP Ceilings (`4.1A-D` Historical Pool -> `5.1A+B` Expanded Pool):** Accuracy `{agg['selected_hits_100ms']}/{agg['token_matched_words']}` -> `{agg['dp_pco_first_hits_100ms']}/{agg['token_matched_words']}` (`4.1A-D`) -> `{ledger['phase51_expanded_pool_summary']['dp_pco_first_hits_100ms']}/{agg['token_matched_words']}` (`5.1A+B`); Catastrophic `>1s` errors `{agg['catastrophic_words_gt_1s']}` -> `{agg['dp_cat_first_catastrophic_gt_1s']}` (`4.1A-D`) -> `{ledger['phase51_expanded_pool_summary']['dp_cat_first_catastrophic_gt_1s']}` (`5.1A+B`)",
         "",
         "## 1. Four-Bucket Line Failure Taxonomy (`120` Post-Freeze Lines)",
         "",
@@ -199,10 +204,10 @@ def render_phase50_markdown(ledger: dict) -> str:
         f"| `selection` | {cats['selection']} | {cats['selection'] / agg['total_lines'] * 100:.1f}% | Learned candidate selector (`P4`) |",
         f"| `presentation` | {cats['presentation']} | {cats['presentation'] / agg['total_lines'] * 100:.1f}% | Release holds, melisma curves & lead/backing cues |",
         "",
-        "## 2. Per-Song Breakdown & Candidate Reachability",
+        "## 2. Per-Song Breakdown & Historical `4.1A-D` Candidate Reachability (`P0.1` Hardened)",
         "",
-        "| Song | Lines | Words (`Back`) | Selected `@100ms` | Pool Reachable `@100ms` | Unreachable `>1s` | `none` | `trans` | `gen` | `sel` | `pres` |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Song | Lines | Words (`Back`) | Selected `@100ms` | DP Ceiling `@100ms` | DP Min `>1s` | `>1s` (`<=100ms` / `0.1-1s` / `>1s`) | `none` | `trans` | `gen` | `sel` | `pres` |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for s in ledger["songs"]:
         c = s["line_counts_by_category"]
@@ -210,9 +215,28 @@ def render_phase50_markdown(ledger: dict) -> str:
         lines.append(
             f"| {s['song']} | {s['total_lines']} | {s['total_verified_words']} (`{s['backing_words_verified']}`) | "
             f"{s['selected_hits_100ms']}/{s['token_matched_words']} ({s['selected_hits_100ms'] / tmw * 100:.1f}%) | "
-            f"{s['oracle_pool_word_reachable_100ms']}/{s['token_matched_words']} ({s['oracle_pool_word_reachable_100ms'] / tmw * 100:.1f}%) | "
-            f"{s['unreachable_catastrophic_words_gt_1s']}/{s['catastrophic_words_gt_1s']} | "
+            f"{s['dp_pco_first_hits_100ms']}/{s['token_matched_words']} ({s['dp_pco_first_hits_100ms'] / tmw * 100:.1f}%) | "
+            f"{s['dp_cat_first_catastrophic_gt_1s']}/{s['catastrophic_words_gt_1s']} | "
+            f"{s['catastrophic_rescued_within_100ms']} / {s['catastrophic_rescued_100ms_to_1s']} / {s['catastrophic_still_gt_1s']} | "
             f"{c['none']} | {c['transcription']} | {c['generation']} | {c['selection']} | {c['presentation']} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## 3. Phase 5.1 (`4.1A-D + P1A Musical Structure + P1B Coarse Phrase`) Expanded Pool Reachability",
+            "",
+            "| Song | Word Reachable `@100ms` | DP Ceiling `@100ms` | DP Min `>1s` | `>1s` (`<=100ms` / `0.1-1s` / `>1s`) |",
+            "| :--- | ---: | ---: | ---: | ---: |",
+        ]
+    )
+    for s in ledger["phase51_expanded_pool_songs"]:
+        tmw = max(1, s["token_matched_words"])
+        lines.append(
+            f"| {s['song']} | "
+            f"{s['oracle_pool_word_reachable_100ms']}/{s['token_matched_words']} ({s['oracle_pool_word_reachable_100ms'] / tmw * 100:.1f}%) | "
+            f"{s['dp_pco_first_hits_100ms']}/{s['token_matched_words']} ({s['dp_pco_first_hits_100ms'] / tmw * 100:.1f}%) | "
+            f"{s['dp_cat_first_catastrophic_gt_1s']}/{s['catastrophic_words_gt_1s']} | "
+            f"{s['catastrophic_rescued_within_100ms']} / {s['catastrophic_rescued_100ms_to_1s']} / {s['catastrophic_still_gt_1s']} |"
         )
     lines.append("")
     return "\n".join(lines)
@@ -359,17 +383,64 @@ def main() -> None:
     snapshots_dir.mkdir(parents=True, exist_ok=True)
 
     all_summaries: list[SongFailureSummary] = []
+    all_summaries_p51: list[SongFailureSummary] = []
     all_events: list[StudioCorrectionEvent] = []
     all_examples: list[RefinementTrainingExample] = []
+    all_examples_p51: list[RefinementTrainingExample] = []
 
     for spec in song_specs:
         song_name = str(spec["song"])
         artist_name = str(spec["artist"])
         local_dir = Path(spec["local_dir"])
+
+        # For Dsco's historical 21:32 one-shot snapshot, use the original 21:28 separation stems
+        # (`lead.roformer_raw.wav` / `backing.roformer_raw.wav`) rather than the 22:14 post-edit split!
+        lead_ovr: Path | None = None
+        back_ovr: Path | None = None
+        if spec["slug"] == "sweet_trip_dsco" and local_dir.exists():
+            raw_lead = local_dir / "stems" / "lead.roformer_raw.wav"
+            raw_back = local_dir / "stems" / "backing.roformer_raw.wav"
+            if raw_lead.exists():
+                lead_ovr = raw_lead
+            if raw_back.exists():
+                back_ovr = raw_back
+
         prof = (
-            extract_label_free_acoustic_profile(local_dir, stem_name="vocals.wav", use_f0=True)
+            extract_label_free_acoustic_profile(
+                local_dir,
+                stem_name="vocals.wav",
+                use_f0=True,
+                lead_wav_override=lead_ovr,
+                backing_wav_override=back_ovr,
+            )
             if local_dir.exists()
             else None
+        )
+        back_prof = (
+            extract_label_free_acoustic_profile(
+                local_dir,
+                stem_name="backing.wav",
+                use_f0=False,
+                lead_wav_override=lead_ovr,
+                backing_wav_override=back_ovr,
+            )
+            if (
+                local_dir.exists()
+                and (
+                    (back_ovr is not None and back_ovr.exists())
+                    or (local_dir / "stems" / "backing.wav").exists()
+                )
+            )
+            else None
+        )
+        stem_shas = (
+            compute_song_stem_sha256s(
+                local_dir,
+                lead_wav_override=lead_ovr,
+                backing_wav_override=back_ovr,
+            )
+            if local_dir.exists()
+            else {}
         )
 
         if spec["source_kind"] == "phase43_blind_sealed":
@@ -385,19 +456,6 @@ def main() -> None:
             )
             sel_lns = [Line.model_validate(x) for x in tr_pred["lines"]]
             chosen_srcs = [str(s) for s in sel_meta["chosen_sources"]]
-            pools = (
-                generate_song_line_candidates(
-                    cold_lns,
-                    anc_lns,
-                    prof,
-                    has_machine_anchors=has_anc,
-                    **p50_bundle.generator_config,
-                )
-                if prof is not None
-                else [
-                    [LineCandidate(source="cold", base_origin="cold", line=ln)] for ln in cold_lns
-                ]
-            )
             clip_name = (
                 "if_you_turn_back_now_live_at_carnegie_hall_transcribed.json"
                 if "Carnegie" in song_name
@@ -421,20 +479,6 @@ def main() -> None:
             anc_lns = [ln.model_copy(deep=True) for ln in off_lns]
             sel_lns = [ln.model_copy(deep=True) for ln in off_lns]
             chosen_srcs = ["anchored"] * len(off_lns)
-            pools = (
-                generate_song_line_candidates(
-                    cold_lns,
-                    anc_lns,
-                    prof,
-                    has_machine_anchors=True,
-                    **p50_bundle.generator_config,
-                )
-                if prof is not None
-                else [
-                    [LineCandidate(source="anchored", base_origin="anchored", line=ln)]
-                    for ln in off_lns
-                ]
-            )
             note = "Untouched 2026-12-14T17:50 pre-review Milk one-shot ASS export (167w; 136/158 = 86.1% matched) vs ear-verified transcribed truth (L24 & L34 transcription discrepancies)"
         else:
             dsco_os = json.loads(dsco_archived_oneshot.read_text(encoding="utf-8"))
@@ -448,21 +492,44 @@ def main() -> None:
             anc_lns = [ln.model_copy(deep=True) for ln in os_lns]
             sel_lns = [ln.model_copy(deep=True) for ln in os_lns]
             chosen_srcs = ["anchored"] * len(os_lns)
-            pools = (
-                generate_song_line_candidates(
-                    cold_lns,
-                    anc_lns,
-                    prof,
-                    has_machine_anchors=True,
-                    **p50_bundle.generator_config,
-                )
-                if prof is not None
-                else [
-                    [LineCandidate(source="anchored", base_origin="anchored", line=ln)]
-                    for ln in os_lns
-                ]
+            note = "Untouched Phase 4.25 one-shot Dsco baseline (reconstructed against original 21:28 separation stems) vs ear-verified room with 16 explicit backing-vocal word roles"
+
+        pools = (
+            generate_song_line_candidates(
+                cold_lns,
+                anc_lns,
+                prof,
+                has_machine_anchors=has_anc,
+                **p50_bundle.generator_config,
             )
-            note = "Untouched Phase 4.25 one-shot Dsco baseline vs ear-verified room with 16 explicit backing-vocal word roles"
+            if prof is not None
+            else [
+                [
+                    LineCandidate(
+                        source="anchored" if has_anc else "cold",
+                        base_origin="anchored" if has_anc else "cold",
+                        line=ln,
+                    )
+                ]
+                for ln in sel_lns
+            ]
+        )
+
+        # Record exact Stage-1 parent choices directly from the frozen Stage-1 CRF (`s1_indices`)
+        s1_parent_srcs: list[str] | None = None
+        if prof is not None and all(len(row) >= 2 for row in pools):
+            m_graph = build_multi_candidate_song_graph(
+                song_name,
+                pools,
+                prof,
+                has_machine_anchors=has_anc,
+            )
+            s1_idxs, _, _, _, _ = p50_bundle.selector.evaluate_gate_masks_and_potentials(
+                m_graph, prof
+            )
+            s1_parent_srcs = [
+                ("anchored" if ci == 1 else "cold") if has_anc else "cold" for ci in s1_idxs
+            ]
 
         snap: SongAlignmentSnapshot = build_song_alignment_snapshot(
             song=song_name,
@@ -475,6 +542,8 @@ def main() -> None:
             has_machine_anchors=has_anc,
             selector_bundle_sha256=hist_sha,
             selector_pipeline_code_sha256=hist_bundle.selector_pipeline_code_sha256,
+            stage1_parent_sources=s1_parent_srcs,
+            stem_sha256s=stem_shas,
             git_commit=git_short,
             baseline_note=note,
         )
@@ -486,10 +555,55 @@ def main() -> None:
             ver_lns,
             profile=prof,
             feedback_by_line=feedback_notes.get(song_name),
+            include_synthetic_human_targets=False,
         )
         all_summaries.append(summary)
         all_events.extend(events)
         all_examples.extend(examples)
+
+        # Also evaluate expanded Phase 5.1 candidate pool (`4.1A-D + P1A + P1B`) against the exact same verified targets!
+        pools_p51 = (
+            generate_song_line_candidates(
+                cold_lns,
+                anc_lns,
+                prof,
+                backing_profile=back_prof,
+                has_machine_anchors=has_anc,
+                enable_41a_repetition=True,
+                enable_41b_detached=True,
+                enable_41c_changepoint=True,
+                enable_41d_joint_boundary=True,
+                enable_51a_musical_structure=True,
+                enable_51b_coarse_phrase=True,
+            )
+            if prof is not None
+            else pools
+        )
+        snap_p51 = build_song_alignment_snapshot(
+            song=song_name,
+            artist=artist_name,
+            cold_lines=cold_lns,
+            anchored_lines=anc_lns,
+            selected_lines=sel_lns,
+            chosen_sources=chosen_srcs,
+            candidate_pools=pools_p51,
+            has_machine_anchors=has_anc,
+            selector_bundle_sha256=p50_sha,
+            selector_pipeline_code_sha256=p50_bundle.selector_pipeline_code_sha256,
+            stage1_parent_sources=snap.stage1_parent_sources,
+            stem_sha256s=stem_shas,
+            git_commit=git_short,
+            baseline_note=note + " [Phase 5.1 expanded pool: 4.1A-D + P1A + P1B]",
+        )
+        sum_p51, _ev_p51, ex_p51 = reconcile_song_snapshot_with_verified(
+            snap_p51,
+            ver_lns,
+            profile=prof,
+            feedback_by_line=feedback_notes.get(song_name),
+            include_synthetic_human_targets=False,
+        )
+        all_summaries_p51.append(sum_p51)
+        all_examples_p51.extend(ex_p51)
 
     # Persist append-clean JSONL review events
     events_p = OUT_CORPUS_DIR / "studio_review_events.jsonl"
@@ -498,32 +612,48 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    # Persist Stage-2 refinement training examples JSON
-    ex_rows = [dataclasses.asdict(ex) for ex in all_examples]
-    imp_cnt = sum(1 for ex in all_examples if ex.improved > 0)
-    dmg_cnt = sum(1 for ex in all_examples if ex.damaged > 0)
-    neu_cnt = sum(1 for ex in all_examples if ex.improved == 0 and ex.damaged == 0)
-    pool_cnt = sum(1 for ex in all_examples if ex.dataset == "studio_pool")
-    corr_cnt = sum(1 for ex in all_examples if ex.dataset == "studio_correction")
+    # Persist Stage-2 refinement training examples JSON (strictly genuine machine proposals, zero synthetic human targets!)
+    def _build_train_doc(
+        exs: list[RefinementTrainingExample],
+        phase_tag: str,
+    ) -> dict[str, object]:
+        rows = [dataclasses.asdict(ex) for ex in exs]
+        by_src: dict[str, int] = {}
+        for ex in exs:
+            by_src[ex.generator_source] = by_src.get(ex.generator_source, 0) + 1
+        return {
+            "schema_version": 2,
+            "phase": phase_tag,
+            "feature_names": list(REFINEMENT_FEATURE_NAMES),
+            "jamendolyrics_excluded": True,
+            "synthetic_human_targets_excluded": True,
+            "zero_label_leakage_in_features": True,
+            "metadata": {
+                "song_count": len(all_summaries),
+                "total_examples": len(exs),
+                "studio_pool_examples": sum(1 for ex in exs if ex.dataset == "studio_pool"),
+                "studio_correction_examples": sum(
+                    1 for ex in exs if ex.dataset == "studio_correction"
+                ),
+                "human_reference_target_lines": len(all_events),
+                "human_edited_target_lines": sum(
+                    1 for ev in all_events if ev.reason != "approved_untouched"
+                ),
+                "improved_examples": sum(1 for ex in exs if ex.improved > 0),
+                "damaged_examples": sum(1 for ex in exs if ex.damaged > 0),
+                "neutral_examples": sum(1 for ex in exs if ex.improved == 0 and ex.damaged == 0),
+                "examples_by_generator_source": dict(sorted(by_src.items())),
+            },
+            "examples": rows,
+        }
 
-    train_doc = {
-        "schema_version": 1,
-        "phase": "5.0",
-        "feature_names": list(REFINEMENT_FEATURE_NAMES),
-        "jamendolyrics_excluded": True,
-        "metadata": {
-            "song_count": len(all_summaries),
-            "total_examples": len(all_examples),
-            "studio_pool_examples": pool_cnt,
-            "studio_correction_examples": corr_cnt,
-            "improved_examples": imp_cnt,
-            "damaged_examples": dmg_cnt,
-            "neutral_examples": neu_cnt,
-        },
-        "examples": ex_rows,
-    }
+    train_doc = _build_train_doc(all_examples, "5.0.1")
     (OUT_CORPUS_DIR / "refinement_training_examples.json").write_text(
         json.dumps(train_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    train_doc_p51 = _build_train_doc(all_examples_p51, "5.1")
+    (OUT_CORPUS_DIR / "refinement_training_examples_phase51.json").write_text(
+        json.dumps(train_doc_p51, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
 
     # Aggregate 4-bucket summary across all 4 post-freeze songs (120 lines, 758 verified words)
@@ -532,9 +662,45 @@ def main() -> None:
         for k, v in s.line_counts_by_category.items():
             agg_cats[k] = agg_cats.get(k, 0) + v
 
+    def _agg_reachability(sums: list[SongFailureSummary]) -> dict[str, object]:
+        return {
+            "song_count": len(sums),
+            "total_lines": sum(s.total_lines for s in sums),
+            "token_matched_lines": sum(s.token_matched_lines for s in sums),
+            "total_verified_words": sum(s.total_verified_words for s in sums),
+            "token_matched_words": sum(s.token_matched_words for s in sums),
+            "backing_words_verified": sum(s.backing_words_verified for s in sums),
+            "lead_words_verified": sum(s.lead_words_verified for s in sums),
+            "selected_hits_100ms": sum(s.selected_hits_100ms for s in sums),
+            "oracle_pool_line_hits_100ms": sum(s.oracle_pool_line_hits_100ms for s in sums),
+            "oracle_pool_word_reachable_100ms": sum(
+                s.oracle_pool_word_reachable_100ms for s in sums
+            ),
+            "unreachable_words_100ms": sum(s.unreachable_words_100ms for s in sums),
+            "catastrophic_words_gt_1s": sum(s.catastrophic_words_gt_1s for s in sums),
+            "unreachable_catastrophic_words_gt_1s": sum(
+                s.unreachable_catastrophic_words_gt_1s for s in sums
+            ),
+            "catastrophic_rescued_within_100ms": sum(
+                s.catastrophic_rescued_within_100ms for s in sums
+            ),
+            "catastrophic_rescued_100ms_to_1s": sum(
+                s.catastrophic_rescued_100ms_to_1s for s in sums
+            ),
+            "catastrophic_still_gt_1s": sum(s.catastrophic_still_gt_1s for s in sums),
+            "dp_pco_first_hits_100ms": sum(s.dp_pco_first_hits_100ms for s in sums),
+            "dp_pco_first_catastrophic_gt_1s": sum(s.dp_pco_first_catastrophic_gt_1s for s in sums),
+            "dp_cat_first_hits_100ms": sum(s.dp_cat_first_hits_100ms for s in sums),
+            "dp_cat_first_catastrophic_gt_1s": sum(s.dp_cat_first_catastrophic_gt_1s for s in sums),
+        }
+
+    agg_base = _agg_reachability(all_summaries)
+    agg_base["line_counts_by_category"] = agg_cats
+    agg_p51 = _agg_reachability(all_summaries_p51)
+
     ledger = {
-        "schema_version": 1,
-        "phase": "5.0",
+        "schema_version": 2,
+        "phase": "5.0.1",
         "git_short_commit": git_short,
         "active_selector_bundle": {
             "path": "evals/models/phase50_two_stage_selector_frozen.json",
@@ -547,29 +713,11 @@ def main() -> None:
             "selector_pipeline_code_sha256": hist_bundle.selector_pipeline_code_sha256,
         },
         "training_corpus": train_doc["metadata"],
-        "aggregate_4song_post_freeze": {
-            "song_count": len(all_summaries),
-            "total_lines": sum(s.total_lines for s in all_summaries),
-            "token_matched_lines": sum(s.token_matched_lines for s in all_summaries),
-            "total_verified_words": sum(s.total_verified_words for s in all_summaries),
-            "token_matched_words": sum(s.token_matched_words for s in all_summaries),
-            "backing_words_verified": sum(s.backing_words_verified for s in all_summaries),
-            "lead_words_verified": sum(s.lead_words_verified for s in all_summaries),
-            "line_counts_by_category": agg_cats,
-            "selected_hits_100ms": sum(s.selected_hits_100ms for s in all_summaries),
-            "oracle_pool_line_hits_100ms": sum(
-                s.oracle_pool_line_hits_100ms for s in all_summaries
-            ),
-            "oracle_pool_word_reachable_100ms": sum(
-                s.oracle_pool_word_reachable_100ms for s in all_summaries
-            ),
-            "unreachable_words_100ms": sum(s.unreachable_words_100ms for s in all_summaries),
-            "catastrophic_words_gt_1s": sum(s.catastrophic_words_gt_1s for s in all_summaries),
-            "unreachable_catastrophic_words_gt_1s": sum(
-                s.unreachable_catastrophic_words_gt_1s for s in all_summaries
-            ),
-        },
+        "phase51_expanded_training_corpus": train_doc_p51["metadata"],
+        "aggregate_4song_post_freeze": agg_base,
+        "phase51_expanded_pool_summary": agg_p51,
         "songs": [s.model_dump() for s in all_summaries],
+        "phase51_expanded_pool_songs": [s.model_dump() for s in all_summaries_p51],
     }
     (OUT_CORPUS_DIR / "failure_attribution_ledger.json").write_text(
         json.dumps(ledger, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
@@ -577,13 +725,20 @@ def main() -> None:
     (OUT_CORPUS_DIR / "README.md").write_text(render_phase50_markdown(ledger), encoding="utf-8")
 
     print(
-        f"Phase 5.0 corpus built: {agg_cats} across {ledger['aggregate_4song_post_freeze']['total_lines']} lines "
-        f"/ {ledger['aggregate_4song_post_freeze']['total_verified_words']} verified words "
-        f"({ledger['aggregate_4song_post_freeze']['backing_words_verified']} backing words)."
+        f"Phase 5.0.1 hardened corpus built: {agg_cats} across {agg_base['total_lines']} lines "
+        f"/ {agg_base['total_verified_words']} verified words ({agg_base['backing_words_verified']} backing words)."
     )
     print(
-        f"Training examples: {len(all_examples)} (pool={pool_cnt}, corr={corr_cnt}, "
-        f"improved={imp_cnt}, damaged={dmg_cnt}, neutral={neu_cnt})."
+        f"Historical 4.1A-D DP ceilings: PCO={agg_base['dp_pco_first_hits_100ms']}/{agg_base['token_matched_words']}, "
+        f"min_cat={agg_base['dp_cat_first_catastrophic_gt_1s']}/{agg_base['catastrophic_words_gt_1s']} "
+        f"(word rescue <=100ms / 0.1-1s / >1s = {agg_base['catastrophic_rescued_within_100ms']} / "
+        f"{agg_base['catastrophic_rescued_100ms_to_1s']} / {agg_base['catastrophic_still_gt_1s']})."
+    )
+    print(
+        f"Expanded 5.1A+B DP ceilings:   PCO={agg_p51['dp_pco_first_hits_100ms']}/{agg_p51['token_matched_words']}, "
+        f"min_cat={agg_p51['dp_cat_first_catastrophic_gt_1s']}/{agg_p51['catastrophic_words_gt_1s']} "
+        f"(word rescue <=100ms / 0.1-1s / >1s = {agg_p51['catastrophic_rescued_within_100ms']} / "
+        f"{agg_p51['catastrophic_rescued_100ms_to_1s']} / {agg_p51['catastrophic_still_gt_1s']})."
     )
 
 

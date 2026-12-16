@@ -36,7 +36,7 @@ from deepcuts.acoustic_signals import (
     compute_acoustic_boundary_uncertainty,
     estimate_adaptive_syllable_duration_s,
 )
-from deepcuts.candidates import LineCandidate
+from deepcuts.candidates import LineCandidate, _lines_nearly_identical
 from deepcuts.evals import _est_word_syllables, check_silence_canyons
 from deepcuts.models import Line
 from deepcuts.stages.align.matching import is_nonlexical_word
@@ -164,6 +164,7 @@ class SongAlignmentSnapshot(BaseModel):
     selector_pipeline_code_sha256: str = ""
     has_machine_anchors: bool = True
     baseline_note: str = ""
+    stem_sha256s: dict[str, str] = Field(default_factory=dict)
     cold_lines: list[Line]
     anchored_lines: list[Line]
     selected_lines: list[Line]
@@ -186,6 +187,9 @@ class LineFailureAttribution(BaseModel):
     unreachable_words_100ms: int = 0
     catastrophic_words_gt_1s: int = 0
     unreachable_catastrophic_words_gt_1s: int = 0
+    catastrophic_rescued_within_100ms: int = 0
+    catastrophic_rescued_100ms_to_1s: int = 0
+    catastrophic_still_gt_1s: int = 0
     selected_mae_ms: float = 0.0
     best_candidate_mae_ms: float = 0.0
     max_onset_shift_ms: float = 0.0
@@ -214,6 +218,13 @@ class SongFailureSummary(BaseModel):
     unreachable_words_100ms: int
     catastrophic_words_gt_1s: int
     unreachable_catastrophic_words_gt_1s: int
+    catastrophic_rescued_within_100ms: int = 0
+    catastrophic_rescued_100ms_to_1s: int = 0
+    catastrophic_still_gt_1s: int = 0
+    dp_pco_first_hits_100ms: int = 0
+    dp_pco_first_catastrophic_gt_1s: int = 0
+    dp_cat_first_hits_100ms: int = 0
+    dp_cat_first_catastrophic_gt_1s: int = 0
     lines: list[LineFailureAttribution]
 
 
@@ -438,9 +449,9 @@ def extract_parent_relative_refinement_features(
     # 4) Generator-specific confidence (consumes `cand.generator_score` directly without saturation!)
     src = str(cand.source)
     raw_gs = max(0.0, float(cand.generator_score))
-    if src == "repetition_dtw":
+    if src in ("repetition_dtw", "periodic_structure"):
         gen_conf = min(2.5, raw_gs / 0.95)
-    elif src == "detached_island":
+    elif src in ("detached_island", "coarse_phrase"):
         gen_conf = min(2.5, raw_gs / 0.80)
     elif src == "voicing_changepoint":
         gen_conf = min(2.5, raw_gs / 2.00)
@@ -519,8 +530,8 @@ def extract_parent_relative_refinement_features(
         round(delta_cov_rec, 5),
         round(delta_health, 5),
         round(mel_hazard, 5),
-        1.0 if src == "repetition_dtw" else 0.0,
-        1.0 if src == "detached_island" else 0.0,
+        1.0 if src in ("repetition_dtw", "periodic_structure") else 0.0,
+        1.0 if src in ("detached_island", "coarse_phrase") else 0.0,
         1.0 if src == "voicing_changepoint" else 0.0,
         1.0 if src == "joint_boundary" else 0.0,
     ]
@@ -542,8 +553,8 @@ def score_candidate_vs_parent_detailed(
     c_err_sum = 0.0
     m = max(1, len(gt_words))
 
-    for wi, (_txt, gs, ge) in enumerate(gt_words):
-        gs_f, ge_f = float(gs), float(ge)  # type: ignore[arg-type]
+    for wi, gt_row in enumerate(gt_words):
+        gs_f, ge_f = float(gt_row[1]), float(gt_row[2])  # type: ignore[arg-type]
         pe = abs(float(p_ws[wi].start) - gs_f) if p_ws[wi].start is not None else 5.0
         ce = abs(float(c_ws[wi].start) - gs_f) if c_ws[wi].start is not None else 5.0
         po = abs(float(p_ws[wi].end) - ge_f) if p_ws[wi].end is not None else 5.0
@@ -586,14 +597,14 @@ def log_studio_correction(
     profile: TrackAcousticProfile | None = None,
     disagreement_s: float = 0.0,
     reason: str = "manual_studio_edit",
-    generator_source: str = "joint_boundary",
+    generator_source: str = "human_target",
     failure_category: FailureCategory = "none",
     feedback_note: str | None = None,
     ground_truth_line: Line | None = None,
 ) -> StudioCorrectionEvent:
     """Append a structured manual Studio timing review/correction event to `corpus_jsonl_path`."""
     ref_truth = ground_truth_line if ground_truth_line is not None else corrected_line
-    tau = estimate_adaptive_syllable_duration_s([corrected_line, original_line])
+    tau = estimate_adaptive_syllable_duration_s([original_line])
     synth_cand = LineCandidate(
         source=generator_source,
         base_origin="anchored",
@@ -781,6 +792,9 @@ def classify_line_failure(
     cat_gt_1s = 0
     unreach_100 = 0
     unreach_cat_1s = 0
+    cat_resc_100 = 0
+    cat_resc_sub1s = 0
+    cat_still_gt1s = 0
     role_changed = bool(verified_line.role is not None and selected_line.role != verified_line.role)
     curve_changed = False
 
@@ -802,17 +816,26 @@ def classify_line_failure(
         if is_cat:
             cat_gt_1s += 1
 
-        # Word-level reachability across all candidates in pool
-        word_reached = False
+        # Best available onset error across all candidates in pool
+        best_word_err_ms = float("inf")
         for c in pool_cands:
             cw = c.line.words[wi]
-            if cw.start is not None and round(abs(float(cw.start) - gs) * 1000.0, 3) <= tol_ms:
-                word_reached = True
-                break
+            if cw.start is not None:
+                best_word_err_ms = min(
+                    best_word_err_ms, round(abs(float(cw.start) - gs) * 1000.0, 3)
+                )
+        word_reached = best_word_err_ms <= tol_ms
         if not word_reached:
             unreach_100 += 1
             if is_cat:
                 unreach_cat_1s += 1
+        if is_cat:
+            if best_word_err_ms <= tol_ms:
+                cat_resc_100 += 1
+            elif best_word_err_ms <= 1000.0:
+                cat_resc_sub1s += 1
+            else:
+                cat_still_gt1s += 1
 
         if vw.role is not None and sw.role != vw.role:
             role_changed = True
@@ -872,6 +895,9 @@ def classify_line_failure(
         unreachable_words_100ms=unreach_100,
         catastrophic_words_gt_1s=cat_gt_1s,
         unreachable_catastrophic_words_gt_1s=unreach_cat_1s,
+        catastrophic_rescued_within_100ms=cat_resc_100,
+        catastrophic_rescued_100ms_to_1s=cat_resc_sub1s,
+        catastrophic_still_gt_1s=cat_still_gt1s,
         selected_mae_ms=round(sel_mae_ms, 2),
         best_candidate_mae_ms=round(best_mae_ms if best_hits >= 0 else sel_mae_ms, 2),
         max_onset_shift_ms=round(max_on_s * 1000.0, 2),
@@ -944,6 +970,15 @@ def summarize_song_failures(
         if w.role == "backing" or (ln.role == "backing" and w.role != "lead")
     )
     matched_attrs = [a for a in attrs if a.category != "transcription"]
+    sel_hits_tot = sum(a.selected_hits_100ms for a in matched_attrs)
+    sel_cat_tot = sum(a.catastrophic_words_gt_1s for a in matched_attrs)
+
+    dp_pco_hits, dp_pco_cat = _solve_nonoverlapping_pool_dp_ceiling(
+        selected_lines, verified_lines, candidate_pools, mode="pco_first"
+    )
+    dp_cat_hits, dp_cat_cat = _solve_nonoverlapping_pool_dp_ceiling(
+        selected_lines, verified_lines, candidate_pools, mode="cat_first"
+    )
 
     return SongFailureSummary(
         song=song,
@@ -955,16 +990,122 @@ def summarize_song_failures(
         backing_words_verified=backing_words,
         lead_words_verified=total_ver_words - backing_words,
         line_counts_by_category=counts,
-        selected_hits_100ms=sum(a.selected_hits_100ms for a in matched_attrs),
+        selected_hits_100ms=sel_hits_tot,
         oracle_pool_line_hits_100ms=sum(a.best_candidate_hits_100ms for a in matched_attrs),
         oracle_pool_word_reachable_100ms=sum(a.oracle_word_reachable_100ms for a in matched_attrs),
         unreachable_words_100ms=sum(a.unreachable_words_100ms for a in matched_attrs),
-        catastrophic_words_gt_1s=sum(a.catastrophic_words_gt_1s for a in matched_attrs),
+        catastrophic_words_gt_1s=sel_cat_tot,
         unreachable_catastrophic_words_gt_1s=sum(
             a.unreachable_catastrophic_words_gt_1s for a in matched_attrs
         ),
+        catastrophic_rescued_within_100ms=sum(
+            a.catastrophic_rescued_within_100ms for a in matched_attrs
+        ),
+        catastrophic_rescued_100ms_to_1s=sum(
+            a.catastrophic_rescued_100ms_to_1s for a in matched_attrs
+        ),
+        catastrophic_still_gt_1s=sum(a.catastrophic_still_gt_1s for a in matched_attrs),
+        dp_pco_first_hits_100ms=dp_pco_hits if candidate_pools else sel_hits_tot,
+        dp_pco_first_catastrophic_gt_1s=dp_pco_cat if candidate_pools else sel_cat_tot,
+        dp_cat_first_hits_100ms=dp_cat_hits if candidate_pools else sel_hits_tot,
+        dp_cat_first_catastrophic_gt_1s=dp_cat_cat if candidate_pools else sel_cat_tot,
         lines=attrs,
     )
+
+
+def _solve_nonoverlapping_pool_dp_ceiling(
+    selected_lines: list[Line],
+    verified_lines: list[Line],
+    candidate_pools: list[list[LineCandidate]] | None,
+    *,
+    mode: Literal["pco_first", "cat_first"],
+) -> tuple[int, int]:
+    """Compute exact non-overlapping monotonic line-DP ceiling `(hits_100ms, cat_gt_1s)` over `candidate_pools`."""
+    n_common = min(len(selected_lines), len(verified_lines))
+    if not candidate_pools or n_common == 0:
+        return (0, 0)
+
+    eff_pools: list[list[Line]] = []
+    for li in range(n_common):
+        row = (
+            [c.line for c in candidate_pools[li]]
+            if li < len(candidate_pools) and candidate_pools[li]
+            else [selected_lines[li]]
+        )
+        eff_pools.append(row)
+
+    # Precompute `(score, hits_100, cat_1s, s0, e1)` for each candidate on token-matched lines
+    cand_stats: list[list[tuple[float, int, int, float, float]]] = []
+    for li in range(n_common):
+        ver_ln = verified_lines[li]
+        has_parity = lines_have_token_parity(selected_lines[li], ver_ln)
+        row_st: list[tuple[float, int, int, float, float]] = []
+        for cln in eff_pools[li]:
+            s0, e1 = _line_bounds(cln)
+            if not has_parity or not lines_have_token_parity(cln, ver_ln):
+                row_st.append((0.0, 0, 0, s0, e1))
+                continue
+            hits = 0
+            cats = 0
+            err_s = 0.0
+            for cw, vw in zip(cln.words, ver_ln.words, strict=True):
+                gs = float(vw.start or 0.0)
+                cs = float(cw.start) if cw.start is not None else (gs + 5.0)
+                ae = abs(cs - gs)
+                err_s += min(4.0, ae)
+                ms = round(ae * 1000.0, 3)
+                if ms <= 100.0:
+                    hits += 1
+                elif ms > 1000.0:
+                    cats += 1
+            if mode == "pco_first":
+                sc = 1000.0 * hits - 10.0 * cats - 0.1 * err_s
+            else:
+                sc = -1000.0 * cats + 10.0 * hits - 0.1 * err_s
+            row_st.append((sc, hits, cats, s0, e1))
+        cand_stats.append(row_st)
+
+    neg_inf = -1e18
+    dp: list[list[float]] = [[st[0] for st in cand_stats[0]]]
+    bp: list[list[int]] = [[-1] * len(cand_stats[0])]
+    for li in range(1, n_common):
+        cur_row = cand_stats[li]
+        prev_row = cand_stats[li - 1]
+        prev_dp = dp[li - 1]
+        dp_cur = [neg_inf] * len(cur_row)
+        bp_cur = [0] * len(cur_row)
+        for cc, (sc_c, _hc, _ccat, cur_s0, _cur_e1) in enumerate(cur_row):
+            best_v = neg_inf
+            best_p = -1
+            for pc, (_sc_p, _hp, _pcat, _prev_s0, prev_e1) in enumerate(prev_row):
+                if prev_dp[pc] <= neg_inf * 0.5:
+                    continue
+                if cur_s0 >= prev_e1 - 1e-4:
+                    v = prev_dp[pc] + sc_c
+                    if v > best_v:
+                        best_v = v
+                        best_p = pc
+            dp_cur[cc] = best_v
+            bp_cur[cc] = best_p
+        dp.append(dp_cur)
+        bp.append(bp_cur)
+
+    last_best_ci = max(range(len(dp[-1])), key=lambda ci: dp[-1][ci])
+    if dp[-1][last_best_ci] <= neg_inf * 0.5:
+        # Fallback if any input line lacked a non-overlapping path: score selected_lines
+        tot_h = sum(cand_stats[li][0][1] for li in range(n_common))
+        tot_c = sum(cand_stats[li][0][2] for li in range(n_common))
+        return (tot_h, tot_c)
+
+    chosen = [0] * n_common
+    ci = last_best_ci
+    for li in range(n_common - 1, -1, -1):
+        chosen[li] = ci
+        ci = bp[li][ci]
+
+    tot_hits = sum(cand_stats[li][chosen[li]][1] for li in range(n_common))
+    tot_cats = sum(cand_stats[li][chosen[li]][2] for li in range(n_common))
+    return (tot_hits, tot_cats)
 
 
 def reconcile_song_snapshot_with_verified(
@@ -973,18 +1114,19 @@ def reconcile_song_snapshot_with_verified(
     *,
     profile: TrackAcousticProfile | None = None,
     feedback_by_line: dict[int, str] | None = None,
+    include_synthetic_human_targets: bool = False,
 ) -> tuple[SongFailureSummary, list[StudioCorrectionEvent], list[RefinementTrainingExample]]:
     """Reconcile a frozen `SongAlignmentSnapshot` with human `ear_verified` truth.
 
     Produces:
-    1. `SongFailureSummary`: 4-bucket attribution + vocal-role counts + candidate reachability.
+    1. `SongFailureSummary`: 4-bucket attribution + vocal-role counts + DP reachability ceilings.
     2. `list[StudioCorrectionEvent]`: full line-by-line review ledger including BOTH edited lines
        and approved untouched lines (`reason='approved_untouched'`), preserving `Word.role` labels.
-    3. `list[RefinementTrainingExample]`: balanced parent-relative training examples comprising:
-       - `dataset='studio_pool'`: every generated Stage-2 candidate in `snapshot.candidate_pools`
-         scored against `verified_lines` (yielding real `improved=1` AND `damaged=1` rejected
-         alternatives on untouched lines so the ranker learns when to leave good lines alone!).
-       - `dataset='studio_correction'`: human target corrections on edited lines (`max_onset_shift_s >= 0.02s`).
+    3. `list[RefinementTrainingExample]`: genuine machine candidate proposals (`dataset='studio_pool'`)
+       evaluated against `verified_lines` with ZERO label leakage into features (`tau` and `prev_end_s`
+       computed strictly from Stage-1 base predictions, matching `LearnedTwoStageSelector` inference).
+       Synthetic human targets are excluded by default (`include_synthetic_human_targets=False`) so
+       fabricated generator attributions never bias discriminative Stage-2 weights.
     """
     pools: list[list[LineCandidate]] = [
         [sc.to_candidate() for sc in row] for row in snapshot.candidate_pools
@@ -998,12 +1140,38 @@ def reconcile_song_snapshot_with_verified(
         feedback_by_line=feedback_by_line,
     )
 
-    tau = estimate_adaptive_syllable_duration_s(verified_lines or snapshot.selected_lines)
+    # Zero-leakage feature context: match `LearnedTwoStageSelector` inference verbatim!
+    ref_base_lines = (
+        snapshot.anchored_lines
+        if (snapshot.has_machine_anchors and snapshot.anchored_lines)
+        else snapshot.cold_lines
+    )
+    tau = estimate_adaptive_syllable_duration_s(ref_base_lines or snapshot.selected_lines)
     fb = feedback_by_line or {}
     events: list[StudioCorrectionEvent] = []
     examples: list[RefinementTrainingExample] = []
 
     n_common = min(len(snapshot.selected_lines), len(verified_lines))
+    parent_srcs_all: list[str] = []
+    parent_lines_all: list[Line] = []
+    for li in range(n_common):
+        p_src = (
+            snapshot.stage1_parent_sources[li]
+            if li < len(snapshot.stage1_parent_sources)
+            else ("anchored" if snapshot.has_machine_anchors else "cold")
+        )
+        parent_srcs_all.append(p_src)
+        if (
+            p_src == "anchored"
+            and snapshot.has_machine_anchors
+            and li < len(snapshot.anchored_lines)
+        ):
+            parent_lines_all.append(snapshot.anchored_lines[li])
+        elif li < len(snapshot.cold_lines):
+            parent_lines_all.append(snapshot.cold_lines[li])
+        else:
+            parent_lines_all.append(snapshot.selected_lines[li])
+
     for li in range(n_common):
         attr = summary.lines[li]
         if attr.category == "transcription":
@@ -1026,26 +1194,12 @@ def reconcile_song_snapshot_with_verified(
             a_s0 = _line_bounds(snapshot.anchored_lines[li])[0]
             dis_s = abs(c_s0 - a_s0)
 
-        parent_src = (
-            snapshot.stage1_parent_sources[li]
-            if li < len(snapshot.stage1_parent_sources)
-            else ("anchored" if snapshot.has_machine_anchors else "cold")
-        )
-        if (
-            parent_src == "anchored"
-            and snapshot.has_machine_anchors
-            and li < len(snapshot.anchored_lines)
-        ):
-            parent_ln = snapshot.anchored_lines[li]
-        elif li < len(snapshot.cold_lines):
-            parent_ln = snapshot.cold_lines[li]
-        else:
-            parent_ln = sel_ln
+        parent_src = parent_srcs_all[li]
+        parent_ln = parent_lines_all[li]
+        prev_end_s = _line_bounds(parent_lines_all[li - 1])[1] if li > 0 else 0.0
 
-        prev_end_s = _line_bounds(verified_lines[li - 1])[1] if li > 0 else 0.0
-
-        # 1) Evaluate all generated Stage-2 alternatives in `pools[li]` against `parent_ln`
-        #    using `ver_ln` as ground truth (captures approved AND rejected/damaging proposals!)
+        # 1) Evaluate all genuine machine Stage-2 proposals in `pools[li]` against `parent_ln`
+        #    using `ver_ln` strictly as scoring target (zero leakage into `c_feats`!)
         if li < len(pools):
             for ci, cand in enumerate(pools[li]):
                 if cand.source in ("cold", "anchored"):
@@ -1054,7 +1208,12 @@ def reconcile_song_snapshot_with_verified(
                     parent_ln, ver_ln
                 ):
                     continue
-                if cand.base_origin not in (parent_src, "repetition"):
+                if cand.base_origin not in (
+                    parent_src,
+                    "repetition",
+                    "periodic",
+                    "coarse",
+                ):
                     continue
                 c_feats = extract_parent_relative_refinement_features(
                     cand,
@@ -1085,12 +1244,11 @@ def reconcile_song_snapshot_with_verified(
                     )
                 )
 
-        # 2) Emit line-level Studio review event (both edited lines AND approved untouched lines!)
+        # 2) Emit line-level Studio human target record (kept cleanly marked `human_target`!)
         max_shift = compute_max_word_onset_shift_s(ver_ln, sel_ln)
-        gen_src = "voicing_changepoint" if max_shift >= 0.22 else "joint_boundary"
         synth_cand = LineCandidate(
-            source=gen_src,
-            base_origin="anchored" if snapshot.has_machine_anchors else "cold",
+            source="human_target",
+            base_origin=parent_src,
             line=ver_ln,
             generator_score=1.0,
         )
@@ -1113,7 +1271,7 @@ def reconcile_song_snapshot_with_verified(
             artist=snapshot.artist,
             line_idx=li,
             reason="approved_untouched" if is_untouched else "ear_verified_correction",
-            generator_source=gen_src,
+            generator_source="human_target",
             failure_category=attr.category,
             feedback_note=fb.get(li),
             original_line=sel_ln.model_copy(deep=True),
@@ -1128,14 +1286,14 @@ def reconcile_song_snapshot_with_verified(
         )
         events.append(ev)
 
-        if not is_untouched and max_shift >= 0.02:
+        if include_synthetic_human_targets and not is_untouched and max_shift >= 0.02:
             examples.append(
                 RefinementTrainingExample(
                     example_id=ev.event_id,
                     dataset="studio_correction",
                     artist=snapshot.artist,
                     song=snapshot.song,
-                    generator_source=gen_src,
+                    generator_source="human_target",
                     features=ev_feats,
                     improved=imp_h,
                     damaged=dmg_h,
@@ -1147,6 +1305,18 @@ def reconcile_song_snapshot_with_verified(
             )
 
     return (summary, events, examples)
+
+
+def _line_boundary_l1_dist_s(a: Line, b: Line) -> float:
+    if len(a.words) != len(b.words):
+        return 1e9
+    tot = 0.0
+    for wa, wb in zip(a.words, b.words, strict=True):
+        if wa.start is None or wb.start is None or wa.end is None or wb.end is None:
+            tot += 5.0
+        else:
+            tot += abs(float(wa.start) - float(wb.start)) + abs(float(wa.end) - float(wb.end))
+    return tot
 
 
 def build_song_alignment_snapshot(
@@ -1162,6 +1332,7 @@ def build_song_alignment_snapshot(
     selector_bundle_sha256: str = "",
     selector_pipeline_code_sha256: str = "",
     stage1_parent_sources: list[str] | None = None,
+    stem_sha256s: dict[str, str] | None = None,
     git_commit: str = "unknown",
     baseline_note: str = "",
 ) -> SongAlignmentSnapshot:
@@ -1176,13 +1347,30 @@ def build_song_alignment_snapshot(
             elif cs in ("cold", "anchored"):
                 s1_srcs.append(cs)
             else:
-                # Infer parent origin from the chosen candidate in `candidate_pools[li]`
+                # Match the EXACT selected candidate line (fixing Carnegie Hall P7 & P28!)
                 matched_orig = "anchored"
-                if li < len(candidate_pools):
-                    for c in candidate_pools[li]:
-                        if c.source == cs and c.base_origin in ("cold", "anchored"):
-                            matched_orig = str(c.base_origin)
-                            break
+                sel_ln = selected_lines[li] if li < len(selected_lines) else None
+                if li < len(candidate_pools) and sel_ln is not None:
+                    exact_matches = [
+                        c
+                        for c in candidate_pools[li]
+                        if c.source == cs
+                        and c.base_origin in ("cold", "anchored")
+                        and _lines_nearly_identical(c.line, sel_ln)
+                    ]
+                    if exact_matches:
+                        matched_orig = str(exact_matches[0].base_origin)
+                    else:
+                        same_src = [
+                            c
+                            for c in candidate_pools[li]
+                            if c.source == cs and c.base_origin in ("cold", "anchored")
+                        ]
+                        if same_src:
+                            best_c = min(
+                                same_src, key=lambda c: _line_boundary_l1_dist_s(c.line, sel_ln)
+                            )
+                            matched_orig = str(best_c.base_origin)
                 s1_srcs.append(matched_orig)
     return SongAlignmentSnapshot(
         song=song,
@@ -1192,6 +1380,7 @@ def build_song_alignment_snapshot(
         selector_pipeline_code_sha256=selector_pipeline_code_sha256,
         has_machine_anchors=has_machine_anchors,
         baseline_note=baseline_note,
+        stem_sha256s=dict(stem_sha256s or {}),
         cold_lines=[ln.model_copy(deep=True) for ln in cold_lines],
         anchored_lines=[ln.model_copy(deep=True) for ln in anchored_lines],
         selected_lines=[ln.model_copy(deep=True) for ln in selected_lines],

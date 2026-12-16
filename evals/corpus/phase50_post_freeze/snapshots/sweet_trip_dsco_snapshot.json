@@ -1,13 +1,20 @@
 {
   "schema_version": 1,
-  "created_at_utc": "2026-12-16T04:03:56.745158+00:00",
+  "created_at_utc": "2026-12-16T04:43:39.212810+00:00",
   "song": "Sweet Trip - Dsco",
   "artist": "Sweet Trip",
-  "git_commit": "45992d6",
+  "git_commit": "10de07f",
   "selector_bundle_sha256": "cfec0cfded0649793571629ca2723bc3a975217cc6a31259f1664226c70061fe",
   "selector_pipeline_code_sha256": "811aa22f1c0cf43557e15ef787f491c6504e037f2cbecaee1eaa5c974254ba43",
   "has_machine_anchors": true,
-  "baseline_note": "Untouched Phase 4.25 one-shot Dsco baseline vs ear-verified room with 16 explicit backing-vocal word roles",
+  "baseline_note": "Untouched Phase 4.25 one-shot Dsco baseline (reconstructed against original 21:28 separation stems) vs ear-verified room with 16 explicit backing-vocal word roles",
+  "stem_sha256s": {
+    "vocals.wav": "2af0f80bdf2e993c3a5ed3226aa16fa30665655a0114183e95fd918c65d16978",
+    "instrumental.wav": "50796581a16d9e72147f53b8c62a948aece0ecf15d098625f161693e639e979f",
+    "karaoke.wav": "50796581a16d9e72147f53b8c62a948aece0ecf15d098625f161693e639e979f",
+    "lead.wav(lead.roformer_raw.wav)": "50ba6abfe87e1e5c16fb24d99fe0a9e9ae4a65cde5dc540913bfc6361f68022f",
+    "backing.wav(backing.roformer_raw.wav)": "07be1f74585f12e7eacabbc7750f432bd9a8a7e5c8e45de34b63d96de4a3f9b5"
+  },
   "cold_lines": [
     {
       "words": [
@@ -8231,7 +8238,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 9.2697,
+        "generator_score": 9.1325,
         "line": {
           "words": [
             {
@@ -8601,7 +8608,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 6.6832,
+        "generator_score": 6.7003,
         "line": {
           "words": [
             {
@@ -8885,7 +8892,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 1.1818,
+        "generator_score": 1.6768,
         "line": {
           "words": [
             {
@@ -9181,7 +9188,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 0.9176,
+        "generator_score": 0.9119,
         "line": {
           "words": [
             {
@@ -9501,7 +9508,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 3.7551,
+        "generator_score": 3.7662,
         "line": {
           "words": [
             {
@@ -9979,7 +9986,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 8.7597,
+        "generator_score": 8.7711,
         "line": {
           "words": [
             {
@@ -10299,7 +10306,7 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.3854,
+        "generator_score": 0.3856,
         "line": {
           "words": [
             {
@@ -10717,7 +10724,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 6.038,
+        "generator_score": 6.0437,
         "line": {
           "words": [
             {
@@ -11073,7 +11080,7 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.4747,
+        "generator_score": 0.4749,
         "line": {
           "words": [
             {
@@ -11317,7 +11324,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 9.4964,
+        "generator_score": 9.5161,
         "line": {
           "words": [
             {
@@ -11981,7 +11988,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 7.1329,
+        "generator_score": 7.1614,
         "line": {
           "words": [
             {
@@ -12327,7 +12334,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 4.4823,
+        "generator_score": 4.4766,
         "line": {
           "words": [
             {
@@ -12625,7 +12632,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 4.08,
+        "generator_score": 4.0914,
         "line": {
           "words": [
             {
@@ -13315,7 +13322,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 7.4162,
+        "generator_score": 7.4276,
         "line": {
           "words": [
             {
@@ -13671,7 +13678,7 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 1.0191,
+        "generator_score": 1.0192,
         "line": {
           "words": [
             {
@@ -13793,7 +13800,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 6.1422,
+        "generator_score": 6.1479,
         "line": {
           "words": [
             {
@@ -14113,7 +14120,7 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.4032,
+        "generator_score": 0.4033,
         "line": {
           "words": [
             {
@@ -14211,7 +14218,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 7.7553,
+        "generator_score": 7.8318,
         "line": {
           "words": [
             {
@@ -14531,7 +14538,7 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.8458,
+        "generator_score": 0.8459,
         "line": {
           "words": [
             {
@@ -14641,7 +14648,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 4.3028,
+        "generator_score": 4.3142,
         "line": {
           "words": [
             {
@@ -14997,7 +15004,7 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.6133,
+        "generator_score": 0.6134,
         "line": {
           "words": [
             {
@@ -15241,7 +15248,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 8.3639,
+        "generator_score": 8.3837,
         "line": {
           "words": [
             {
@@ -15737,13 +15744,13 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.6531,
+        "generator_score": 0.9842,
         "line": {
           "words": [
             {
               "text": "To",
-              "start": 106.54,
-              "end": 106.76,
+              "start": 106.22,
+              "end": 106.32,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -15754,8 +15761,8 @@
             },
             {
               "text": "the",
-              "start": 106.76,
-              "end": 107.08,
+              "start": 106.32,
+              "end": 106.72,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -15766,8 +15773,8 @@
             },
             {
               "text": "comfort",
-              "start": 107.08,
-              "end": 107.76,
+              "start": 106.72,
+              "end": 107.2,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -15778,8 +15785,8 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 107.76,
-              "end": 107.84,
+              "start": 107.2,
+              "end": 107.76,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -15790,8 +15797,8 @@
             },
             {
               "text": "oh-oh-oh)",
-              "start": 107.84,
-              "end": 107.96,
+              "start": 107.76,
+              "end": 109.28,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -15811,7 +15818,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 3.2048,
+        "generator_score": 1.3279,
         "line": {
           "words": [
             {
@@ -15829,7 +15836,7 @@
             {
               "text": "the",
               "start": 104.46,
-              "end": 104.68,
+              "end": 104.72,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -15840,8 +15847,8 @@
             },
             {
               "text": "comfort",
-              "start": 104.68,
-              "end": 105.22,
+              "start": 104.72,
+              "end": 105.14,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -15852,8 +15859,8 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 105.22,
-              "end": 106.2,
+              "start": 105.14,
+              "end": 106.3,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -15864,8 +15871,8 @@
             },
             {
               "text": "oh-oh-oh)",
-              "start": 106.22,
-              "end": 108.3,
+              "start": 106.34,
+              "end": 109.18,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -16033,83 +16040,9 @@
         }
       },
       {
-        "source": "repetition_dtw",
-        "base_origin": "repetition",
-        "generator_score": 0.6859,
-        "line": {
-          "words": [
-            {
-              "text": "To",
-              "start": 109.9,
-              "end": 109.98,
-              "confidence": 0.6,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": null,
-              "onset_prob_100ms": null,
-              "onset_margin": null
-            },
-            {
-              "text": "the",
-              "start": 109.98,
-              "end": 110.26,
-              "confidence": 0.6,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": null,
-              "onset_prob_100ms": null,
-              "onset_margin": null
-            },
-            {
-              "text": "comfort",
-              "start": 110.26,
-              "end": 111.3,
-              "confidence": 0.6,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": null,
-              "onset_prob_100ms": null,
-              "onset_margin": null
-            },
-            {
-              "text": "(woah-oh,",
-              "start": 111.3,
-              "end": 111.42,
-              "confidence": 0.6,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": null,
-              "onset_prob_100ms": null,
-              "onset_margin": null
-            },
-            {
-              "text": "oh-oh-oh)",
-              "start": 111.42,
-              "end": 111.54,
-              "confidence": 0.468,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": null,
-              "onset_prob_100ms": null,
-              "onset_margin": null
-            }
-          ],
-          "singer": null,
-          "role": null,
-          "anchor": 109.77,
-          "anchor_end": null,
-          "stanza": 0
-        }
-      },
-      {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 0.2119,
+        "generator_score": 0.2898,
         "line": {
           "words": [
             {
@@ -16151,7 +16084,7 @@
             {
               "text": "(woah-oh,",
               "start": 110.74,
-              "end": 111.28,
+              "end": 111.42,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -16162,8 +16095,8 @@
             },
             {
               "text": "oh-oh-oh)",
-              "start": 111.3,
-              "end": 111.86,
+              "start": 111.42,
+              "end": 112.6,
               "confidence": 0.468,
               "role": null,
               "curve": null,
@@ -16333,13 +16266,13 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.6896,
+        "generator_score": 0.818,
         "line": {
           "words": [
             {
               "text": "To",
-              "start": 113.46,
-              "end": 113.58,
+              "start": 113.38,
+              "end": 113.42,
               "confidence": 0.451,
               "role": null,
               "curve": null,
@@ -16350,8 +16283,8 @@
             },
             {
               "text": "the",
-              "start": 113.58,
-              "end": 113.82,
+              "start": 113.42,
+              "end": 113.86,
               "confidence": 0.294,
               "role": null,
               "curve": null,
@@ -16362,8 +16295,8 @@
             },
             {
               "text": "comfort",
-              "start": 113.82,
-              "end": 114.98,
+              "start": 113.86,
+              "end": 114.34,
               "confidence": 0.51,
               "role": null,
               "curve": null,
@@ -16374,8 +16307,8 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 114.98,
-              "end": 115.06,
+              "start": 114.34,
+              "end": 115.02,
               "confidence": 0.065,
               "role": null,
               "curve": null,
@@ -16386,8 +16319,8 @@
             },
             {
               "text": "oh-oh-oh)",
-              "start": 115.06,
-              "end": 115.18,
+              "start": 115.02,
+              "end": 116.46,
               "confidence": 0.251,
               "role": null,
               "curve": null,
@@ -16407,12 +16340,12 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 4.5997,
+        "generator_score": 3.675,
         "line": {
           "words": [
             {
               "text": "To",
-              "start": 112.86,
+              "start": 112.84,
               "end": 113.42,
               "confidence": 0.451,
               "role": null,
@@ -16425,7 +16358,7 @@
             {
               "text": "the",
               "start": 113.46,
-              "end": 115.38,
+              "end": 115.4,
               "confidence": 0.294,
               "role": null,
               "curve": null,
@@ -16436,8 +16369,8 @@
             },
             {
               "text": "comfort",
-              "start": 115.38,
-              "end": 116.04,
+              "start": 115.4,
+              "end": 115.76,
               "confidence": 0.51,
               "role": null,
               "curve": null,
@@ -16448,8 +16381,8 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 116.04,
-              "end": 116.42,
+              "start": 115.76,
+              "end": 115.9,
               "confidence": 0.065,
               "role": null,
               "curve": null,
@@ -16460,8 +16393,8 @@
             },
             {
               "text": "oh-oh-oh)",
-              "start": 116.42,
-              "end": 116.9,
+              "start": 116.54,
+              "end": 116.94,
               "confidence": 0.251,
               "role": null,
               "curve": null,
@@ -16629,83 +16562,9 @@
         }
       },
       {
-        "source": "repetition_dtw",
-        "base_origin": "repetition",
-        "generator_score": 0.6712,
-        "line": {
-          "words": [
-            {
-              "text": "To",
-              "start": 116.98,
-              "end": 117.08,
-              "confidence": 0.706,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": 0.9192,
-              "onset_prob_100ms": 0.2888,
-              "onset_margin": 0.0083
-            },
-            {
-              "text": "the",
-              "start": 117.08,
-              "end": 117.34,
-              "confidence": 0.282,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": 0.9135,
-              "onset_prob_100ms": 0.4661,
-              "onset_margin": 0.0171
-            },
-            {
-              "text": "comfort",
-              "start": 117.34,
-              "end": 118.36,
-              "confidence": 0.523,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": 0.9157,
-              "onset_prob_100ms": 0.3761,
-              "onset_margin": 0.0158
-            },
-            {
-              "text": "(woah-oh,",
-              "start": 118.36,
-              "end": 118.48,
-              "confidence": 0.16,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": null,
-              "onset_prob_100ms": null,
-              "onset_margin": null
-            },
-            {
-              "text": "oh-oh-oh)",
-              "start": 118.48,
-              "end": 118.6,
-              "confidence": 0.211,
-              "role": null,
-              "curve": null,
-              "provenance": "cand_rep_dtw",
-              "onset_entropy": null,
-              "onset_prob_100ms": null,
-              "onset_margin": null
-            }
-          ],
-          "singer": null,
-          "role": null,
-          "anchor": 117.06,
-          "anchor_end": null,
-          "stanza": 0
-        }
-      },
-      {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 0.0918,
+        "generator_score": 0.85,
         "line": {
           "words": [
             {
@@ -16735,7 +16594,7 @@
             {
               "text": "comfort",
               "start": 117.42,
-              "end": 117.84,
+              "end": 117.92,
               "confidence": 0.523,
               "role": null,
               "curve": null,
@@ -16746,8 +16605,8 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 117.84,
-              "end": 118.28,
+              "start": 117.92,
+              "end": 118.48,
               "confidence": 0.16,
               "role": null,
               "curve": null,
@@ -16758,8 +16617,8 @@
             },
             {
               "text": "oh-oh-oh)",
-              "start": 118.32,
-              "end": 118.98,
+              "start": 118.48,
+              "end": 119.82,
               "confidence": 0.211,
               "role": null,
               "curve": null,
@@ -16929,7 +16788,7 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.7422,
+        "generator_score": 1.1123,
         "line": {
           "words": [
             {
@@ -16947,7 +16806,7 @@
             {
               "text": "the",
               "start": 120.56,
-              "end": 120.76,
+              "end": 120.96,
               "confidence": 0.85,
               "role": null,
               "curve": null,
@@ -16958,8 +16817,8 @@
             },
             {
               "text": "comfort",
-              "start": 120.76,
-              "end": 121.8,
+              "start": 120.96,
+              "end": 121.4,
               "confidence": 0.85,
               "role": null,
               "curve": null,
@@ -16970,8 +16829,8 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 121.8,
-              "end": 121.88,
+              "start": 121.4,
+              "end": 121.92,
               "confidence": 0.72,
               "role": null,
               "curve": null,
@@ -16982,8 +16841,8 @@
             },
             {
               "text": "oh-oh-oh)",
-              "start": 121.88,
-              "end": 122.0,
+              "start": 121.92,
+              "end": 123.56,
               "confidence": 0.72,
               "role": null,
               "curve": null,
@@ -17003,7 +16862,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 1.4881,
+        "generator_score": 2.912,
         "line": {
           "words": [
             {
@@ -17021,7 +16880,7 @@
             {
               "text": "the",
               "start": 120.96,
-              "end": 122.34,
+              "end": 122.5,
               "confidence": 0.85,
               "role": null,
               "curve": null,
@@ -17032,8 +16891,8 @@
             },
             {
               "text": "comfort",
-              "start": 122.34,
-              "end": 122.54,
+              "start": 122.5,
+              "end": 122.88,
               "confidence": 0.85,
               "role": null,
               "curve": null,
@@ -17044,19 +16903,19 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 122.98,
-              "end": 123.44,
-              "confidence": 0.0,
+              "start": 122.88,
+              "end": 122.98,
+              "confidence": 0.72,
               "role": null,
               "curve": null,
-              "provenance": "paren_echo",
+              "provenance": "cand_joint_boundary",
               "onset_entropy": null,
               "onset_prob_100ms": null,
               "onset_margin": null
             },
             {
               "text": "oh-oh-oh)",
-              "start": 123.45,
+              "start": 123.49,
               "end": 124.02,
               "confidence": 0.72,
               "role": null,
@@ -17227,13 +17086,13 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.7652,
+        "generator_score": 0.9463,
         "line": {
           "words": [
             {
               "text": "To",
-              "start": 124.76,
-              "end": 124.84,
+              "start": 124.04,
+              "end": 124.08,
               "confidence": 0.6,
               "role": null,
               "curve": null,
@@ -17244,8 +17103,8 @@
             },
             {
               "text": "the",
-              "start": 124.84,
-              "end": 125.08,
+              "start": 124.08,
+              "end": 124.48,
               "confidence": 0.24,
               "role": null,
               "curve": null,
@@ -17256,8 +17115,8 @@
             },
             {
               "text": "comfort",
-              "start": 125.08,
-              "end": 125.56,
+              "start": 124.48,
+              "end": 125.0,
               "confidence": 0.597,
               "role": null,
               "curve": null,
@@ -17268,7 +17127,7 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 125.56,
+              "start": 125.0,
               "end": 125.64,
               "confidence": 0.236,
               "role": null,
@@ -17281,7 +17140,7 @@
             {
               "text": "oh-oh-oh)",
               "start": 125.64,
-              "end": 125.76,
+              "end": 127.0,
               "confidence": 0.35,
               "role": null,
               "curve": null,
@@ -17375,7 +17234,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 3.7252,
+        "generator_score": 3.6653,
         "line": {
           "words": [
             {
@@ -17393,7 +17252,7 @@
             {
               "text": "the",
               "start": 124.24,
-              "end": 125.94,
+              "end": 126.06,
               "confidence": 0.24,
               "role": null,
               "curve": null,
@@ -17404,8 +17263,8 @@
             },
             {
               "text": "comfort",
-              "start": 125.94,
-              "end": 126.1,
+              "start": 126.08,
+              "end": 126.92,
               "confidence": 0.597,
               "role": null,
               "curve": null,
@@ -17416,12 +17275,12 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 126.9,
+              "start": 126.92,
               "end": 127.06,
               "confidence": 0.236,
               "role": null,
               "curve": null,
-              "provenance": "paren_echo",
+              "provenance": "cand_joint_boundary",
               "onset_entropy": null,
               "onset_prob_100ms": null,
               "onset_margin": null
@@ -17599,13 +17458,13 @@
       {
         "source": "repetition_dtw",
         "base_origin": "repetition",
-        "generator_score": 0.7435,
+        "generator_score": 0.9012,
         "line": {
           "words": [
             {
               "text": "To",
-              "start": 128.2,
-              "end": 128.3,
+              "start": 127.58,
+              "end": 127.66,
               "confidence": 0.7,
               "role": null,
               "curve": null,
@@ -17616,8 +17475,8 @@
             },
             {
               "text": "the",
-              "start": 128.3,
-              "end": 128.54,
+              "start": 127.66,
+              "end": 128.1,
               "confidence": 0.12,
               "role": null,
               "curve": null,
@@ -17628,8 +17487,8 @@
             },
             {
               "text": "comfort",
-              "start": 128.54,
-              "end": 129.18,
+              "start": 128.1,
+              "end": 128.58,
               "confidence": 0.572,
               "role": null,
               "curve": null,
@@ -17640,8 +17499,8 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 129.18,
-              "end": 129.3,
+              "start": 128.58,
+              "end": 129.18,
               "confidence": 0.213,
               "role": null,
               "curve": null,
@@ -17652,8 +17511,8 @@
             },
             {
               "text": "oh-oh-oh)",
-              "start": 129.3,
-              "end": 129.42,
+              "start": 129.18,
+              "end": 130.66,
               "confidence": 0.332,
               "role": null,
               "curve": null,
@@ -17747,7 +17606,7 @@
       {
         "source": "joint_boundary",
         "base_origin": "anchored",
-        "generator_score": 3.2731,
+        "generator_score": 2.2177,
         "line": {
           "words": [
             {
@@ -17764,7 +17623,7 @@
             },
             {
               "text": "the",
-              "start": 127.62,
+              "start": 127.64,
               "end": 127.78,
               "confidence": 0.12,
               "role": null,
@@ -17777,7 +17636,7 @@
             {
               "text": "comfort",
               "start": 127.8,
-              "end": 129.68,
+              "end": 130.04,
               "confidence": 0.572,
               "role": null,
               "curve": null,
@@ -17788,24 +17647,24 @@
             },
             {
               "text": "(woah-oh,",
-              "start": 130.06,
-              "end": 130.94,
+              "start": 130.04,
+              "end": 131.14,
               "confidence": 0.213,
               "role": null,
               "curve": null,
-              "provenance": "cand_voicing_cp",
+              "provenance": "cand_joint_boundary",
               "onset_entropy": null,
               "onset_prob_100ms": null,
               "onset_margin": null
             },
             {
               "text": "oh-oh-oh)",
-              "start": 130.94,
-              "end": 131.44,
+              "start": 131.14,
+              "end": 131.52,
               "confidence": 0.332,
               "role": null,
               "curve": null,
-              "provenance": "paren_echo",
+              "provenance": "cand_joint_boundary",
               "onset_entropy": null,
               "onset_prob_100ms": null,
               "onset_margin": null

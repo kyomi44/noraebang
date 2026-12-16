@@ -414,16 +414,17 @@ def test_committed_phase50_corpus_integrity_non_leakage_and_markdown_parity() ->
     assert dsco["selected_hits_100ms"] == 121
     assert dsco["total_verified_words"] == 188
 
-    # 3) Training corpus excludes JamendoLyrics and has both positive & negative/damaging supervision
+    # 3) Training corpus excludes JamendoLyrics AND synthetic human targets, retaining balanced machine supervision
     train_doc = json.loads((corpus_dir / "refinement_training_examples.json").read_text("utf-8"))
     assert train_doc["jamendolyrics_excluded"] is True
+    assert train_doc["synthetic_human_targets_excluded"] is True
+    assert train_doc["zero_label_leakage_in_features"] is True
     examples = train_doc["examples"]
     assert len(examples) == train_doc["metadata"]["total_examples"] > 150
     assert all("jamendo" not in ex["dataset"].lower() for ex in examples)
-    assert sum(1 for ex in examples if ex["dataset"] == "studio_pool") > 100
-    assert sum(1 for ex in examples if ex["dataset"] == "studio_correction") > 40
-    assert sum(1 for ex in examples if ex["improved"] == 1) > 50
-    assert sum(1 for ex in examples if ex["damaged"] == 1) > 50
+    assert all(ex["dataset"] == "studio_pool" for ex in examples)
+    assert sum(1 for ex in examples if ex["improved"] == 1) >= 25
+    assert sum(1 for ex in examples if ex["damaged"] == 1) > 100
     assert any(ex["delta_pco_hits"] != 0 for ex in examples)
     assert any(ex["max_onset_shift_s"] >= 0.22 for ex in examples)
 
