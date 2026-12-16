@@ -13,7 +13,9 @@
     "is_repetition_dtw",
     "is_detached_island",
     "is_voicing_changepoint",
-    "is_joint_boundary"
+    "is_joint_boundary",
+    "is_periodic_structure",
+    "is_coarse_phrase"
   ],
   "jamendolyrics_excluded": true,
   "synthetic_human_targets_excluded": true,
@@ -48,19 +50,22 @@
         2.5,
         0.22983,
         0.01536,
-        0.0,
+        0.05417,
         0.0876,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.03036,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L2:cand2:voicing_changepoint",
@@ -80,6 +85,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -87,7 +94,8 @@
       "delta_mae_s": -0.069,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.6
+      "max_onset_shift_s": 0.6,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L2:cand4:joint_boundary",
@@ -102,19 +110,22 @@
         2.5,
         1.44393,
         0.02524,
-        -0.35,
+        -0.32083,
         0.0589,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0286,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L3:cand2:joint_boundary",
@@ -129,19 +140,22 @@
         2.4202,
         0.74676,
         0.06317,
-        -0.5,
+        -0.58333,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.034,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.06
+      "max_onset_shift_s": 0.06,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L4:cand2:voicing_changepoint",
@@ -150,7 +164,7 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "voicing_changepoint",
       "features": [
-        0.0,
+        0.09,
         0.40108,
         1.2,
         0.3407,
@@ -161,6 +175,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -168,7 +184,8 @@
       "delta_mae_s": -0.00314,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.13
+      "max_onset_shift_s": 0.13,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L4:cand4:joint_boundary",
@@ -177,25 +194,28 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "joint_boundary",
       "features": [
-        0.0,
+        0.09,
         0.39653,
         1.09333,
         2.5,
         1.51081,
         0.01233,
-        -0.35,
+        -0.19583,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.00691,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L5:cand4:joint_boundary",
@@ -204,25 +224,28 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "joint_boundary",
       "features": [
-        0.0,
+        0.11,
         0.66227,
         1.21333,
         2.5,
         0.63686,
         0.00145,
+        -0.08333,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.00655,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L7:cand4:voicing_changepoint",
@@ -231,17 +254,19 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "voicing_changepoint",
       "features": [
-        0.0,
+        2.5,
         0.43772,
         0.81333,
         1.609,
         2.647,
         0.0,
-        0.0,
+        0.1125,
         0.0,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -249,7 +274,8 @@
       "delta_mae_s": -0.01568,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.21
+      "max_onset_shift_s": 0.21,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L7:cand5:voicing_changepoint",
@@ -258,17 +284,19 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "voicing_changepoint",
       "features": [
-        0.0,
+        2.5,
         0.64628,
         0.40667,
         1.1442,
         1.66769,
         0.0,
-        0.0,
+        0.1125,
         0.0,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -276,7 +304,8 @@
       "delta_mae_s": 0.0115,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.11
+      "max_onset_shift_s": 0.11,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L7:cand6:voicing_changepoint",
@@ -285,7 +314,7 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "voicing_changepoint",
       "features": [
-        0.0,
+        2.5,
         1.0,
         0.52,
         0.7464,
@@ -296,6 +325,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -303,7 +334,8 @@
       "delta_mae_s": -0.02727,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 2.28
+      "max_onset_shift_s": 2.28,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L7:cand8:joint_boundary",
@@ -312,25 +344,28 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "joint_boundary",
       "features": [
-        0.0,
+        2.5,
         0.46274,
         1.67333,
         2.5,
         0.98322,
         0.00212,
+        -0.25,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.00955,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L8:cand3:joint_boundary",
@@ -350,14 +385,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.012,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.0
+      "max_onset_shift_s": 0.0,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L9:cand2:joint_boundary",
@@ -372,19 +410,22 @@
         2.5,
         0.78921,
         0.00683,
-        -0.35,
+        -0.20833,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.04,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L10:cand2:joint_boundary",
@@ -399,19 +440,22 @@
         2.28207,
         1.05103,
         0.0052,
+        -0.02917,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.01271,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L11:cand3:joint_boundary",
@@ -431,14 +475,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0397,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L13:cand2:voicing_changepoint",
@@ -447,7 +494,7 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "voicing_changepoint",
       "features": [
-        0.02,
+        0.13,
         0.53416,
         1.94,
         2.5,
@@ -458,6 +505,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -465,7 +514,8 @@
       "delta_mae_s": -0.0328,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.32
+      "max_onset_shift_s": 0.32,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L13:cand4:joint_boundary",
@@ -474,7 +524,7 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "joint_boundary",
       "features": [
-        0.02,
+        0.13,
         0.62399,
         2.21333,
         1.0394,
@@ -485,14 +535,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.0069,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.02
+      "max_onset_shift_s": 0.02,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L14:cand2:voicing_changepoint",
@@ -512,6 +565,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -519,7 +574,8 @@
       "delta_mae_s": -0.046,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.4
+      "max_onset_shift_s": 0.4,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L14:cand4:joint_boundary",
@@ -539,14 +595,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.02144,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.06
+      "max_onset_shift_s": 0.06,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L15:cand2:joint_boundary",
@@ -566,14 +625,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.065,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.02
+      "max_onset_shift_s": 0.02,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L16:cand2:joint_boundary",
@@ -588,19 +650,22 @@
         2.5,
         0.70537,
         0.00492,
+        -0.1125,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.02778,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L17:cand2:voicing_changepoint",
@@ -620,6 +685,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -627,7 +694,8 @@
       "delta_mae_s": -0.01673,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L17:cand4:joint_boundary",
@@ -642,19 +710,22 @@
         2.5,
         0.25192,
         0.01538,
-        -0.35,
+        -0.20833,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.06145,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L18:cand2:joint_boundary",
@@ -669,19 +740,22 @@
         2.5,
         0.38015,
         0.00645,
+        -0.3625,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.03664,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.06
+      "max_onset_shift_s": 0.06,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L19:cand2:joint_boundary",
@@ -696,19 +770,22 @@
         2.5,
         0.56201,
         0.05215,
+        -0.39167,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.05454,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L20:cand2:voicing_changepoint",
@@ -717,7 +794,7 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "voicing_changepoint",
       "features": [
-        0.0,
+        0.01,
         0.24761,
         1.8,
         2.4754,
@@ -728,6 +805,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -735,7 +814,8 @@
       "delta_mae_s": -0.00644,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.24
+      "max_onset_shift_s": 0.24,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L20:cand4:joint_boundary",
@@ -744,7 +824,7 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "joint_boundary",
       "features": [
-        0.0,
+        0.01,
         0.46177,
         0.81333,
         0.5942,
@@ -755,14 +835,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.00511,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L21:cand2:voicing_changepoint",
@@ -782,6 +865,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -789,7 +874,8 @@
       "delta_mae_s": -0.01464,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.14
+      "max_onset_shift_s": 0.14,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L21:cand4:joint_boundary",
@@ -809,14 +895,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.00936,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L23:cand2:joint_boundary",
@@ -831,19 +920,22 @@
         1.80333,
         -0.01257,
         0.0592,
+        -0.19583,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.0238,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L24:cand2:joint_boundary",
@@ -858,19 +950,22 @@
         2.5,
         0.78298,
         0.01921,
+        -0.0875,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.031,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L25:cand2:joint_boundary",
@@ -885,19 +980,22 @@
         2.5,
         0.99183,
         0.06026,
+        -0.08333,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.03191,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L26:cand2:joint_boundary",
@@ -912,19 +1010,22 @@
         2.5,
         0.77511,
         0.03689,
-        -0.35,
+        -0.4625,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.02692,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L27:cand4:voicing_changepoint",
@@ -944,6 +1045,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -951,7 +1054,8 @@
       "delta_mae_s": -0.01673,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L27:cand5:voicing_changepoint",
@@ -971,6 +1075,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -978,7 +1084,8 @@
       "delta_mae_s": -0.3,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 3.3
+      "max_onset_shift_s": 3.3,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L27:cand7:joint_boundary",
@@ -993,19 +1100,22 @@
         2.5,
         1.97349,
         0.06382,
-        -0.35,
+        -0.18333,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.03491,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.22
+      "max_onset_shift_s": 0.22,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L28:cand5:voicing_changepoint",
@@ -1014,7 +1124,7 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "voicing_changepoint",
       "features": [
-        0.98,
+        2.5,
         0.84044,
         1.8,
         0.64695,
@@ -1025,6 +1135,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1032,7 +1144,8 @@
       "delta_mae_s": -0.0276,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.24
+      "max_onset_shift_s": 0.24,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L28:cand7:joint_boundary",
@@ -1041,25 +1154,28 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "joint_boundary",
       "features": [
-        0.98,
+        2.5,
         0.79881,
         2.97333,
         2.5,
         0.35227,
         0.00703,
+        -0.16667,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0039,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L29:cand2:voicing_changepoint",
@@ -1074,11 +1190,13 @@
         0.8958,
         2.22564,
         0.0,
-        0.33846,
+        0.36763,
         0.0,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1086,7 +1204,8 @@
       "delta_mae_s": -0.02878,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.46
+      "max_onset_shift_s": 0.46,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L29:cand3:voicing_changepoint",
@@ -1106,6 +1225,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1113,7 +1234,8 @@
       "delta_mae_s": -0.01789,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.18
+      "max_onset_shift_s": 0.18,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L29:cand6:joint_boundary",
@@ -1128,19 +1250,22 @@
         2.35173,
         0.63564,
         2e-05,
-        0.01538,
+        -0.06795,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.01433,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L30:cand2:voicing_changepoint",
@@ -1160,6 +1285,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1167,7 +1294,8 @@
       "delta_mae_s": -0.322,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 1.12
+      "max_onset_shift_s": 1.12,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L30:cand4:joint_boundary",
@@ -1187,14 +1315,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.051,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L31:cand3:joint_boundary",
@@ -1214,14 +1345,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.01,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.02
+      "max_onset_shift_s": 0.02,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L33:cand2:voicing_changepoint",
@@ -1230,7 +1364,7 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "voicing_changepoint",
       "features": [
-        1.64,
+        2.5,
         0.99222,
         1.8,
         2.5,
@@ -1241,6 +1375,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1248,7 +1384,8 @@
       "delta_mae_s": -0.5935,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 1.16
+      "max_onset_shift_s": 1.16,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L33:cand3:joint_boundary",
@@ -1257,7 +1394,7 @@
       "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
       "generator_source": "joint_boundary",
       "features": [
-        1.64,
+        2.5,
         0.96483,
         1.8,
         0.10113,
@@ -1268,14 +1405,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.096,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": true
     },
     {
       "example_id": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall):L34:cand2:joint_boundary",
@@ -1295,14 +1435,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": 0.04,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": true
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L1:cand2:voicing_changepoint",
@@ -1322,6 +1465,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1329,7 +1474,8 @@
       "delta_mae_s": -0.092,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.48
+      "max_onset_shift_s": 0.48,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L1:cand3:joint_boundary",
@@ -1343,20 +1489,23 @@
         0.0,
         1.60433,
         0.09739,
-        0.037,
+        0.0931,
+        -0.65,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.02583,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L2:cand2:joint_boundary",
@@ -1371,19 +1520,22 @@
         2.5,
         1.40328,
         0.01134,
+        -0.65,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.08,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.22
+      "max_onset_shift_s": 0.22,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L3:cand2:joint_boundary",
@@ -1398,19 +1550,22 @@
         2.5,
         1.46709,
         0.11702,
-        0.0,
+        0.37083,
         0.2208,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": -0.03022,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L4:cand2:joint_boundary",
@@ -1425,19 +1580,22 @@
         2.5,
         2.60701,
         0.07385,
-        -0.35,
+        -0.22917,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": 0.00875,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L5:cand2:voicing_changepoint",
@@ -1457,6 +1615,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1464,7 +1624,8 @@
       "delta_mae_s": -0.69,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 1.8
+      "max_onset_shift_s": 1.8,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L5:cand3:voicing_changepoint",
@@ -1484,6 +1645,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1491,7 +1654,8 @@
       "delta_mae_s": -0.42933,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 1.12
+      "max_onset_shift_s": 1.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L5:cand4:joint_boundary",
@@ -1505,20 +1669,23 @@
         0.18,
         2.3044,
         0.43311,
-        0.09854,
+        0.08743,
         0.0,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.038,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L6:cand2:joint_boundary",
@@ -1538,14 +1705,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.05033,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L7:cand2:joint_boundary",
@@ -1560,19 +1730,22 @@
         2.5,
         1.15764,
         0.00143,
+        -0.2875,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.00043,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L8:cand2:joint_boundary",
@@ -1587,19 +1760,22 @@
         2.5,
         1.22757,
         0.04237,
-        -0.35,
+        -0.22917,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.05457,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L9:cand2:voicing_changepoint",
@@ -1619,6 +1795,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1626,7 +1804,8 @@
       "delta_mae_s": -0.08817,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.46
+      "max_onset_shift_s": 0.46,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L9:cand3:joint_boundary",
@@ -1646,14 +1825,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": 0.01283,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L10:cand2:joint_boundary",
@@ -1673,14 +1855,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0114,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L11:cand2:voicing_changepoint",
@@ -1700,6 +1885,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 1,
@@ -1707,7 +1894,8 @@
       "delta_mae_s": 0.01786,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.26
+      "max_onset_shift_s": 0.26,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L11:cand3:joint_boundary",
@@ -1722,19 +1910,22 @@
         2.5,
         1.42686,
         0.09196,
+        -0.0,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.00843,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L12:cand2:voicing_changepoint",
@@ -1754,6 +1945,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1761,7 +1954,8 @@
       "delta_mae_s": -0.12267,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 1.08
+      "max_onset_shift_s": 1.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L12:cand3:joint_boundary",
@@ -1776,19 +1970,22 @@
         2.36813,
         -0.40997,
         0.04874,
-        -0.35,
+        -0.39583,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.02589,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L13:cand2:joint_boundary",
@@ -1808,14 +2005,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0345,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L14:cand2:voicing_changepoint",
@@ -1835,6 +2035,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1842,7 +2044,8 @@
       "delta_mae_s": -1.2,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 2.22
+      "max_onset_shift_s": 2.22,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L14:cand3:joint_boundary",
@@ -1862,14 +2065,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.053,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L15:cand2:joint_boundary",
@@ -1889,14 +2095,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.04743,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.24
+      "max_onset_shift_s": 0.24,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L16:cand2:joint_boundary",
@@ -1916,14 +2125,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.02878,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L17:cand2:joint_boundary",
@@ -1943,14 +2155,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.0,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L18:cand2:voicing_changepoint",
@@ -1970,6 +2185,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -1977,7 +2194,8 @@
       "delta_mae_s": -0.04217,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.22
+      "max_onset_shift_s": 0.22,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L18:cand3:voicing_changepoint",
@@ -1992,11 +2210,13 @@
         1.8405,
         2.13875,
         0.0,
-        0.0,
+        0.2875,
         0.0,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 1,
@@ -2004,7 +2224,8 @@
       "delta_mae_s": 0.25683,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 1.34
+      "max_onset_shift_s": 1.34,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L18:cand4:joint_boundary",
@@ -2024,14 +2245,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.09067,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.22
+      "max_onset_shift_s": 0.22,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L19:cand2:joint_boundary",
@@ -2051,14 +2275,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.00833,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L20:cand2:joint_boundary",
@@ -2072,20 +2299,23 @@
         3.0,
         2.5,
         0.70105,
-        0.21857,
+        0.29337,
+        0.91667,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": 0.07917,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L21:cand2:voicing_changepoint",
@@ -2105,6 +2335,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2112,7 +2344,8 @@
       "delta_mae_s": -0.076,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.38
+      "max_onset_shift_s": 0.38,
+      "disagreement_observed": false
     },
     {
       "example_id": "Dean Blunt & Elias Rønnenfelt - 1:L21:cand3:joint_boundary",
@@ -2132,14 +2365,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.011,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.02
+      "max_onset_shift_s": 0.02,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L1:cand2:joint_boundary",
@@ -2159,14 +2395,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.02325,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L2:cand2:joint_boundary",
@@ -2186,14 +2425,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.00167,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L3:cand2:voicing_changepoint",
@@ -2208,11 +2450,13 @@
         0.20355,
         0.87249,
         0.0,
-        0.0,
+        0.19271,
         0.0,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2220,7 +2464,8 @@
       "delta_mae_s": -0.49737,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 1.73
+      "max_onset_shift_s": 1.73,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L3:cand3:joint_boundary",
@@ -2235,19 +2480,22 @@
         2.5,
         0.83239,
         0.04116,
+        0.05625,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.091,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.19
+      "max_onset_shift_s": 0.19,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L4:cand2:joint_boundary",
@@ -2262,19 +2510,22 @@
         2.5,
         0.48093,
         0.02599,
+        0.20833,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0642,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L5:cand2:voicing_changepoint",
@@ -2294,6 +2545,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2301,7 +2554,8 @@
       "delta_mae_s": -0.023,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.18
+      "max_onset_shift_s": 0.18,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L5:cand3:joint_boundary",
@@ -2316,19 +2570,22 @@
         2.5,
         0.93859,
         0.03134,
+        -0.08333,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.04456,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L7:cand2:repetition_dtw",
@@ -2348,6 +2605,8 @@
         1.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2355,7 +2614,8 @@
       "delta_mae_s": -0.08175,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L7:cand3:voicing_changepoint",
@@ -2375,6 +2635,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2382,7 +2644,8 @@
       "delta_mae_s": -0.0575,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L7:cand4:joint_boundary",
@@ -2402,14 +2665,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.01825,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L8:cand2:repetition_dtw",
@@ -2424,9 +2690,11 @@
         0.66632,
         0.42147,
         0.15033,
-        -1.0375,
+        -1.20417,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -2436,7 +2704,8 @@
       "delta_mae_s": -0.39772,
       "sample_weight": 1.0,
       "delta_pco_hits": -6,
-      "max_onset_shift_s": 0.74
+      "max_onset_shift_s": 0.74,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L8:cand3:voicing_changepoint",
@@ -2451,11 +2720,13 @@
         0.40015,
         0.50041,
         0.0,
-        0.0,
+        0.02604,
         0.0,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2463,7 +2734,8 @@
       "delta_mae_s": -0.02556,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L8:cand4:joint_boundary",
@@ -2478,19 +2750,22 @@
         2.5,
         0.79028,
         0.02166,
+        -0.08333,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.09428,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L9:cand2:repetition_dtw",
@@ -2504,10 +2779,12 @@
         2.18,
         0.84558,
         0.24558,
-        0.01883,
-        -0.35,
+        0.01263,
+        -0.61458,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -2517,7 +2794,8 @@
       "delta_mae_s": -0.10112,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.13
+      "max_onset_shift_s": 0.13,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L9:cand3:voicing_changepoint",
@@ -2532,11 +2810,13 @@
         0.5112,
         0.67516,
         0.0,
-        0.0,
+        0.10937,
         0.0,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2544,7 +2824,8 @@
       "delta_mae_s": -0.06325,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.22
+      "max_onset_shift_s": 0.22,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L9:cand4:joint_boundary",
@@ -2559,19 +2840,22 @@
         2.2372,
         0.37144,
         0.01746,
+        -0.55208,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.085,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L10:cand2:repetition_dtw",
@@ -2585,10 +2869,12 @@
         1.00833,
         0.92758,
         0.42297,
-        0.12425,
-        -0.35,
+        0.11733,
+        -0.15729,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -2598,7 +2884,8 @@
       "delta_mae_s": -0.0851,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L10:cand3:voicing_changepoint",
@@ -2613,11 +2900,13 @@
         0.2822,
         0.64641,
         0.0,
-        0.0,
+        0.02604,
         0.0,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2625,7 +2914,8 @@
       "delta_mae_s": -0.184,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.8
+      "max_onset_shift_s": 0.8,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L10:cand4:joint_boundary",
@@ -2640,19 +2930,22 @@
         2.5,
         0.98239,
         0.08683,
+        -0.08333,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0334,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L11:cand2:voicing_changepoint",
@@ -2672,6 +2965,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2679,7 +2974,8 @@
       "delta_mae_s": -0.02044,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.44
+      "max_onset_shift_s": 0.44,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L11:cand3:voicing_changepoint",
@@ -2699,6 +2995,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2706,7 +3004,8 @@
       "delta_mae_s": -0.02556,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L11:cand4:joint_boundary",
@@ -2721,19 +3020,22 @@
         2.5,
         0.86966,
         0.04965,
+        0.19271,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.02344,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L12:cand2:voicing_changepoint",
@@ -2753,6 +3055,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2760,7 +3064,8 @@
       "delta_mae_s": -0.07667,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L12:cand3:joint_boundary",
@@ -2780,14 +3085,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.22,
       "sample_weight": 1.0,
       "delta_pco_hits": -3,
-      "max_onset_shift_s": 0.24
+      "max_onset_shift_s": 0.24,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L13:cand2:repetition_dtw",
@@ -2801,10 +3109,12 @@
         0.0,
         0.79579,
         -0.31374,
-        0.03772,
+        -0.20474,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -2814,7 +3124,8 @@
       "delta_mae_s": -0.06925,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.05
+      "max_onset_shift_s": 0.05,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L13:cand3:joint_boundary",
@@ -2834,14 +3145,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.05575,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.11
+      "max_onset_shift_s": 0.11,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L14:cand2:voicing_changepoint",
@@ -2861,6 +3175,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2868,7 +3184,8 @@
       "delta_mae_s": -0.02875,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L14:cand3:joint_boundary",
@@ -2888,14 +3205,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0705,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L15:cand2:voicing_changepoint",
@@ -2915,6 +3235,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -2922,7 +3244,8 @@
       "delta_mae_s": -0.04217,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.11
+      "max_onset_shift_s": 0.11,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L15:cand3:joint_boundary",
@@ -2942,14 +3265,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.076,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.11
+      "max_onset_shift_s": 0.11,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L17:cand2:repetition_dtw",
@@ -2963,10 +3289,12 @@
         0.0,
         0.83663,
         -1.73824,
-        0.04106,
+        -0.07597,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -2976,7 +3304,8 @@
       "delta_mae_s": -0.0455,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L17:cand3:joint_boundary",
@@ -2996,14 +3325,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.051,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L18:cand2:joint_boundary",
@@ -3023,14 +3355,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0445,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L19:cand2:repetition_dtw",
@@ -3045,9 +3380,11 @@
         0.58137,
         0.02143,
         0.01258,
-        0.0,
+        -0.05729,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3057,7 +3394,8 @@
       "delta_mae_s": 0.00725,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L19:cand3:voicing_changepoint",
@@ -3077,6 +3415,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 1,
@@ -3084,7 +3424,8 @@
       "delta_mae_s": 0.148,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.52
+      "max_onset_shift_s": 0.52,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L19:cand4:joint_boundary",
@@ -3104,14 +3445,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.02225,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L20:cand2:joint_boundary",
@@ -3126,19 +3470,22 @@
         1.73487,
         1.38271,
         0.05803,
+        0.25,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.00125,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L21:cand2:repetition_dtw",
@@ -3152,10 +3499,12 @@
         0.0,
         0.912,
         1.19128,
-        0.03207,
-        -0.24615,
+        -0.03107,
+        -0.38678,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3165,7 +3514,8 @@
       "delta_mae_s": -0.0788,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.54
+      "max_onset_shift_s": 0.54,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L21:cand3:joint_boundary",
@@ -3180,19 +3530,22 @@
         2.5,
         2.19981,
         0.02479,
-        0.0,
+        -0.08333,
         1.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0354,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L22:cand2:repetition_dtw",
@@ -3207,9 +3560,11 @@
         0.0,
         -0.21903,
         0.01008,
-        0.35,
+        0.24063,
         1.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3219,7 +3574,8 @@
       "delta_mae_s": -0.28175,
       "sample_weight": 1.0,
       "delta_pco_hits": -3,
-      "max_onset_shift_s": 0.5
+      "max_onset_shift_s": 0.5,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L22:cand3:joint_boundary",
@@ -3234,19 +3590,22 @@
         2.5,
         1.1126,
         0.0207,
-        0.35,
+        -0.00937,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0495,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L23:cand2:repetition_dtw",
@@ -3261,9 +3620,11 @@
         0.14063,
         -1.21275,
         -0.15746,
-        0.35,
+        0.26667,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3273,7 +3634,8 @@
       "delta_mae_s": -0.46,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.6
+      "max_onset_shift_s": 0.6,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L23:cand3:joint_boundary",
@@ -3288,19 +3650,22 @@
         2.42333,
         0.94453,
         0.08307,
-        0.0,
+        0.25,
         1.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": 0.02725,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.06
+      "max_onset_shift_s": 0.06,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L25:cand2:joint_boundary",
@@ -3315,19 +3680,22 @@
         0.83553,
         0.48986,
         0.00963,
+        0.08333,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.07175,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L26:cand2:joint_boundary",
@@ -3347,14 +3715,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.09925,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.14
+      "max_onset_shift_s": 0.14,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L27:cand2:repetition_dtw",
@@ -3369,9 +3740,11 @@
         0.99842,
         0.71376,
         -0.43802,
+        0.33333,
+        1.0,
+        1.0,
         0.0,
-        1.0,
-        1.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3381,7 +3754,8 @@
       "delta_mae_s": 1.2305,
       "sample_weight": 1.0,
       "delta_pco_hits": 2,
-      "max_onset_shift_s": 1.48
+      "max_onset_shift_s": 1.48,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L27:cand3:voicing_changepoint",
@@ -3401,6 +3775,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 1,
@@ -3408,7 +3784,8 @@
       "delta_mae_s": 0.13225,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.46
+      "max_onset_shift_s": 0.46,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L27:cand4:joint_boundary",
@@ -3423,19 +3800,22 @@
         2.46287,
         1.88591,
         0.06953,
+        0.25,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": 0.0345,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.22
+      "max_onset_shift_s": 0.22,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L28:cand2:repetition_dtw",
@@ -3455,6 +3835,8 @@
         1.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -3462,7 +3844,8 @@
       "delta_mae_s": -0.07583,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L28:cand3:voicing_changepoint",
@@ -3482,6 +3865,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -3489,7 +3874,8 @@
       "delta_mae_s": -0.046,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L28:cand4:joint_boundary",
@@ -3509,14 +3895,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.06033,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L29:cand2:joint_boundary",
@@ -3536,14 +3925,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.051,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L30:cand2:repetition_dtw",
@@ -3557,10 +3949,12 @@
         0.0,
         0.94337,
         -0.04745,
-        -0.02428,
+        -0.09395,
         0.0,
         1.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3570,7 +3964,8 @@
       "delta_mae_s": -0.103,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L30:cand3:joint_boundary",
@@ -3590,14 +3985,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.08675,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L31:cand2:repetition_dtw",
@@ -3617,6 +4015,8 @@
         1.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -3624,7 +4024,8 @@
       "delta_mae_s": -0.02175,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.02
+      "max_onset_shift_s": 0.02,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L31:cand3:joint_boundary",
@@ -3644,14 +4045,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.061,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.14
+      "max_onset_shift_s": 0.14,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L32:cand2:repetition_dtw",
@@ -3666,9 +4070,11 @@
         0.41032,
         0.42353,
         0.027,
-        0.0,
+        -0.27604,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3678,7 +4084,8 @@
       "delta_mae_s": -0.21475,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.5
+      "max_onset_shift_s": 0.5,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L32:cand3:joint_boundary",
@@ -3693,19 +4100,22 @@
         2.40533,
         1.70658,
         0.0335,
+        0.16667,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.01425,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L33:cand2:repetition_dtw",
@@ -3719,10 +4129,12 @@
         0.0,
         0.75484,
         0.32347,
-        0.03657,
-        0.0,
+        0.01382,
+        -0.10937,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3732,7 +4144,8 @@
       "delta_mae_s": -0.06125,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L33:cand3:joint_boundary",
@@ -3752,14 +4165,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.03675,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.06
+      "max_onset_shift_s": 0.06,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L35:cand2:repetition_dtw",
@@ -3779,6 +4195,8 @@
         1.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -3786,7 +4204,8 @@
       "delta_mae_s": -0.324,
       "sample_weight": 1.0,
       "delta_pco_hits": -4,
-      "max_onset_shift_s": 0.46
+      "max_onset_shift_s": 0.46,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L35:cand3:joint_boundary",
@@ -3806,14 +4225,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.05975,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L36:cand2:repetition_dtw",
@@ -3828,9 +4250,11 @@
         0.19716,
         -0.84184,
         0.03723,
+        -0.44271,
+        1.0,
+        1.0,
         0.0,
-        1.0,
-        1.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3840,7 +4264,8 @@
       "delta_mae_s": -0.13675,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L36:cand3:voicing_changepoint",
@@ -3860,6 +4285,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -3867,7 +4294,8 @@
       "delta_mae_s": -0.18975,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.66
+      "max_onset_shift_s": 0.66,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L36:cand4:joint_boundary",
@@ -3887,14 +4315,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.01525,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L37:cand2:repetition_dtw",
@@ -3909,9 +4340,11 @@
         0.41484,
         -0.73182,
         -0.03888,
-        0.0,
+        -0.65,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -3921,7 +4354,8 @@
       "delta_mae_s": -0.86825,
       "sample_weight": 1.0,
       "delta_pco_hits": -3,
-      "max_onset_shift_s": 2.42
+      "max_onset_shift_s": 2.42,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Milk (2021 Remaster):L37:cand3:joint_boundary",
@@ -3941,14 +4375,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.03375,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L1:cand2:voicing_changepoint",
@@ -3968,6 +4405,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -3975,7 +4414,8 @@
       "delta_mae_s": -0.1196,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.52
+      "max_onset_shift_s": 0.52,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L1:cand3:joint_boundary",
@@ -3995,14 +4435,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.0054,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.0
+      "max_onset_shift_s": 0.0,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L2:cand2:voicing_changepoint",
@@ -4022,6 +4465,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -4029,7 +4474,8 @@
       "delta_mae_s": -0.07187,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.5
+      "max_onset_shift_s": 0.5,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L2:cand3:joint_boundary",
@@ -4049,14 +4495,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.01663,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.06
+      "max_onset_shift_s": 0.06,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L3:cand2:voicing_changepoint",
@@ -4076,6 +4525,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -4083,7 +4534,8 @@
       "delta_mae_s": -0.07283,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.38
+      "max_onset_shift_s": 0.38,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L3:cand3:joint_boundary",
@@ -4103,14 +4555,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.058,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L4:cand2:joint_boundary",
@@ -4130,14 +4585,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.00457,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.02
+      "max_onset_shift_s": 0.02,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L5:cand2:joint_boundary",
@@ -4157,14 +4615,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.02036,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L6:cand2:joint_boundary",
@@ -4179,19 +4640,22 @@
         2.5,
         1.31007,
         0.02109,
-        0.35,
+        0.18333,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0345,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.24
+      "max_onset_shift_s": 0.24,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L7:cand2:voicing_changepoint",
@@ -4211,6 +4675,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -4218,7 +4684,8 @@
       "delta_mae_s": -0.02172,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.17
+      "max_onset_shift_s": 0.17,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L7:cand3:joint_boundary",
@@ -4238,14 +4705,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.05267,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.19
+      "max_onset_shift_s": 0.19,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L8:cand2:repetition_dtw",
@@ -4260,9 +4730,11 @@
         0.40589,
         -0.60702,
         -0.01604,
-        0.0,
+        0.64583,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -4272,7 +4744,8 @@
       "delta_mae_s": -0.06921,
       "sample_weight": 1.0,
       "delta_pco_hits": -2,
-      "max_onset_shift_s": 0.3
+      "max_onset_shift_s": 0.3,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L8:cand3:joint_boundary",
@@ -4292,14 +4765,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.0,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.04
+      "max_onset_shift_s": 0.04,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L9:cand2:joint_boundary",
@@ -4314,19 +4790,22 @@
         2.5,
         0.62012,
         0.01593,
-        -0.35,
+        -0.6,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.00569,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.06
+      "max_onset_shift_s": 0.06,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L10:cand2:repetition_dtw",
@@ -4341,9 +4820,11 @@
         0.49989,
         -0.40157,
         0.0,
-        0.35,
+        0.37083,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -4353,7 +4834,8 @@
       "delta_mae_s": 0.37367,
       "sample_weight": 1.0,
       "delta_pco_hits": 2,
-      "max_onset_shift_s": 1.33
+      "max_onset_shift_s": 1.33,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L10:cand3:voicing_changepoint",
@@ -4373,6 +4855,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -4380,7 +4864,8 @@
       "delta_mae_s": 0.00433,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.14
+      "max_onset_shift_s": 0.14,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L10:cand4:joint_boundary",
@@ -4395,19 +4880,22 @@
         2.5,
         0.9528,
         0.04515,
-        -0.35,
+        -0.0375,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": 0.007,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L11:cand2:joint_boundary",
@@ -4422,19 +4910,22 @@
         2.5,
         0.7798,
         0.04864,
+        -0.125,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.01121,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.02
+      "max_onset_shift_s": 0.02,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L12:cand2:joint_boundary",
@@ -4454,14 +4945,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.07344,
       "sample_weight": 1.0,
       "delta_pco_hits": -3,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L13:cand2:voicing_changepoint",
@@ -4481,6 +4975,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -4488,7 +4984,8 @@
       "delta_mae_s": -0.0874,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.38
+      "max_onset_shift_s": 0.38,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L13:cand3:joint_boundary",
@@ -4503,19 +5000,22 @@
         2.5,
         0.9236,
         0.00452,
-        0.35,
+        0.27708,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0396,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L14:cand2:voicing_changepoint",
@@ -4535,6 +5035,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -4542,7 +5044,8 @@
       "delta_mae_s": -0.0552,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.24
+      "max_onset_shift_s": 0.24,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L14:cand3:joint_boundary",
@@ -4562,14 +5065,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.07,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.24
+      "max_onset_shift_s": 0.24,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L15:cand2:repetition_dtw",
@@ -4583,10 +5089,12 @@
         0.28333,
         1.16789,
         0.22022,
-        -0.1206,
+        -0.07885,
+        0.07292,
+        1.0,
+        1.0,
         0.0,
-        1.0,
-        1.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -4596,7 +5104,8 @@
       "delta_mae_s": 0.48057,
       "sample_weight": 1.0,
       "delta_pco_hits": 5,
-      "max_onset_shift_s": 1.08
+      "max_onset_shift_s": 1.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L15:cand3:joint_boundary",
@@ -4616,14 +5125,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.02536,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L16:cand2:joint_boundary",
@@ -4638,19 +5150,22 @@
         2.5,
         1.59564,
         -0.00018,
-        0.7,
+        0.62708,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.05156,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L17:cand2:repetition_dtw",
@@ -4665,9 +5180,11 @@
         1.07284,
         -0.33546,
         0.00477,
+        -0.07292,
+        1.0,
+        1.0,
         0.0,
-        1.0,
-        1.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -4677,7 +5194,8 @@
       "delta_mae_s": 0.04194,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.58
+      "max_onset_shift_s": 0.58,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L17:cand3:joint_boundary",
@@ -4697,14 +5215,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": -0.02111,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L18:cand2:repetition_dtw",
@@ -4724,6 +5245,8 @@
         1.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 1,
@@ -4731,7 +5254,8 @@
       "delta_mae_s": 0.0475,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.4
+      "max_onset_shift_s": 0.4,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L18:cand3:joint_boundary",
@@ -4751,14 +5275,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.02829,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L19:cand2:repetition_dtw",
@@ -4773,9 +5300,11 @@
         0.89042,
         -0.09163,
         -0.01348,
-        0.35,
+        0.43333,
         1.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -4785,7 +5314,8 @@
       "delta_mae_s": -0.04019,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.14
+      "max_onset_shift_s": 0.14,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L19:cand3:joint_boundary",
@@ -4800,19 +5330,22 @@
         2.5,
         0.31995,
         0.00178,
-        0.35,
+        0.26667,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": -0.0015,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.16
+      "max_onset_shift_s": 0.16,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L20:cand2:repetition_dtw",
@@ -4827,9 +5360,11 @@
         0.64568,
         -0.59375,
         -0.00043,
-        0.0,
+        0.30208,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -4839,7 +5374,8 @@
       "delta_mae_s": 0.02911,
       "sample_weight": 1.0,
       "delta_pco_hits": 3,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L20:cand3:voicing_changepoint",
@@ -4859,6 +5395,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -4866,7 +5404,8 @@
       "delta_mae_s": -0.05878,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.46
+      "max_onset_shift_s": 0.46,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L20:cand4:joint_boundary",
@@ -4881,19 +5420,22 @@
         2.5,
         2.02921,
         0.08575,
+        -0.07292,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": 0.00922,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L21:cand2:joint_boundary",
@@ -4908,19 +5450,22 @@
         0.7152,
         0.68931,
         -0.00292,
+        0.16667,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0306,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L22:cand2:repetition_dtw",
@@ -4940,6 +5485,8 @@
         1.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 1,
@@ -4947,7 +5494,8 @@
       "delta_mae_s": 1.5,
       "sample_weight": 1.0,
       "delta_pco_hits": 2,
-      "max_onset_shift_s": 2.0
+      "max_onset_shift_s": 2.0,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L22:cand3:joint_boundary",
@@ -4963,18 +5511,21 @@
         0.88166,
         -0.0001,
         0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
         1.0,
         0.0,
-        0.0,
-        0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.0148,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L23:cand2:joint_boundary",
@@ -4989,19 +5540,22 @@
         0.1932,
         -0.21522,
         0.05137,
+        0.07292,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0318,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.08
+      "max_onset_shift_s": 0.08,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L24:cand2:repetition_dtw",
@@ -5021,6 +5575,8 @@
         1.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 1,
@@ -5028,7 +5584,8 @@
       "delta_mae_s": 0.2296,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 1.62
+      "max_onset_shift_s": 1.62,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L24:cand3:joint_boundary",
@@ -5043,19 +5600,22 @@
         2.45,
         1.55414,
         0.10039,
+        -0.5625,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": 0.0168,
       "sample_weight": 1.0,
       "delta_pco_hits": -1,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L25:cand2:joint_boundary",
@@ -5075,14 +5635,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": 0.0212,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.12
+      "max_onset_shift_s": 0.12,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L26:cand2:repetition_dtw",
@@ -5102,6 +5665,8 @@
         1.0,
         0.0,
         0.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 1,
@@ -5109,7 +5674,8 @@
       "delta_mae_s": 0.0819,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 1.58
+      "max_onset_shift_s": 1.58,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L26:cand3:joint_boundary",
@@ -5124,19 +5690,22 @@
         1.94133,
         0.91718,
         0.07798,
+        -0.65,
         0.0,
         0.0,
         0.0,
         0.0,
+        1.0,
         0.0,
-        1.0
+        0.0
       ],
       "improved": 0,
       "damaged": 0,
       "delta_mae_s": 0.0165,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.1
+      "max_onset_shift_s": 0.1,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L27:cand2:repetition_dtw",
@@ -5150,10 +5719,12 @@
         3.0,
         0.99611,
         0.03481,
-        0.04163,
-        -0.83462,
+        0.02365,
+        0.36747,
+        0.0,
         1.0,
-        1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -5163,7 +5734,8 @@
       "delta_mae_s": 0.2372,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 1.9
+      "max_onset_shift_s": 1.9,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L27:cand3:voicing_changepoint",
@@ -5178,11 +5750,13 @@
         0.9978,
         2.26816,
         0.0,
-        0.01538,
+        0.0883,
         0.0,
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -5190,7 +5764,8 @@
       "delta_mae_s": 0.0,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.48
+      "max_onset_shift_s": 0.48,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L27:cand4:joint_boundary",
@@ -5205,19 +5780,22 @@
         2.44353,
         1.34916,
         0.0171,
-        0.01538,
+        0.00497,
         0.0,
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 1,
       "damaged": 0,
       "delta_mae_s": 0.0414,
       "sample_weight": 1.0,
       "delta_pco_hits": 1,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L28:cand2:repetition_dtw",
@@ -5231,10 +5809,12 @@
         0.45333,
         0.94863,
         0.04546,
-        0.01094,
+        -0.10975,
         -0.35,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0,
         0.0,
         0.0
@@ -5244,7 +5824,8 @@
       "delta_mae_s": -0.0976,
       "sample_weight": 1.0,
       "delta_pco_hits": 2,
-      "max_onset_shift_s": 1.76
+      "max_onset_shift_s": 1.76,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L28:cand3:voicing_changepoint",
@@ -5264,6 +5845,8 @@
         0.0,
         0.0,
         1.0,
+        0.0,
+        0.0,
         0.0
       ],
       "improved": 0,
@@ -5271,7 +5854,8 @@
       "delta_mae_s": -0.0782,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.66
+      "max_onset_shift_s": 0.66,
+      "disagreement_observed": false
     },
     {
       "example_id": "Sweet Trip - Dsco:L28:cand4:joint_boundary",
@@ -5291,14 +5875,17 @@
         0.0,
         0.0,
         0.0,
-        1.0
+        1.0,
+        0.0,
+        0.0
       ],
       "improved": 0,
       "damaged": 1,
       "delta_mae_s": -0.0724,
       "sample_weight": 1.0,
       "delta_pco_hits": 0,
-      "max_onset_shift_s": 0.2
+      "max_onset_shift_s": 0.2,
+      "disagreement_observed": false
     }
   ]
 }

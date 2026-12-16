@@ -1,12 +1,13 @@
 {
   "schema_version": 1,
-  "created_at_utc": "2026-12-16T04:43:12.644061+00:00",
+  "created_at_utc": "2026-12-16T06:29:35.854510+00:00",
   "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
   "artist": "Cameron Winter",
-  "git_commit": "10de07f",
+  "git_commit": "d8e582f",
   "selector_bundle_sha256": "cfec0cfded0649793571629ca2723bc3a975217cc6a31259f1664226c70061fe",
   "selector_pipeline_code_sha256": "811aa22f1c0cf43557e15ef787f491c6504e037f2cbecaee1eaa5c974254ba43",
   "has_machine_anchors": true,
+  "disagreement_observed": true,
   "baseline_note": "Sealed Phase 4.3 blind holdout (exact cold + anchored + 4.1A-D pool)",
   "stem_sha256s": {
     "vocals.wav": "691ab79842afbdfcc3f0d7da0b97adf96cd858cd8bc1335867b64996186a6cf3",

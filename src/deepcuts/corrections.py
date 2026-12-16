@@ -63,11 +63,19 @@ REFINEMENT_CONTINUOUS_FEATURE_NAMES: tuple[str, ...] = (
     "delta_duration_and_canyon_health",
     "moved_boundary_melisma_hazard",
 )
-REFINEMENT_SOURCE_FEATURE_NAMES: tuple[str, ...] = (
+REFINEMENT_LEGACY_V2_SOURCE_FEATURE_NAMES: tuple[str, ...] = (
     "is_repetition_dtw",
     "is_detached_island",
     "is_voicing_changepoint",
     "is_joint_boundary",
+)
+REFINEMENT_LEGACY_V2_FEATURE_NAMES: tuple[str, ...] = (
+    REFINEMENT_CONTINUOUS_FEATURE_NAMES + REFINEMENT_LEGACY_V2_SOURCE_FEATURE_NAMES
+)
+REFINEMENT_SOURCE_FEATURE_NAMES: tuple[str, ...] = (
+    *REFINEMENT_LEGACY_V2_SOURCE_FEATURE_NAMES,
+    "is_periodic_structure",
+    "is_coarse_phrase",
 )
 REFINEMENT_FEATURE_NAMES: tuple[str, ...] = (
     REFINEMENT_CONTINUOUS_FEATURE_NAMES + REFINEMENT_SOURCE_FEATURE_NAMES
@@ -101,6 +109,7 @@ class RefinementTrainingExample:
     sample_weight: float = 1.0
     delta_pco_hits: int = 0  # candidate_pco100_hits - parent_pco100_hits
     max_onset_shift_s: float = 0.0  # max_k |cand_w[k].start - parent_w[k].start|
+    disagreement_observed: bool = True
 
 
 class StudioCorrectionEvent(BaseModel):
@@ -163,6 +172,7 @@ class SongAlignmentSnapshot(BaseModel):
     selector_bundle_sha256: str = ""
     selector_pipeline_code_sha256: str = ""
     has_machine_anchors: bool = True
+    disagreement_observed: bool | None = None
     baseline_note: str = ""
     stem_sha256s: dict[str, str] = Field(default_factory=dict)
     cold_lines: list[Line]
@@ -235,6 +245,53 @@ def _line_bounds(ln: Line) -> tuple[float, float]:
     return (float(timed[0].start), float(timed[-1].end))  # type: ignore[arg-type]
 
 
+def compute_line_disagreement_s(
+    cold_line: Line,
+    anchored_line: Line,
+    *,
+    disagreement_observed: bool = True,
+) -> float:
+    """Canonical word-level onset disagreement `max_k |cold_w[k].start - anc_w[k].start|`.
+
+    Shared identically across `selector.build_multi_candidate_song_graph` (inference & DEV folds)
+    and `corrections.reconcile_song_snapshot_with_verified` (corpus extraction), guaranteeing
+    zero training-vs-inference disagreement mismatch.
+    """
+    if not disagreement_observed:
+        return 0.0
+    word_diffs = (
+        [
+            abs(float(cw.start) - float(aw.start))
+            for cw, aw in zip(cold_line.words, anchored_line.words, strict=True)
+            if cw.start is not None and aw.start is not None
+        ]
+        if len(cold_line.words) == len(anchored_line.words)
+        else []
+    )
+    cb, ab = _line_bounds(cold_line), _line_bounds(anchored_line)
+    return round(max(word_diffs, default=abs(cb[0] - ab[0])), 4)
+
+
+def resolve_candidate_prev_line_end_s(
+    cand_source: str,
+    prev_pool: list[object] | tuple[object, ...] | None,
+    prev_parent_end_s: float,
+) -> float:
+    """Resolve `prev_line_end_s` for coupled multi-bar generators (e.g. `periodic_structure`).
+
+    When `periodic_structure` emits a phase-locked block across bars `i0 .. i1`, bar `k > 0`
+    handoffs directly from bar `k - 1`'s paired `periodic_structure` candidate rather than the
+    pre-canon Stage-1 parent's truncated end (preventing false vocal-abandonment penalties).
+    """
+    if cand_source == "periodic_structure" and prev_pool:
+        for pc in prev_pool:
+            if str(getattr(pc, "source", "")) == "periodic_structure":
+                p_ln = getattr(pc, "line", None)
+                if p_ln is not None:
+                    return _line_bounds(p_ln)[1]
+    return prev_parent_end_s
+
+
 def compute_max_word_onset_shift_s(cand_line: Line, parent_line: Line) -> float:
     """Compute `max_k |cand_w[k].start - parent_w[k].start|` across timed words."""
     c_ws = [w for w in cand_line.words if w.start is not None]
@@ -292,11 +349,13 @@ def _line_duration_and_canyon_health(
     all_nonlex = all(is_nonlexical_word(w.text) for w in timed)
     for kw, w in enumerate(timed):
         wd = float(w.end) - float(w.start)  # type: ignore[arg-type]
+        exp_w = max(0.16, _est_word_syllables(w.text) * tau_syl_s)
         if wd < 0.06:
             dur_plaus -= 0.85
         elif wd < 0.12 and not is_nonlexical_word(w.text) and _est_word_syllables(w.text) >= 1:
             dur_plaus -= 0.35
-        exp_w = max(0.16, _est_word_syllables(w.text) * tau_syl_s)
+        elif wd < min(0.38, 0.55 * exp_w):
+            dur_plaus -= min(0.65, (0.55 * exp_w - wd) / 0.24)
         has_clause_hold = w.text.endswith((",", ";", ":", "—", "-")) or (
             kw + 1 < len(timed) and is_nonlexical_word(timed[kw + 1].text)
         )
@@ -488,35 +547,62 @@ def extract_parent_relative_refinement_features(
                 elif c_span >= 1.50 and c_prev_d < 0.36:
                     cp_c *= 0.38
             cp_diffs.append(cp_c - cp_p)
-            if is_int and abs(c_on - p_on) >= 0.02:
+            is_polyphonic_backing_entry = c_ws[k].role == "backing" or c_ws[
+                k
+            ].text.strip().startswith(("(", "["))
+            if is_int and abs(c_on - p_on) >= 0.02 and not is_polyphonic_backing_entry:
                 cf = prof.frame_at(c_on)
                 local_mel = max(prof.melisma_score[max(0, cf - 2) : min(n_f, cf + 3)])
                 mel_hazard = max(mel_hazard, local_mel)
         delta_cp = sum(cp_diffs) / max(1, len(cp_diffs))
 
-    # 6 & 7) Voiced-SBR + pre-onset uncovered singing recovery & duration/canyon health delta
+    # 6 & 7) Symmetric Voiced-SBR vocal-energy conservation & duration/canyon health delta
     p_dur_h, p_sil_h, p_cov = _line_duration_and_canyon_health(parent_line, prof, tau_syl_s)
     c_dur_h, c_sil_h, c_cov = _line_duration_and_canyon_health(c_ln, prof, tau_syl_s)
 
     pre_recov_s = 0.0
-    p_s0 = float(p_ws[0].start)  # type: ignore[arg-type]
-    c_s0 = float(c_ws[0].start)  # type: ignore[arg-type]
-    if prof is not None and abs(c_s0 - p_s0) > 0.06:
-        t_early = max(prev_line_end_s + 0.04, min(c_s0, p_s0))
-        t_late = max(c_s0, p_s0)
-        fa = prof.frame_at(t_early)
-        fb = prof.frame_at(t_late)
-        span_voc_s = 0.0
-        for f in range(fa, max(fa, fb)):
-            if (
-                prof.eff_db[f] >= prof.loud_floor_db - 1.0
-                and prof.sbr_weights[f] >= 0.40
-                and prof.cross_stem_coherence[f] <= 0.70
-            ):
-                span_voc_s += prof.frame_s * prof.sbr_weights[f]
-        # Antisymmetric vocal-energy conservation: + if candidate recovers uncovered pre-onset singing,
-        # - if candidate moves later and abandons loud singing that parent covered!
-        pre_recov_s = span_voc_s if c_s0 < p_s0 else -span_voc_s
+    p_s0, p_e1 = float(p_ws[0].start), float(p_ws[-1].end)  # type: ignore[arg-type]
+    c_s0, c_e1 = float(c_ws[0].start), float(c_ws[-1].end)  # type: ignore[arg-type]
+    if prof is not None and (abs(c_s0 - p_s0) > 0.06 or abs(c_e1 - p_e1) > 0.12):
+
+        def _active_vocal_s(ta: float, tb: float) -> float:
+            if tb <= ta:
+                return 0.0
+            fa_i = prof.frame_at(ta)
+            fb_i = prof.frame_at(tb)
+            acc_s = 0.0
+            for f_i in range(fa_i, max(fa_i, fb_i)):
+                if (
+                    prof.eff_db[f_i] >= prof.loud_floor_db - 1.0
+                    and prof.sbr_weights[f_i] >= 0.40
+                    and prof.cross_stem_coherence[f_i] <= 0.70
+                ):
+                    acc_s += prof.frame_s * prof.sbr_weights[f_i]
+            return acc_s
+
+        exp_line_s = max(
+            0.50,
+            sum(max(1, _est_word_syllables(w.text)) for w in c_ws) * tau_syl_s,
+        )
+        if c_e1 <= p_s0 or c_s0 >= p_e1:
+            # Disjoint jump: net active vocal seconds covered by candidate minus abandoned parent
+            c_cap = min(c_e1, c_s0 + 2.2 * exp_line_s)
+            p_cap = min(p_e1, p_s0 + 2.2 * exp_line_s)
+            pre_recov_s = _active_vocal_s(
+                max(prev_line_end_s + 0.04, c_s0), c_cap
+            ) - _active_vocal_s(max(prev_line_end_s + 0.04, p_s0), p_cap)
+        else:
+            # Overlapping shift: antisymmetric left-entrance conservation + right-tail recovery
+            if abs(c_s0 - p_s0) > 0.06:
+                t_early = max(prev_line_end_s + 0.04, min(c_s0, p_s0))
+                t_late = max(c_s0, p_s0)
+                left_s = _active_vocal_s(t_early, t_late)
+                pre_recov_s += left_s if c_s0 < p_s0 else -left_s
+            if abs(c_e1 - p_e1) > 0.12:
+                r_early = min(c_e1, p_e1)
+                r_late = min(max(c_e1, p_e1), max(c_s0, p_s0) + 2.2 * exp_line_s)
+                right_s = _active_vocal_s(r_early, r_late)
+                pre_recov_s += 0.55 * (right_s if c_e1 > p_e1 else -right_s)
 
     delta_cov_rec = (c_cov - p_cov) + max(-1.4, min(1.4, 0.85 * pre_recov_s))
     delta_health = (c_dur_h - p_dur_h) + 1.15 * (c_sil_h - p_sil_h)
@@ -531,9 +617,11 @@ def extract_parent_relative_refinement_features(
         round(delta_health, 5),
         round(mel_hazard, 5),
         1.0 if src in ("repetition_dtw", "periodic_structure") else 0.0,
-        1.0 if src in ("detached_island", "coarse_phrase") else 0.0,
+        1.0 if src == "detached_island" else 0.0,
         1.0 if src == "voicing_changepoint" else 0.0,
         1.0 if src == "joint_boundary" else 0.0,
+        1.0 if src == "periodic_structure" else 0.0,
+        1.0 if src == "coarse_phrase" else 0.0,
     ]
 
 
@@ -689,7 +777,10 @@ def studio_corrections_to_training_examples(
     for ev in events:
         if ev.song in ex_s or ev.artist.lower() in ex_a:
             continue
-        if len(ev.parent_relative_features) != len(REFINEMENT_FEATURE_NAMES):
+        raw_pf = list(ev.parent_relative_features)
+        if len(raw_pf) == len(REFINEMENT_LEGACY_V2_FEATURE_NAMES):
+            raw_pf.extend([0.0, 0.0])
+        if len(raw_pf) != len(REFINEMENT_FEATURE_NAMES):
             continue
         delta_hits = int(ev.pco_hits_after - ev.pco_hits_before)
         max_shift = (
@@ -714,13 +805,14 @@ def studio_corrections_to_training_examples(
                 artist=ev.artist,
                 song=ev.song,
                 generator_source=str(ev.generator_source or "joint_boundary"),
-                features=list(ev.parent_relative_features),
+                features=raw_pf,
                 improved=imp,
                 damaged=dmg,
                 delta_mae_s=ev.delta_mae_s,
                 sample_weight=1.0,
                 delta_pco_hits=delta_hits,
                 max_onset_shift_s=max_shift,
+                disagreement_observed=ev.disagreement_s > 0.0,
             )
         )
     return out
@@ -1183,20 +1275,32 @@ def reconcile_song_snapshot_with_verified(
             [w.text, float(w.start or 0.0), float(w.end or 0.0)] for w in ver_ln.words
         ]
 
-        # Determine Stage-1 parent line (cold vs anchored) & observed disagreement
-        dis_s = 0.0
-        if (
-            snapshot.has_machine_anchors
-            and li < len(snapshot.cold_lines)
-            and li < len(snapshot.anchored_lines)
-        ):
-            c_s0 = _line_bounds(snapshot.cold_lines[li])[0]
-            a_s0 = _line_bounds(snapshot.anchored_lines[li])[0]
-            dis_s = abs(c_s0 - a_s0)
+        # Determine Stage-1 parent line (cold vs anchored) & canonical observed disagreement
+        dis_obs = (
+            bool(snapshot.disagreement_observed)
+            if snapshot.disagreement_observed is not None
+            else (
+                bool(snapshot.has_machine_anchors)
+                and any(
+                    not _lines_nearly_identical(cl, al, tol_s=1e-4)
+                    for cl, al in zip(snapshot.cold_lines, snapshot.anchored_lines, strict=False)
+                )
+            )
+        )
+        dis_s = (
+            compute_line_disagreement_s(
+                snapshot.cold_lines[li],
+                snapshot.anchored_lines[li],
+                disagreement_observed=dis_obs,
+            )
+            if (li < len(snapshot.cold_lines) and li < len(snapshot.anchored_lines))
+            else 0.0
+        )
 
         parent_src = parent_srcs_all[li]
         parent_ln = parent_lines_all[li]
-        prev_end_s = _line_bounds(parent_lines_all[li - 1])[1] if li > 0 else 0.0
+        base_prev_end_s = _line_bounds(parent_lines_all[li - 1])[1] if li > 0 else 0.0
+        prev_pool_li = pools[li - 1] if (li > 0 and li - 1 < len(pools)) else None
 
         # 1) Evaluate all genuine machine Stage-2 proposals in `pools[li]` against `parent_ln`
         #    using `ver_ln` strictly as scoring target (zero leakage into `c_feats`!)
@@ -1215,13 +1319,16 @@ def reconcile_song_snapshot_with_verified(
                     "coarse",
                 ):
                     continue
+                cand_prev_end_s = resolve_candidate_prev_line_end_s(
+                    str(cand.source), prev_pool_li, base_prev_end_s
+                )
                 c_feats = extract_parent_relative_refinement_features(
                     cand,
                     parent_ln,
                     disagreement_s=dis_s,
                     tau_syl_s=tau,
                     profile=profile,
-                    prev_line_end_s=prev_end_s,
+                    prev_line_end_s=cand_prev_end_s,
                 )
                 imp, dmg, d_mae, d_hits = score_candidate_vs_parent_detailed(
                     cand.line, parent_ln, gt_words
@@ -1241,6 +1348,7 @@ def reconcile_song_snapshot_with_verified(
                         sample_weight=1.0,
                         delta_pco_hits=d_hits,
                         max_onset_shift_s=c_shift,
+                        disagreement_observed=dis_obs,
                     )
                 )
 
@@ -1258,7 +1366,7 @@ def reconcile_song_snapshot_with_verified(
             disagreement_s=dis_s,
             tau_syl_s=tau,
             profile=profile,
-            prev_line_end_s=prev_end_s,
+            prev_line_end_s=base_prev_end_s,
         )
         imp_h, dmg_h, d_mae_h, d_hits_h = score_candidate_vs_parent_detailed(
             ver_ln, sel_ln, gt_words
@@ -1301,6 +1409,7 @@ def reconcile_song_snapshot_with_verified(
                     sample_weight=1.0,
                     delta_pco_hits=d_hits_h,
                     max_onset_shift_s=max_shift,
+                    disagreement_observed=dis_obs,
                 )
             )
 
@@ -1329,6 +1438,7 @@ def build_song_alignment_snapshot(
     chosen_sources: list[str],
     candidate_pools: list[list[LineCandidate]],
     has_machine_anchors: bool,
+    disagreement_observed: bool | None = None,
     selector_bundle_sha256: str = "",
     selector_pipeline_code_sha256: str = "",
     stage1_parent_sources: list[str] | None = None,
@@ -1372,6 +1482,17 @@ def build_song_alignment_snapshot(
                             )
                             matched_orig = str(best_c.base_origin)
                 s1_srcs.append(matched_orig)
+    eff_dis_obs = (
+        bool(disagreement_observed)
+        if disagreement_observed is not None
+        else (
+            bool(has_machine_anchors)
+            and any(
+                not _lines_nearly_identical(cl, al, tol_s=1e-4)
+                for cl, al in zip(cold_lines, anchored_lines, strict=False)
+            )
+        )
+    )
     return SongAlignmentSnapshot(
         song=song,
         artist=artist,
@@ -1379,6 +1500,7 @@ def build_song_alignment_snapshot(
         selector_bundle_sha256=selector_bundle_sha256,
         selector_pipeline_code_sha256=selector_pipeline_code_sha256,
         has_machine_anchors=has_machine_anchors,
+        disagreement_observed=eff_dis_obs,
         baseline_note=baseline_note,
         stem_sha256s=dict(stem_sha256s or {}),
         cold_lines=[ln.model_copy(deep=True) for ln in cold_lines],
@@ -1402,6 +1524,8 @@ def load_external_singing_supervision(
     examples: list[RefinementTrainingExample] = []
     for row in doc.get("examples", []):
         feats = [float(x) for x in row["features"]]
+        if len(feats) == len(REFINEMENT_LEGACY_V2_FEATURE_NAMES):
+            feats.extend([0.0, 0.0])
         if len(feats) != len(REFINEMENT_FEATURE_NAMES):
             continue
         examples.append(
@@ -1430,6 +1554,7 @@ def load_external_singing_supervision(
                         0.35 if str(row["generator_source"]) != "joint_boundary" else 0.12,
                     )
                 ),
+                disagreement_observed=bool(row.get("disagreement_observed", True)),
             )
         )
     return (examples, doc.get("metadata", {}))

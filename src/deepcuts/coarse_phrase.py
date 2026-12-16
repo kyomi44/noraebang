@@ -503,6 +503,437 @@ def _solve_global_phrase_island_alignment(
     return placements
 
 
+_SIBILANT_CODAS = ("sh", "ch", "th", "ce", "se", "ze", "ss", "s", "z", "x", "f")
+_CONSONANT_ONSETS = ("m", "n", "p", "t", "k", "b", "d", "g", "c", "l", "r", "w", "y", "j", "v", "q")
+_VOWEL_CHARS = set("aeiouy")
+
+
+@dataclass(frozen=True)
+class PhoneticSpanVerification:
+    """Independent acoustic-phonetic & cross-stem isolation summary for a timed `Line`."""
+
+    voiced_word_coverage: float
+    mean_sbr: float
+    mean_coherence: float
+    voiced_f0_fraction: float
+    manner_articulation_score: float
+    syllable_nucleus_agreement: float
+    error_silence_canyons: int
+    composite_score: float
+
+
+def _word_manner_expectations(raw_text: str) -> tuple[bool, bool, bool, bool]:
+    """Return `(wants_sib_onset, wants_sib_coda, wants_cons_onset, wants_vowel_nucleus)`."""
+    alpha = "".join(ch for ch in raw_text.lower() if ch.isalpha())
+    if not alpha:
+        return (False, False, False, False)
+    sib_on = alpha.startswith(_SIBILANT_PREFIXES) or alpha.startswith(("ce", "ci", "cy"))
+    sib_end = len(alpha) >= 2 and alpha.endswith(_SIBILANT_CODAS)
+    cons_on = (not sib_on) and alpha.startswith(_CONSONANT_ONSETS)
+    has_vowel = any(ch in _VOWEL_CHARS for ch in alpha) or is_nonlexical_word(raw_text)
+    return (sib_on, sib_end, cons_on, has_vowel)
+
+
+def _count_span_syllable_nuclei(
+    profile: TrackAcousticProfile,
+    f_lo: int,
+    f_hi: int,
+) -> int:
+    """Count distinct voiced vowel-nucleus peaks separated by `>=100ms` dips/articulatory transitions."""
+    n_f = profile.num_frames
+    a = max(0, min(n_f, f_lo))
+    b = max(a, min(n_f, f_hi))
+    if b - a < 3:
+        return 1 if (a < n_f and profile.eff_db[a] >= profile.breath_floor_db) else 0
+
+    drive: list[float] = []
+    for f in range(a, b):
+        if profile.eff_db[f] < profile.breath_floor_db - 2.0 or profile.sbr_weights[f] < 0.28:
+            drive.append(0.0)
+            continue
+        lvl = max(0.0, min(1.0, (profile.eff_db[f] - profile.breath_floor_db + 2.0) / 14.0))
+        harm = profile.harmonicity[f] if f < len(profile.harmonicity) else 0.5
+        vf = 1.0 if profile.f0_voiced[f] else 0.35
+        drive.append(lvl * profile.sbr_weights[f] * (0.35 + 0.40 * harm + 0.25 * vf))
+
+    m = len(drive)
+    smooth = [
+        (drive[max(0, i - 1)] + 2.0 * drive[i] + drive[min(m - 1, i + 1)]) * 0.25 for i in range(m)
+    ]
+    min_sep = max(3, int(round(0.10 / max(0.01, profile.frame_s))))
+    peaks: list[int] = []
+    for i in range(m):
+        val = smooth[i]
+        if val < 0.16:
+            continue
+        left_ok = i == 0 or val >= smooth[i - 1]
+        right_ok = i == m - 1 or val > smooth[i + 1]
+        if not (left_ok and right_ok):
+            continue
+        if not peaks:
+            peaks.append(i)
+        elif i - peaks[-1] >= min_sep:
+            valley = min(smooth[peaks[-1] : i + 1])
+            flux_btwn = max(
+                (
+                    profile.articulatory_flux[a + j]
+                    if (a + j) < len(profile.articulatory_flux)
+                    else 0.0
+                )
+                for j in range(peaks[-1], i + 1)
+            )
+            if valley <= 0.80 * min(val, smooth[peaks[-1]]) or flux_btwn >= 0.42:
+                peaks.append(i)
+            elif val > smooth[peaks[-1]]:
+                peaks[-1] = i
+        elif val > smooth[peaks[-1]]:
+            peaks[-1] = i
+
+    if not peaks and max(smooth, default=0.0) >= 0.18:
+        return 1
+    return len(peaks)
+
+
+def compute_span_phonetic_verification(
+    line: Line,
+    profile: TrackAcousticProfile,
+    tau_syl_s: float,
+) -> PhoneticSpanVerification:
+    """Compute independent manner-of-articulation, syllable-nucleus, and cross-stem vocal evidence."""
+    from deepcuts.evals import check_silence_canyons
+
+    idxs = _timed_idxs(line)
+    n_f = profile.num_frames
+    if not idxs or n_f < 4:
+        return PhoneticSpanVerification(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1, 0.0)
+
+    s0, e1 = _bounds(line)
+    fa_all = profile.frame_at(s0)
+    fb_all = max(fa_all + 1, min(n_f, profile.frame_at(e1)))
+
+    sbr_vals: list[float] = []
+    coh_vals: list[float] = []
+    v_cnt = 0
+    tot_f = 0
+    voiced_words = 0
+    manner_scores: list[float] = []
+
+    for wi in idxs:
+        w = line.words[wi]
+        ws = float(w.start)  # type: ignore[arg-type]
+        we = float(w.end)  # type: ignore[arg-type]
+        wa = profile.frame_at(ws)
+        wb = max(wa + 1, min(n_f, profile.frame_at(we)))
+        sib_on, sib_end, cons_on, has_vowel = _word_manner_expectations(w.text)
+
+        w_aud_frames = 0
+        w_harm_max = 0.0
+        w_mid_res = 0.0
+        for f in range(wa, wb):
+            sbr_vals.append(profile.sbr_weights[f])
+            coh_vals.append(
+                profile.cross_stem_coherence[f] if f < len(profile.cross_stem_coherence) else 0.0
+            )
+            if profile.f0_voiced[f]:
+                v_cnt += 1
+            tot_f += 1
+            is_aud_vocal = (
+                profile.eff_db[f] >= profile.breath_floor_db - 1.5
+                and profile.sbr_weights[f] >= 0.34
+                and (
+                    f >= len(profile.cross_stem_coherence)
+                    or profile.cross_stem_coherence[f] <= 0.68
+                )
+            )
+            if is_aud_vocal:
+                w_aud_frames += 1
+            if f < len(profile.harmonicity):
+                w_harm_max = max(w_harm_max, profile.harmonicity[f] * profile.sbr_weights[f])
+            if f < len(profile.band_db) and len(profile.band_db[f]) >= 5:
+                # Vocal F1/F2 resonance bands (480..2700 Hz) relative tobreath floor
+                f12_db = max(profile.band_db[f][2], profile.band_db[f][3], profile.band_db[f][4])
+                if f12_db >= profile.breath_floor_db - 2.0:
+                    w_mid_res = max(
+                        w_mid_res, min(1.0, (f12_db - profile.breath_floor_db + 4.0) / 14.0)
+                    )
+
+        if w_aud_frames >= max(1, int(0.25 * (wb - wa))):
+            voiced_words += 1
+
+        # Manner-of-articulation check for word `w`
+        checks: list[float] = []
+        on_lo = max(0, wa - 2)
+        on_hi = min(n_f, max(wa + 2, min(wb, wa + 6)))
+        if sib_on:
+            sib_pk = max(
+                (profile.sibilant_ratio[f] if f < len(profile.sibilant_ratio) else 0.0)
+                for f in range(on_lo, on_hi)
+            )
+            checks.append(min(1.0, sib_pk / 0.28))
+        elif cons_on:
+            cp_pk = max(
+                (
+                    0.55 * profile.word_changepoint_score[f]
+                    + 0.65 * profile.onset_strength[f] * profile.sbr_weights[f]
+                )
+                for f in range(on_lo, on_hi)
+            )
+            checks.append(min(1.0, cp_pk / 0.95))
+        if sib_end:
+            cd_lo = max(wa, wb - 5)
+            cd_hi = min(n_f, wb + 2)
+            sib_cd = max(
+                (profile.sibilant_ratio[f] if f < len(profile.sibilant_ratio) else 0.0)
+                for f in range(cd_lo, max(cd_lo + 1, cd_hi))
+            )
+            checks.append(min(1.0, sib_cd / 0.26))
+        if has_vowel:
+            checks.append(min(1.0, 0.55 * (w_harm_max / 0.55) + 0.45 * w_mid_res))
+        manner_scores.append(sum(checks) / len(checks) if checks else 0.5)
+
+    v_word_cov = voiced_words / len(idxs)
+    mean_sbr = sum(sbr_vals) / max(1, len(sbr_vals))
+    mean_coh = sum(coh_vals) / max(1, len(coh_vals))
+    v_f0_frac = v_cnt / max(1, tot_f)
+    manner_sc = sum(manner_scores) / max(1, len(manner_scores))
+
+    exp_syl = _line_syllables(line)
+    det_nuc = _count_span_syllable_nuclei(profile, fa_all, fb_all)
+    # Continuous singing / legato slurs can merge adjacent vowels slightly, so allow +-25% tolerance
+    syl_diff = max(0.0, abs(det_nuc - exp_syl) - 0.25 * exp_syl)
+    syl_agree = max(0.0, 1.0 - min(1.0, syl_diff / max(2.0, 0.85 * exp_syl)))
+
+    err_canyons = sum(
+        1
+        for iss in check_silence_canyons([line], profile.eff_db, profile.frame_s)
+        if iss.severity == "error"
+    )
+    isolation = max(0.0, min(1.0, 1.15 * mean_sbr * (1.0 - 0.55 * mean_coh)))
+    canyon_pen = min(0.35, 0.20 * err_canyons)
+    comp = max(
+        0.0,
+        min(
+            1.0,
+            0.30 * v_word_cov + 0.25 * manner_sc + 0.20 * syl_agree + 0.25 * isolation - canyon_pen,
+        ),
+    )
+    return PhoneticSpanVerification(
+        voiced_word_coverage=round(v_word_cov, 4),
+        mean_sbr=round(mean_sbr, 4),
+        mean_coherence=round(mean_coh, 4),
+        voiced_f0_fraction=round(v_f0_frac, 4),
+        manner_articulation_score=round(manner_sc, 4),
+        syllable_nucleus_agreement=round(syl_agree, 4),
+        error_silence_canyons=err_canyons,
+        composite_score=round(comp, 4),
+    )
+
+
+def _base_line_neural_certainty(line: Line) -> float:
+    """Estimate intrinsic phonetic-aligner certainty (`[0, 1]`) on `line` before acoustic defects."""
+    idxs = _timed_idxs(line)
+    if not idxs:
+        return 0.0
+    ws = [line.words[i] for i in idxs]
+    confs = [float(w.confidence) if w.confidence is not None else 0.5 for w in ws]
+    mean_c = sum(confs) / len(confs)
+    interp = sum(
+        1
+        for w in ws
+        if w.provenance == "interpolated" or (w.provenance is None and (w.confidence or 0.0) == 0.0)
+    )
+    if interp > 0:
+        return max(0.0, 0.30 * mean_c * (1.0 - interp / len(ws)))
+    probs = [
+        float(w.onset_prob_100ms)
+        for w in ws
+        if w.onset_prob_100ms is not None and math.isfinite(float(w.onset_prob_100ms))
+    ]
+    ents = [
+        float(w.onset_entropy)
+        for w in ws
+        if w.onset_entropy is not None and math.isfinite(float(w.onset_entropy))
+    ]
+    logit_q = (
+        (0.65 * (sum(probs) / len(probs)) + 0.35 * max(0.0, 1.0 - 0.35 * (sum(ents) / len(ents))))
+        if (probs and ents)
+        else mean_c
+    )
+    return max(0.0, min(1.0, 0.55 * mean_c + 0.45 * logit_q))
+
+
+def verify_coarse_jump_phonetic_plausibility(
+    base_line: Line,
+    cand_line: Line,
+    profile: TrackAcousticProfile,
+    tau_syl_s: float,
+    *,
+    cold_line: Line | None = None,
+    anchored_line: Line | None = None,
+    disagreement_observed: bool = False,
+    line_disagreement_s: float = 0.0,
+    coupled_push_from_prev: bool = False,
+) -> tuple[bool, float]:
+    """Phase 5.2 (`P1B.2`) Phonetic & Cross-Stem Verification Gate for large coarse timing jumps.
+
+    Verifies independent phonetic manner-of-articulation, syllable-nucleus parity, vocal-vs-bleed
+    cross-stem isolation, and dual-pipeline (`cold` vs `anchored`) phonetic corroboration before
+    emitting any large `coarse_phrase` jump (`>= 420ms`).
+    """
+    b_idxs = _timed_idxs(base_line)
+    c_idxs = _timed_idxs(cand_line)
+    if not b_idxs or len(b_idxs) != len(c_idxs):
+        return (False, 0.0)
+
+    max_shift_s = max(
+        abs(float(cand_line.words[ci].start) - float(base_line.words[bi].start))  # type: ignore[arg-type]
+        for bi, ci in zip(b_idxs, c_idxs, strict=True)
+    )
+    cand_ver = compute_span_phonetic_verification(cand_line, profile, tau_syl_s)
+    base_ver = compute_span_phonetic_verification(base_line, profile, tau_syl_s)
+    all_nonlex = all(is_nonlexical_word(cand_line.words[i].text) for i in c_idxs)
+
+    # Small local adjustments (< 420ms) only require basic vocal-isolation sanity
+    if max_shift_s < 0.42:
+        ok_small = (
+            cand_ver.error_silence_canyons == 0
+            and cand_ver.mean_sbr >= 0.40
+            and cand_ver.voiced_word_coverage >= 0.60
+        )
+        return (ok_small, round(0.65 + 0.95 * cand_ver.composite_score, 4))
+
+    # 1) Absolute Target Cross-Stem & Phonetic Floor (blocks instrumental samples, bleed & pads!)
+    if cand_ver.error_silence_canyons > 0:
+        return (False, 0.0)
+    if cand_ver.mean_sbr < 0.46 or cand_ver.mean_coherence > 0.56:
+        return (False, 0.0)
+    if not all_nonlex and cand_ver.voiced_f0_fraction < 0.22 and cand_ver.mean_sbr < 0.65:
+        return (False, 0.0)
+    min_word_cov = 0.55 if all_nonlex else 0.72
+    if cand_ver.voiced_word_coverage < min_word_cov or cand_ver.composite_score < 0.50:
+        return (False, 0.0)
+
+    # Assess whether `base_line` is already acoustically & structurally healthy
+    b_s0, b_e1 = _bounds(base_line)
+    b_f0 = profile.frame_at(b_s0)
+    b_w0_audible = max(
+        profile.eff_db[max(0, b_f0 - 1) : min(profile.num_frames, b_f0 + 4)],
+        default=-80.0,
+    ) >= (profile.breath_floor_db - 2.0)
+    crushed_or_runaway = any(
+        (float(base_line.words[i].end) - float(base_line.words[i].start)) < 0.055  # type: ignore[arg-type]
+        or (
+            idx_k < len(b_idxs) - 1
+            and not is_nonlexical_word(base_line.words[i].text)
+            and (float(base_line.words[i].end) - float(base_line.words[i].start))  # type: ignore[arg-type]
+            > max(2.4, 5.0 * max(0.18, _est_word_syllables(base_line.words[i].text) * tau_syl_s))
+        )
+        for idx_k, i in enumerate(b_idxs)
+    )
+    base_is_healthy = (
+        base_ver.error_silence_canyons == 0
+        and b_w0_audible
+        and not crushed_or_runaway
+        and base_ver.voiced_word_coverage >= (0.65 if all_nonlex else 0.78)
+        and base_ver.mean_sbr >= 0.48
+    )
+
+    # 1b) Bridge-Crossing / Vocal-Abandonment Guard: never abandon an already healthy sung phrase
+    #     by jumping across a multi-second instrumental bridge onto a disjoint earlier/later ad-lib
+    #     (e.g. Milk L25 jumping -19.08s backward across an 18s bridge onto L24's trailing "ooh"s).
+    cand_s0, cand_e1 = _bounds(cand_line)
+    disjoint_gap_s = max(0.0, b_s0 - cand_e1, cand_s0 - b_e1)
+    if (
+        base_is_healthy
+        and disjoint_gap_s > 2.80
+        and (not disagreement_observed or line_disagreement_s < 1.50)
+    ):
+        return (False, 0.0)
+
+    # 2) Dual-Pipeline Phonetic Corroboration Guard (`disagreement_observed == True`)
+    if disagreement_observed:
+        # When both unanchored Qwen3/CTC (`cold`) and LRC-anchored alignment independently agreed
+        # within <= 450ms on healthy voiced singing (e.g. Real Life L13 at 97.92s, dis=0.00s!),
+        # refuse phonetically uncorroborated jumps onto neighboring musical effects.
+        if line_disagreement_s <= 0.45 and base_is_healthy:
+            return (False, 0.0)
+        if cold_line is not None and anchored_line is not None:
+            c_s0, c_e1 = _bounds(cold_line)
+            a_s0, a_e1 = _bounds(anchored_line)
+            env_lo = min(c_s0, a_s0)
+            env_hi = max(c_e1, a_e1)
+            cand_s0, cand_e1 = _bounds(cand_line)
+            outside_dist = max(0.0, env_lo - cand_s0, cand_e1 - env_hi)
+            # When both phonetic aligners localized the lyrics inside `[env_lo, env_hi]` within
+            # <= 1.25s agreement (e.g. The Most Dear L1 at ~24.8s, dis=0.58s), block multi-second
+            # excursions (> 2.5s outside `[env_lo, env_hi]`, e.g. 0.78s intro pad!) unless base is broken.
+            if line_disagreement_s <= 1.25 and outside_dist > 2.50 and base_is_healthy:
+                return (False, 0.0)
+
+    # 3) Comparative Phonetic-Manner & Syllable-Nucleus Gain over Healthy Base Lines
+    base_cert = _base_line_neural_certainty(base_line)
+    phon_delta = cand_ver.composite_score - base_ver.composite_score
+    if base_is_healthy:
+        if coupled_push_from_prev:
+            req_delta = -0.01
+        else:
+            req_delta = 0.07 if (base_cert >= 0.68 and not disagreement_observed) else 0.03
+            if disagreement_observed and line_disagreement_s >= 1.20:
+                req_delta = 0.01
+        if phon_delta < req_delta:
+            return (False, 0.0)
+        if cand_ver.manner_articulation_score < base_ver.manner_articulation_score - 0.05:
+            return (False, 0.0)
+    else:
+        # Defective base line (silent onset, canyon, low SBR, or crushed words): accept whenever
+        # candidate clears the phonetic floor and doesn't regress composite phonetic match.
+        if phon_delta < -0.05 and base_ver.voiced_word_coverage >= 0.50:
+            return (False, 0.0)
+
+    cal_score = (
+        0.55
+        + 0.95 * cand_ver.composite_score
+        + 0.55 * max(-0.2, phon_delta)
+        + (0.20 if not base_is_healthy else 0.0)
+    )
+    return (True, round(max(0.15, min(2.4, cal_score)), 4))
+
+
+def _discarded_prefix_is_defective_or_gapped(
+    profile: TrackAcousticProfile,
+    cur_s0: float,
+    hop_s0: float,
+) -> bool:
+    """Verify before an internal forward hop (`cur_s0 -> hop_s0` inside `[cur_s0, cur_e1]`) that
+    `[cur_s0, hop_s0]` is genuinely pre-entrance silence/bleed or separated by a `>=220ms` breath break,
+    preventing `#2B` from truncating the sung first half of a healthy multi-word line.
+    """
+    fa = profile.frame_at(cur_s0)
+    fb = profile.frame_at(max(cur_s0, hop_s0 - 0.04))
+    if fb - fa < 3:
+        return True
+    active_vocal_f = sum(
+        1
+        for f in range(fa, fb)
+        if profile.eff_db[f] >= profile.breath_floor_db - 1.0
+        and profile.sbr_weights[f] >= 0.42
+        and (profile.f0_voiced[f] or profile.active[f])
+    )
+    if active_vocal_f / (fb - fa) < 0.46:
+        return True
+    # Check for a distinct >= 220ms internal quiet break separating a false early start from `hop_s0`
+    min_quiet_f = max(5, int(round(0.22 / max(0.01, profile.frame_s))))
+    q_run = 0
+    for f in range(fa, fb):
+        if profile.eff_db[f] < profile.breath_floor_db - 1.5 or profile.sbr_weights[f] < 0.30:
+            q_run += 1
+            if q_run >= min_quiet_f:
+                return True
+        else:
+            q_run = 0
+    return False
+
+
 def generate_independent_coarse_phrase_candidates(
     cold_lines: list[Line],
     anchored_lines: list[Line],
@@ -510,18 +941,35 @@ def generate_independent_coarse_phrase_candidates(
     *,
     has_machine_anchors: bool = True,
 ) -> dict[int, list[object]]:
-    """Phase 5.1B (`P1B`): Generate independent coarse phrase-placement candidates (`coarse_phrase`).
+    """Phase 5.1B + 5.2 (`P1B` + `P1B.2`): Generate phonetically verified coarse phrase candidates.
 
     Combines:
-    1. Global monotonic phrase-to-vocal-island sequence DP (recovering multi-line stanza drift).
+    1. Global monotonic phrase-to-vocal-island sequence DP (for anchor-free & high-disagreement lines).
     2. Bidirectional (forward AND backward) whole-phrase uncovered-island hopping.
+    3. `P1B.2` Phonetic manner-of-articulation, syllable-nucleus, cross-stem isolation, and
+       dual-pipeline corroboration verification gate (`verify_coarse_jump_phonetic_plausibility`).
     """
     from deepcuts.candidates import LineCandidate, _lines_nearly_identical
+    from deepcuts.corrections import compute_line_disagreement_s
 
     out: dict[int, list[object]] = {}
     n_lines = len(cold_lines)
     if n_lines == 0 or profile.num_frames < 20:
         return out
+
+    dis_observed = bool(has_machine_anchors) and not (
+        len(cold_lines) == len(anchored_lines)
+        and all(
+            _lines_nearly_identical(cl, al, tol_s=1e-4)
+            for cl, al in zip(cold_lines, anchored_lines, strict=True)
+        )
+    )
+    line_disagreements = [
+        compute_line_disagreement_s(cold_lines[i], anchored_lines[i])
+        if (dis_observed and i < len(anchored_lines))
+        else 0.0
+        for i in range(n_lines)
+    ]
 
     base_lines = anchored_lines if has_machine_anchors else cold_lines
     tau_syl = estimate_adaptive_syllable_duration_s(base_lines)
@@ -529,38 +977,63 @@ def generate_independent_coarse_phrase_candidates(
     if not units:
         return out
 
-    def _emit_if_distinct(li: int, cand_ln: Line | None, score: float) -> None:
+    raw_verified_by_line: dict[int, list[tuple[float, Line]]] = {}
+
+    def _verify_and_stage(
+        li: int,
+        ref_base_ln: Line,
+        cand_ln: Line | None,
+        raw_hint: float,
+        *,
+        coupled_push: bool = False,
+    ) -> None:
         if cand_ln is None:
             return
         base_ex = [cold_lines[li], anchored_lines[li]] if has_machine_anchors else [cold_lines[li]]
-        existing = base_ex + [c.line for c in out.get(li, [])]  # type: ignore[attr-defined]
-        if any(_lines_nearly_identical(cand_ln, ex, tol_s=0.035) for ex in existing):
+        staged = [ln_s for _sc, ln_s in raw_verified_by_line.get(li, [])]
+        if any(_lines_nearly_identical(cand_ln, ex, tol_s=0.035) for ex in (*base_ex, *staged)):
             return
-        out.setdefault(li, []).append(
-            LineCandidate(
-                source="coarse_phrase",
-                base_origin="coarse",
-                line=cand_ln,
-                generator_score=round(max(0.1, min(2.4, score)), 4),
-            )
+        ok, cal_sc = verify_coarse_jump_phonetic_plausibility(
+            ref_base_ln,
+            cand_ln,
+            profile,
+            tau_syl,
+            cold_line=cold_lines[li],
+            anchored_line=anchored_lines[li] if li < len(anchored_lines) else None,
+            disagreement_observed=dis_observed,
+            line_disagreement_s=line_disagreements[li],
+            coupled_push_from_prev=coupled_push,
         )
+        if not ok:
+            return
+        blended_sc = round(max(0.15, min(2.4, 0.75 * cal_sc + 0.25 * raw_hint)), 4)
+        raw_verified_by_line.setdefault(li, []).append((blended_sc, cand_ln))
 
     # 1) Global Monotonic Phrase-to-Island Sequence Alignment DP
+    #    Primarily serves anchor-free songs; on dual-pipeline (`dis_observed`) songs, only consider
+    #    lines with genuine `>850ms` cold-vs-anchored disagreement.
     dp_placements = _solve_global_phrase_island_alignment(cold_lines, units, tau_syl)
     for li, pl in enumerate(dp_placements):
         if pl is None:
             continue
+        if dis_observed and line_disagreements[li] < 0.85:
+            continue
         dp_s0, dp_e1, conf = pl
+        ref_b = base_lines[li]
         c_s0, c_e1 = _bounds(cold_lines[li])
-        # Emit whenever global phrase DP proposes a distinct coarse placement (>= 320ms shift)
         if abs(dp_s0 - c_s0) >= 0.32 or abs(dp_e1 - c_e1) >= 0.50:
+            prev_pushed = False
+            if li > 0 and (li - 1) in raw_verified_by_line:
+                prev_best_sc, prev_best_ln = max(raw_verified_by_line[li - 1], key=lambda x: x[0])
+                if prev_best_sc >= 1.65 and _bounds(prev_best_ln)[1] > _bounds(ref_b)[0] + 0.02:
+                    prev_pushed = True
             cand_dp = align_words_inside_span_dp(cold_lines[li], dp_s0, dp_e1, profile, tau_syl)
-            _emit_if_distinct(li, cand_dp, conf)
+            _verify_and_stage(li, ref_b, cand_dp, conf, coupled_push=prev_pushed)
 
     # 2) Bidirectional Whole-Phrase Uncovered-Island Hopping (Forward & Backward!)
     origins = (
         (("anchored", anchored_lines), ("cold", cold_lines))
-        if has_machine_anchors
+        if dis_observed
         else (("cold", cold_lines),)
     )
     for _orig_nm, src_lines in origins:
@@ -580,7 +1053,6 @@ def generate_independent_coarse_phrase_candidates(
                     u for u in units if u.start_s >= prev_e1 + 0.04 and u.start_s <= cur_s0 - 0.30
                 ]
                 for idx_u, bu in enumerate(back_units[:2]):
-                    # Group up to 2 adjacent uncovered units if needed to cover `exp_dur`
                     end_u = bu.end_s
                     if (
                         end_u - bu.start_s < 0.75 * exp_dur
@@ -600,15 +1072,13 @@ def generate_independent_coarse_phrase_candidates(
                         continue
                     cand_b = align_words_inside_span_dp(ln, bu.start_s, end_u, profile, tau_syl)
                     sc_b = 0.65 + 0.55 * bu.mean_sbr + 0.25 * min(1.5, bu.attack_strength)
-                    _emit_if_distinct(li, cand_b, sc_b)
+                    _verify_and_stage(li, base_lines[li], cand_b, sc_b)
 
             # 2B) Forward whole-phrase hop into later vocal units in `[cur_s0 + 0.40 .. next_s0 - 0.20]`
-            #     (Recovers early-placed lines like Dean Blunt P11/P14/P18-P21 & Jamendo intro drifts!)
             if next_s0 - cur_s0 >= 0.90:
                 fwd_units = [
                     u for u in units if u.start_s >= cur_s0 + 0.40 and u.start_s <= next_s0 - 0.25
                 ]
-                # Prioritize the strongest uncovered units in `[cur_e1 - 0.10 .. next_s0]` AND internal restarts
                 fwd_ranked = sorted(
                     fwd_units,
                     key=lambda u: (
@@ -620,7 +1090,11 @@ def generate_independent_coarse_phrase_candidates(
                     reverse=True,
                 )
                 for fu in fwd_ranked[:2]:
-                    # Combine with following unit inside `next_s0` if `fu` is shorter than `0.75 * exp_dur`
+                    # Guard against self-truncating the sung first half of a healthy line!
+                    if fu.start_s < cur_e1 - 0.15 and not _discarded_prefix_is_defective_or_gapped(
+                        profile, cur_s0, fu.start_s
+                    ):
+                        continue
                     end_f = min(next_s0 - 0.04, fu.end_s)
                     if end_f - fu.start_s < 0.75 * exp_dur:
                         later = [
@@ -632,10 +1106,56 @@ def generate_independent_coarse_phrase_candidates(
                         ]
                         if later:
                             end_f = min(next_s0 - 0.04, later[0].end_s)
-                    if end_f - fu.start_s < (0.20 if all_nonlex else 0.32):
+                    min_req_span = 0.20 if all_nonlex else max(0.32, 0.52 * exp_dur)
+                    if end_f - fu.start_s < min_req_span:
                         continue
                     cand_f = align_words_inside_span_dp(ln, fu.start_s, end_f, profile, tau_syl)
                     sc_f = 0.65 + 0.55 * fu.mean_sbr + 0.25 * min(1.5, fu.attack_strength)
-                    _emit_if_distinct(li, cand_f, sc_f)
+                    _verify_and_stage(li, base_lines[li], cand_f, sc_f)
+
+    # Emit at most top-2 highest-phonetic-score verified coarse candidates per line, then prune
+    # any orphaned musical-chairs candidate that has no valid non-overlapping path to line 0 & N-1!
+    staged_top: dict[int, list[tuple[float, Line]]] = {}
+    for li, items in raw_verified_by_line.items():
+        items.sort(key=lambda pair: pair[0], reverse=True)
+        staged_top[li] = items[:2]
+
+    all_line_pools: list[list[Line]] = []
+    for li in range(n_lines):
+        row_lns = [cold_lines[li], anchored_lines[li]] if dis_observed else [cold_lines[li]]
+        row_lns.extend(ln_c for _sc, ln_c in staged_top.get(li, []))
+        all_line_pools.append(row_lns)
+
+    fwd_ok: list[list[bool]] = [[True] * len(all_line_pools[0])]
+    for li in range(1, n_lines):
+        prev_ends = [
+            _bounds(all_line_pools[li - 1][pi])[1] for pi, ok_p in enumerate(fwd_ok[li - 1]) if ok_p
+        ]
+        min_prev_e = min(prev_ends, default=0.0)
+        fwd_ok.append([_bounds(ln_c)[0] >= min_prev_e - 1e-4 for ln_c in all_line_pools[li]])
+
+    bwd_ok: list[list[bool]] = [[False] * len(all_line_pools[li]) for li in range(n_lines)]
+    bwd_ok[n_lines - 1] = [True] * len(all_line_pools[n_lines - 1])
+    for li in range(n_lines - 2, -1, -1):
+        next_starts = [
+            _bounds(all_line_pools[li + 1][ni])[0] for ni, ok_n in enumerate(bwd_ok[li + 1]) if ok_n
+        ]
+        max_next_s = max(next_starts, default=profile.duration + 10.0)
+        bwd_ok[li] = [_bounds(ln_c)[1] <= max_next_s + 1e-4 for ln_c in all_line_pools[li]]
+
+    base_cnt = 2 if dis_observed else 1
+    for li, top_items in staged_top.items():
+        kept = [
+            LineCandidate(
+                source="coarse_phrase",
+                base_origin="coarse",
+                line=cand_ln,
+                generator_score=sc,
+            )
+            for k_off, (sc, cand_ln) in enumerate(top_items)
+            if fwd_ok[li][base_cnt + k_off] and bwd_ok[li][base_cnt + k_off]
+        ]
+        if kept:
+            out[li] = kept
 
     return out

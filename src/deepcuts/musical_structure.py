@@ -556,6 +556,47 @@ def generate_periodic_structure_candidates(
             continue
         period_s = per.period_s
 
+        # Measure how well the incoming phonetic alignment `base_lines[i0..i1]` already conforms
+        # to a consistent periodic grid near `period_s`. If a pure single-stream solo chorus
+        # (`not decomp.has_inline_backing_response`) is ALREADY evenly spaced (`own_resid <= 0.55s`)
+        # within 16% of `period_s`, Qwen3/CTC already nailed the periodic chorus — never override
+        # its phonetic word boundaries with a blind onset-accent shift!
+        base_block_s0s = [_bounds(base_lines[i0 + k])[0] for k in range(m_bars)]
+        own_slopes = sorted(
+            (base_block_s0s[b] - base_block_s0s[a]) / (b - a)
+            for a in range(m_bars)
+            for b in range(a + 1, m_bars)
+            if base_block_s0s[b] > base_block_s0s[a] + 0.3
+        )
+        t_own = (
+            (
+                own_slopes[len(own_slopes) // 2]
+                if len(own_slopes) % 2 == 1
+                else 0.5 * (own_slopes[len(own_slopes) // 2 - 1] + own_slopes[len(own_slopes) // 2])
+            )
+            if own_slopes
+            else period_s
+        )
+        own_phases = sorted(base_block_s0s[k] - k * t_own for k in range(m_bars))
+        t0_own = (
+            own_phases[m_bars // 2]
+            if m_bars % 2 == 1
+            else 0.5 * (own_phases[m_bars // 2 - 1] + own_phases[m_bars // 2])
+        )
+        own_resid = max(abs(base_block_s0s[k] - (t0_own + k * t_own)) for k in range(m_bars))
+        phase_ests = sorted(base_block_s0s[k] - k * period_s for k in range(m_bars))
+        t0_med = (
+            phase_ests[m_bars // 2]
+            if m_bars % 2 == 1
+            else 0.5 * (phase_ests[m_bars // 2 - 1] + phase_ests[m_bars // 2])
+        )
+        if (
+            not decomp.has_inline_backing_response
+            and own_resid <= 0.55
+            and abs(t_own - period_s) / max(1.0, period_s) <= 0.16
+        ):
+            continue
+
         # Select cleanest lead-skeleton template `(rel_lead_starts, rel_lead_ends)`.
         # When the repeating block has overlapping backing responses (`has_inline_backing_response`),
         # an adjacent solo occurrence right before the canon enters (`prev_suffix_template`) is the
@@ -662,6 +703,8 @@ def generate_periodic_structure_candidates(
                     prev_suffix_template[0].words[prev_suffix_template[1][0]].start or 0.0
                 )
                 sc -= 0.75 * abs(cand_t0 - (p_suf_s0 + period_s))
+            else:
+                sc -= 0.45 * abs(cand_t0 - t0_med)
             if sc > best_phase_sc:
                 best_phase_sc = sc
                 best_t0 = cand_t0
@@ -922,33 +965,66 @@ def propagate_periodic_phrase_correction(
     ref_s0, ref_e1 = _bounds(corrected_line)
     ref_span = max(0.5, ref_e1 - ref_s0)
 
-    # Estimate repeating period `T` from audio profile first, falling back to median inter-line onset spacing
+    # Estimate nominal bar spacing `typical_bar_s` using block onset progression and non-final bar
+    # spans so a sustained final outro note (e.g. Dsco P28's 5.78s hold vs 3.56s bar!) NEVER forces
+    # `min_period_s > T` and doubles the estimated period to `2*T`!
+    block_s0s = [
+        ref_s0 if idx == corrected_line_idx else _bounds(lines[idx])[0] for idx in all_block
+    ]
+    onset_diffs = [
+        (sb - sa) / (b - a)
+        for (a, sa), (b, sb) in zip(
+            zip(all_block, block_s0s, strict=True),
+            zip(all_block[1:], block_s0s[1:], strict=True),
+            strict=False,
+        )
+        if b > a and sb > sa + 0.5
+    ]
+    nonfinal_spans = [
+        (
+            ref_span
+            if idx == corrected_line_idx
+            else (_bounds(lines[idx])[1] - _bounds(lines[idx])[0])
+        )
+        for idx in all_block[:-1]
+    ]
+    nonfinal_spans = [sp for sp in nonfinal_spans if sp > 0.5]
+    if m_bars >= 3 and block_s0s[-1] > block_s0s[0] + 1.0:
+        macro_bar_s = (block_s0s[-1] - block_s0s[0]) / max(1, all_block[-1] - all_block[0])
+    elif onset_diffs:
+        macro_bar_s = sorted(onset_diffs)[len(onset_diffs) // 2]
+    elif nonfinal_spans:
+        macro_bar_s = sorted(nonfinal_spans)[len(nonfinal_spans) // 2]
+    else:
+        macro_bar_s = ref_span
+    typical_bar_s = max(1.2, macro_bar_s)
+
+    # Estimate repeating period `T` from audio profile first, bounded around `typical_bar_s`
     period_s: float | None = None
     if profile is not None and profile.num_frames >= 40:
-        b_lo = min(_bounds(lines[all_block[0]])[0], ref_s0) - 0.5
-        b_hi = max(_bounds(lines[all_block[-1]])[1], ref_s0 + m_bars * ref_span) + 1.0
+        b_lo = min(block_s0s[0], ref_s0) - 0.5
+        b_hi = max(_bounds(lines[all_block[-1]])[1], block_s0s[0] + m_bars * typical_bar_s) + 1.0
         est = detect_vocal_period_s(
             profile,
             max(0.0, b_lo),
             min(profile.duration, b_hi),
-            min_period_s=max(1.2, 0.70 * ref_span),
-            max_period_s=min(14.0, 2.20 * ref_span),
-            expected_period_s=max(1.6, (b_hi - b_lo - 1.5) / max(1, m_bars)),
+            min_period_s=max(1.2, 0.62 * typical_bar_s),
+            max_period_s=min(14.0, 1.55 * typical_bar_s),
+            expected_period_s=typical_bar_s,
         )
         if est is not None:
             period_s = est.period_s
 
     if period_s is None:
-        diffs: list[float] = []
-        for a, b in zip(all_block, all_block[1:], strict=False):
-            sa = ref_s0 if a == corrected_line_idx else _bounds(lines[a])[0]
-            sb = ref_s0 if b == corrected_line_idx else _bounds(lines[b])[0]
-            if b > a and sb > sa + 0.5:
-                diffs.append((sb - sa) / (b - a))
-        period_s = sorted(diffs)[len(diffs) // 2] if diffs else round(ref_span + 0.06, 3)
+        period_s = (
+            sorted(onset_diffs)[len(onset_diffs) // 2]
+            if onset_diffs
+            else round(typical_bar_s + 0.06, 3)
+        )
 
     rel_starts = [float(corrected_line.words[wi].start) - ref_s0 for wi in ref_idxs]  # type: ignore[arg-type]
     rel_ends = [float(corrected_line.words[wi].end) - ref_s0 for wi in ref_idxs]  # type: ignore[arg-type]
+    last_block_idx = all_block[-1]
 
     propagated: dict[int, Line] = {}
     for tgt_li in sorted(targets):
@@ -975,6 +1051,7 @@ def propagate_periodic_phrase_correction(
 
         new_words: list[Word] = []
         prev_e = 0.0
+        max_nonfinal_end = round(tgt_s0 + period_s - 0.04, 3)
         for wi, tgt_w in enumerate(lines[tgt_li].words):
             ref_w = corrected_line.words[wi]
             cw = tgt_w.model_copy(deep=True)
@@ -983,13 +1060,25 @@ def propagate_periodic_phrase_correction(
                 k = ref_idxs.index(wi)
                 ns = round(max(prev_e, tgt_s0 + rel_starts[k]), 3)
                 ne = round(max(ns + 0.04, tgt_s0 + rel_ends[k]), 3)
+                # Clamp non-final bars' final sustained word before the next bar's entrance
+                # when propagating backward from a final bar with an outro ring-out (e.g. P28 -> P21..P27)
+                if k == len(ref_idxs) - 1 and tgt_li < last_block_idx and ne > max_nonfinal_end:
+                    ne = max(round(ns + 0.06, 3), max_nonfinal_end)
+                # Preserve existing final outro hold when propagating forward onto the final bar
+                elif k == len(ref_idxs) - 1 and tgt_li == last_block_idx and tgt_w.end is not None:
+                    orig_end = float(tgt_w.end)
+                    if ns < orig_end <= ns + 2.2 * period_s and orig_end > ne:
+                        ne = round(orig_end, 3)
                 cw.start = ns
                 cw.end = ne
                 cw.provenance = "periodic_propagation"
                 prev_e = ne
                 if ref_w.curve:
                     shift_k = ns - float(ref_w.start or 0.0)
-                    cw.curve = [(round(t_pt + shift_k, 3), pct) for t_pt, pct in ref_w.curve]
+                    cw.curve = [
+                        (round(min(ne, max(ns, t_pt + shift_k)), 3), pct)
+                        for t_pt, pct in ref_w.curve
+                    ]
             new_words.append(cw)
 
         new_ln = lines[tgt_li].model_copy(deep=True)

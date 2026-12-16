@@ -1,0 +1,1302 @@
+{
+  "schema_version": 1,
+  "phase": "5.2",
+  "jamendolyrics_training_excluded": true,
+  "external_supervision_count": 109,
+  "external_supervision_citations": {
+    "vocalset": "Wilkins, J., Seetharaman, P., Wahl, A., & Pardo, B. (2018). VocalSet: A Singing Voice Dataset. In Proc. 19th ISMIR Conference (pp. 468-474). DOI: 10.5281/zenodo.1193957",
+    "gtsinger": "Zhang, Y., Pan, C., Guo, W., Li, R., Zhu, Z., Wang, J., et al. (2024). GTSinger: A Global Multi-Technique Singing Corpus with Realistic Music Scores for All Singing Tasks. NeurIPS 2024 Datasets and Benchmarks Track (arXiv:2409.13832)."
+  },
+  "frozen_selector_bundle": {
+    "path": "evals/models/phase52_two_stage_selector_frozen.json",
+    "schema_version": 2,
+    "trained_parent_git_commit": "d8e582f",
+    "selector_pipeline_code_sha256": "69fcbb7f2516011b6730b04f8ad46fe766c4c81564f49902ef7a951a599f0c58",
+    "bundle_sha256": "c8212972a9fa4f182e91541fa2c0aea2cd0c88c40c80e218f7ad75052850b088",
+    "generator_config": {
+      "enable_41a_repetition": true,
+      "enable_41b_detached": true,
+      "enable_41c_changepoint": true,
+      "enable_41d_joint_boundary": true,
+      "enable_51a_musical_structure": true,
+      "enable_51b_coarse_phrase": true
+    }
+  },
+  "historical_phase425_bundle": {
+    "path": "evals/models/phase425_two_stage_selector_frozen.json",
+    "bundle_sha256": "cfec0cfded0649793571629ca2723bc3a975217cc6a31259f1664226c70061fe",
+    "selector_pipeline_code_sha256": "811aa22f1c0cf43557e15ef787f491c6504e037f2cbecaee1eaa5c974254ba43"
+  },
+  "loao5_41ad_baseline": {
+    "token_matched_1430": {
+      "song_count": 9,
+      "matched_words": 1430,
+      "hits_100ms": 1180,
+      "hits_200ms": 1266,
+      "pooled_pco_100ms": 82.52,
+      "pooled_pco_200ms": 88.53,
+      "macro_pco_100ms": 80.16,
+      "pooled_onset_mae_ms": 121.4,
+      "macro_onset_mae_ms": 130.2,
+      "catastrophic_gt_1000ms": 45,
+      "overlaps": 0,
+      "per_song": {
+        "Cameron Winter - Drinking Age": {
+          "matched_words": 78,
+          "hits_100ms": 60,
+          "hits_200ms": 65,
+          "pco_100ms": 76.92,
+          "onset_mae_ms": 197.9,
+          "catastrophic_gt_1000ms": 4
+        },
+        "Faye Wong - Eyes On Me": {
+          "matched_words": 281,
+          "hits_100ms": 251,
+          "hits_200ms": 268,
+          "pco_100ms": 89.32,
+          "onset_mae_ms": 43.5,
+          "catastrophic_gt_1000ms": 2
+        },
+        "ear - Real Life": {
+          "matched_words": 62,
+          "hits_100ms": 47,
+          "hits_200ms": 56,
+          "pco_100ms": 75.81,
+          "onset_mae_ms": 63.7,
+          "catastrophic_gt_1000ms": 0
+        },
+        "ear - The Most Dear and The Future": {
+          "matched_words": 61,
+          "hits_100ms": 48,
+          "hits_200ms": 56,
+          "pco_100ms": 78.69,
+          "onset_mae_ms": 64.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "Cameron Winter - The Rolling Stones": {
+          "matched_words": 199,
+          "hits_100ms": 182,
+          "hits_200ms": 189,
+          "pco_100ms": 91.46,
+          "onset_mae_ms": 40.3,
+          "catastrophic_gt_1000ms": 1
+        },
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": {
+          "matched_words": 274,
+          "hits_100ms": 246,
+          "hits_200ms": 254,
+          "pco_100ms": 89.78,
+          "onset_mae_ms": 106.1,
+          "catastrophic_gt_1000ms": 6
+        },
+        "Dean Blunt & Elias Rønnenfelt - 1": {
+          "matched_words": 129,
+          "hits_100ms": 89,
+          "hits_200ms": 101,
+          "pco_100ms": 68.99,
+          "onset_mae_ms": 335.5,
+          "catastrophic_gt_1000ms": 14
+        },
+        "Sweet Trip - Milk (2021 Remaster)": {
+          "matched_words": 158,
+          "hits_100ms": 136,
+          "hits_200ms": 140,
+          "pco_100ms": 86.08,
+          "onset_mae_ms": 82.8,
+          "catastrophic_gt_1000ms": 4
+        },
+        "Sweet Trip - Dsco": {
+          "matched_words": 188,
+          "hits_100ms": 121,
+          "hits_200ms": 137,
+          "pco_100ms": 64.36,
+          "onset_mae_ms": 237.3,
+          "catastrophic_gt_1000ms": 14
+        }
+      }
+    },
+    "strict_all_1439_summary": {
+      "track_count": 9,
+      "word_count": 1439,
+      "hits_100ms": 1186,
+      "catastrophic_gt_1000ms": 47,
+      "interpolated_words": 0,
+      "passed_integrity": false,
+      "overlaps": 0,
+      "macro": {
+        "pco_100ms": 80.04,
+        "pco_200ms": 87.46,
+        "pco_300ms": 89.9,
+        "median_ae_ms": 12.2,
+        "onset_mae_ms": 660.2,
+        "offset_mae_ms": 685.5
+      },
+      "pooled": {
+        "pco_100ms": 82.42,
+        "pco_200ms": 88.39,
+        "pco_300ms": 90.41,
+        "median_ae_ms": 0.0,
+        "onset_mae_ms": 125.7,
+        "offset_mae_ms": 145.0
+      }
+    },
+    "chosen_source_totals": {
+      "anchored": 131,
+      "cold": 116,
+      "joint_boundary": 2,
+      "repetition_dtw": 2,
+      "voicing_changepoint": 1
+    },
+    "generated_source_totals": {
+      "cold": 252,
+      "anchored": 252,
+      "voicing_changepoint": 162,
+      "joint_boundary": 349,
+      "repetition_dtw": 54,
+      "detached_island": 4
+    }
+  },
+  "loao5_phase52": {
+    "token_matched_1430": {
+      "song_count": 9,
+      "matched_words": 1430,
+      "hits_100ms": 1201,
+      "hits_200ms": 1292,
+      "pooled_pco_100ms": 83.99,
+      "pooled_pco_200ms": 90.35,
+      "macro_pco_100ms": 81.41,
+      "pooled_onset_mae_ms": 100.9,
+      "macro_onset_mae_ms": 113.5,
+      "catastrophic_gt_1000ms": 32,
+      "overlaps": 0,
+      "per_song": {
+        "Cameron Winter - Drinking Age": {
+          "matched_words": 78,
+          "hits_100ms": 60,
+          "hits_200ms": 65,
+          "pco_100ms": 76.92,
+          "onset_mae_ms": 197.9,
+          "catastrophic_gt_1000ms": 4
+        },
+        "Faye Wong - Eyes On Me": {
+          "matched_words": 281,
+          "hits_100ms": 250,
+          "hits_200ms": 268,
+          "pco_100ms": 88.97,
+          "onset_mae_ms": 33.0,
+          "catastrophic_gt_1000ms": 0
+        },
+        "ear - Real Life": {
+          "matched_words": 62,
+          "hits_100ms": 47,
+          "hits_200ms": 56,
+          "pco_100ms": 75.81,
+          "onset_mae_ms": 63.7,
+          "catastrophic_gt_1000ms": 0
+        },
+        "ear - The Most Dear and The Future": {
+          "matched_words": 61,
+          "hits_100ms": 48,
+          "hits_200ms": 56,
+          "pco_100ms": 78.69,
+          "onset_mae_ms": 64.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "Cameron Winter - The Rolling Stones": {
+          "matched_words": 199,
+          "hits_100ms": 184,
+          "hits_200ms": 189,
+          "pco_100ms": 92.46,
+          "onset_mae_ms": 37.7,
+          "catastrophic_gt_1000ms": 1
+        },
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": {
+          "matched_words": 274,
+          "hits_100ms": 246,
+          "hits_200ms": 254,
+          "pco_100ms": 89.78,
+          "onset_mae_ms": 106.1,
+          "catastrophic_gt_1000ms": 6
+        },
+        "Dean Blunt & Elias Rønnenfelt - 1": {
+          "matched_words": 129,
+          "hits_100ms": 89,
+          "hits_200ms": 101,
+          "pco_100ms": 68.99,
+          "onset_mae_ms": 335.5,
+          "catastrophic_gt_1000ms": 14
+        },
+        "Sweet Trip - Milk (2021 Remaster)": {
+          "matched_words": 158,
+          "hits_100ms": 136,
+          "hits_200ms": 140,
+          "pco_100ms": 86.08,
+          "onset_mae_ms": 82.8,
+          "catastrophic_gt_1000ms": 4
+        },
+        "Sweet Trip - Dsco": {
+          "matched_words": 188,
+          "hits_100ms": 141,
+          "hits_200ms": 163,
+          "pco_100ms": 75.0,
+          "onset_mae_ms": 100.0,
+          "catastrophic_gt_1000ms": 3
+        }
+      }
+    },
+    "pco_first_oracle_1430": {
+      "song_count": 9,
+      "matched_words": 1430,
+      "hits_100ms": 1258,
+      "hits_200ms": 1322,
+      "pooled_pco_100ms": 87.97,
+      "pooled_pco_200ms": 92.45,
+      "macro_pco_100ms": 85.79,
+      "pooled_onset_mae_ms": 60.7,
+      "macro_onset_mae_ms": 69.0,
+      "catastrophic_gt_1000ms": 12,
+      "overlaps": 0,
+      "per_song": {
+        "Cameron Winter - Drinking Age": {
+          "matched_words": 78,
+          "hits_100ms": 63,
+          "hits_200ms": 67,
+          "pco_100ms": 80.77,
+          "onset_mae_ms": 109.9,
+          "catastrophic_gt_1000ms": 2
+        },
+        "Faye Wong - Eyes On Me": {
+          "matched_words": 281,
+          "hits_100ms": 268,
+          "hits_200ms": 274,
+          "pco_100ms": 95.37,
+          "onset_mae_ms": 18.6,
+          "catastrophic_gt_1000ms": 0
+        },
+        "ear - Real Life": {
+          "matched_words": 62,
+          "hits_100ms": 52,
+          "hits_200ms": 59,
+          "pco_100ms": 83.87,
+          "onset_mae_ms": 41.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "ear - The Most Dear and The Future": {
+          "matched_words": 61,
+          "hits_100ms": 51,
+          "hits_200ms": 56,
+          "pco_100ms": 83.61,
+          "onset_mae_ms": 58.4,
+          "catastrophic_gt_1000ms": 0
+        },
+        "Cameron Winter - The Rolling Stones": {
+          "matched_words": 199,
+          "hits_100ms": 187,
+          "hits_200ms": 191,
+          "pco_100ms": 93.97,
+          "onset_mae_ms": 29.3,
+          "catastrophic_gt_1000ms": 0
+        },
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": {
+          "matched_words": 274,
+          "hits_100ms": 250,
+          "hits_200ms": 257,
+          "pco_100ms": 91.24,
+          "onset_mae_ms": 61.8,
+          "catastrophic_gt_1000ms": 3
+        },
+        "Dean Blunt & Elias Rønnenfelt - 1": {
+          "matched_words": 129,
+          "hits_100ms": 96,
+          "hits_200ms": 102,
+          "pco_100ms": 74.42,
+          "onset_mae_ms": 186.0,
+          "catastrophic_gt_1000ms": 6
+        },
+        "Sweet Trip - Milk (2021 Remaster)": {
+          "matched_words": 158,
+          "hits_100ms": 139,
+          "hits_200ms": 144,
+          "pco_100ms": 87.97,
+          "onset_mae_ms": 51.0,
+          "catastrophic_gt_1000ms": 1
+        },
+        "Sweet Trip - Dsco": {
+          "matched_words": 188,
+          "hits_100ms": 152,
+          "hits_200ms": 172,
+          "pco_100ms": 80.85,
+          "onset_mae_ms": 64.1,
+          "catastrophic_gt_1000ms": 0
+        }
+      }
+    },
+    "strict_all_1439_summary": {
+      "track_count": 9,
+      "word_count": 1439,
+      "hits_100ms": 1207,
+      "catastrophic_gt_1000ms": 34,
+      "interpolated_words": 0,
+      "passed_integrity": false,
+      "overlaps": 0,
+      "macro": {
+        "pco_100ms": 81.3,
+        "pco_200ms": 88.99,
+        "pco_300ms": 91.44,
+        "median_ae_ms": 12.2,
+        "onset_mae_ms": 643.4,
+        "offset_mae_ms": 669.5
+      },
+      "pooled": {
+        "pco_100ms": 83.88,
+        "pco_200ms": 90.2,
+        "pco_300ms": 92.29,
+        "median_ae_ms": 0.0,
+        "onset_mae_ms": 105.3,
+        "offset_mae_ms": 126.3
+      }
+    },
+    "chosen_source_totals": {
+      "anchored": 131,
+      "cold": 108,
+      "coarse_phrase": 1,
+      "joint_boundary": 2,
+      "repetition_dtw": 1,
+      "voicing_changepoint": 1,
+      "periodic_structure": 8
+    },
+    "generated_source_totals": {
+      "cold": 252,
+      "anchored": 252,
+      "voicing_changepoint": 162,
+      "joint_boundary": 349,
+      "repetition_dtw": 54,
+      "coarse_phrase": 56,
+      "detached_island": 4,
+      "periodic_structure": 8
+    },
+    "per_track_sources": {
+      "Cameron Winter - Drinking Age": {
+        "anchored": 15,
+        "cold": 4
+      },
+      "Faye Wong - Eyes On Me": {
+        "anchored": 38,
+        "cold": 9,
+        "coarse_phrase": 1
+      },
+      "ear - Real Life": {
+        "anchored": 16,
+        "cold": 1
+      },
+      "ear - The Most Dear and The Future": {
+        "anchored": 9,
+        "cold": 5,
+        "joint_boundary": 2
+      },
+      "Cameron Winter - The Rolling Stones": {
+        "anchored": 25,
+        "cold": 6,
+        "repetition_dtw": 1
+      },
+      "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": {
+        "anchored": 28,
+        "cold": 5,
+        "voicing_changepoint": 1
+      },
+      "Dean Blunt & Elias Rønnenfelt - 1": {
+        "cold": 21
+      },
+      "Sweet Trip - Milk (2021 Remaster)": {
+        "cold": 37
+      },
+      "Sweet Trip - Dsco": {
+        "cold": 20,
+        "periodic_structure": 8
+      }
+    },
+    "survival_funnel": [
+      {
+        "stage_id": "base_2cand",
+        "stage_label": "0. Base (`COLD + ANCHORED`)",
+        "surviving_total_candidates": 418,
+        "surviving_generated_alternatives": 0,
+        "surviving_by_source": {
+          "cold": 252,
+          "anchored": 166
+        },
+        "pco_first_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1204,
+          "catastrophic_gt_1000ms": 43,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 81.16,
+            "pco_200ms": 87.79,
+            "pco_300ms": 90.27,
+            "median_ae_ms": 10.0,
+            "onset_mae_ms": 652.6,
+            "offset_mae_ms": 674.9
+          },
+          "pooled": {
+            "pco_100ms": 83.67,
+            "pco_200ms": 88.81,
+            "pco_300ms": 90.9,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 114.4,
+            "offset_mae_ms": 131.5
+          }
+        },
+        "mae_balanced_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1204,
+          "catastrophic_gt_1000ms": 43,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 81.16,
+            "pco_200ms": 87.79,
+            "pco_300ms": 90.27,
+            "median_ae_ms": 10.0,
+            "onset_mae_ms": 652.6,
+            "offset_mae_ms": 674.9
+          },
+          "pooled": {
+            "pco_100ms": 83.67,
+            "pco_200ms": 88.81,
+            "pco_300ms": 90.9,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 114.4,
+            "offset_mae_ms": 131.5
+          }
+        }
+      },
+      {
+        "stage_id": "all_generated",
+        "stage_label": "1. All Generated Candidates",
+        "surviving_total_candidates": 1051,
+        "surviving_generated_alternatives": 633,
+        "surviving_by_source": {
+          "cold": 252,
+          "anchored": 166,
+          "voicing_changepoint": 162,
+          "joint_boundary": 349,
+          "repetition_dtw": 54,
+          "coarse_phrase": 56,
+          "detached_island": 4,
+          "periodic_structure": 8
+        },
+        "pco_first_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1264,
+          "catastrophic_gt_1000ms": 14,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 85.67,
+            "pco_200ms": 91.18,
+            "pco_300ms": 93.76,
+            "median_ae_ms": 11.1,
+            "onset_mae_ms": 599.1,
+            "offset_mae_ms": 628.4
+          },
+          "pooled": {
+            "pco_100ms": 87.84,
+            "pco_200ms": 92.29,
+            "pco_300ms": 94.58,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 65.3,
+            "offset_mae_ms": 91.3
+          }
+        },
+        "mae_balanced_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1264,
+          "catastrophic_gt_1000ms": 14,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 85.67,
+            "pco_200ms": 91.18,
+            "pco_300ms": 93.76,
+            "median_ae_ms": 11.1,
+            "onset_mae_ms": 599.1,
+            "offset_mae_ms": 628.4
+          },
+          "pooled": {
+            "pco_100ms": 87.84,
+            "pco_200ms": 92.29,
+            "pco_300ms": 94.58,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 65.3,
+            "offset_mae_ms": 91.3
+          }
+        }
+      },
+      {
+        "stage_id": "after_parent_restriction",
+        "stage_label": "2. After Out-of-Fold Parent Restriction",
+        "surviving_total_candidates": 885,
+        "surviving_generated_alternatives": 467,
+        "surviving_by_source": {
+          "cold": 252,
+          "anchored": 166,
+          "voicing_changepoint": 102,
+          "joint_boundary": 246,
+          "repetition_dtw": 54,
+          "coarse_phrase": 56,
+          "detached_island": 1,
+          "periodic_structure": 8
+        },
+        "pco_first_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1262,
+          "catastrophic_gt_1000ms": 15,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 85.58,
+            "pco_200ms": 91.13,
+            "pco_300ms": 93.71,
+            "median_ae_ms": 11.1,
+            "onset_mae_ms": 599.9,
+            "offset_mae_ms": 627.5
+          },
+          "pooled": {
+            "pco_100ms": 87.7,
+            "pco_200ms": 92.22,
+            "pco_300ms": 94.51,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 66.6,
+            "offset_mae_ms": 89.4
+          }
+        },
+        "mae_balanced_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1262,
+          "catastrophic_gt_1000ms": 15,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 85.58,
+            "pco_200ms": 91.13,
+            "pco_300ms": 93.71,
+            "median_ae_ms": 11.1,
+            "onset_mae_ms": 599.9,
+            "offset_mae_ms": 627.5
+          },
+          "pooled": {
+            "pco_100ms": 87.7,
+            "pco_200ms": 92.22,
+            "pco_300ms": 94.51,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 66.6,
+            "offset_mae_ms": 89.4
+          }
+        }
+      },
+      {
+        "stage_id": "after_dual_risk_gate",
+        "stage_label": "3. After Dual-Head Risk Gate (`Macro + 100ms`)",
+        "surviving_total_candidates": 649,
+        "surviving_generated_alternatives": 231,
+        "surviving_by_source": {
+          "cold": 252,
+          "anchored": 166,
+          "joint_boundary": 136,
+          "voicing_changepoint": 36,
+          "repetition_dtw": 39,
+          "coarse_phrase": 11,
+          "detached_island": 1,
+          "periodic_structure": 8
+        },
+        "pco_first_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1253,
+          "catastrophic_gt_1000ms": 24,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 84.79,
+            "pco_200ms": 90.67,
+            "pco_300ms": 93.17,
+            "median_ae_ms": 8.9,
+            "onset_mae_ms": 622.1,
+            "offset_mae_ms": 649.5
+          },
+          "pooled": {
+            "pco_100ms": 87.07,
+            "pco_200ms": 91.87,
+            "pco_300ms": 94.09,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 83.0,
+            "offset_mae_ms": 106.0
+          }
+        },
+        "mae_balanced_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1253,
+          "catastrophic_gt_1000ms": 24,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 84.79,
+            "pco_200ms": 90.67,
+            "pco_300ms": 93.17,
+            "median_ae_ms": 8.9,
+            "onset_mae_ms": 622.1,
+            "offset_mae_ms": 649.5
+          },
+          "pooled": {
+            "pco_100ms": 87.07,
+            "pco_200ms": 91.87,
+            "pco_300ms": 94.09,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 83.0,
+            "offset_mae_ms": 106.0
+          }
+        }
+      },
+      {
+        "stage_id": "actual_viterbi_selection",
+        "stage_label": "4. Actual Global Viterbi Selection",
+        "surviving_total_candidates": 252,
+        "surviving_generated_alternatives": 13,
+        "surviving_by_source": {
+          "anchored": 131,
+          "cold": 108,
+          "coarse_phrase": 1,
+          "joint_boundary": 2,
+          "repetition_dtw": 1,
+          "voicing_changepoint": 1,
+          "periodic_structure": 8
+        },
+        "pco_first_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1207,
+          "catastrophic_gt_1000ms": 34,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 81.3,
+            "pco_200ms": 88.99,
+            "pco_300ms": 91.44,
+            "median_ae_ms": 12.2,
+            "onset_mae_ms": 643.4,
+            "offset_mae_ms": 669.5
+          },
+          "pooled": {
+            "pco_100ms": 83.88,
+            "pco_200ms": 90.2,
+            "pco_300ms": 92.29,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 105.3,
+            "offset_mae_ms": 126.3
+          }
+        },
+        "mae_balanced_recoverable": {
+          "track_count": 9,
+          "word_count": 1439,
+          "hits_100ms": 1207,
+          "catastrophic_gt_1000ms": 34,
+          "interpolated_words": 0,
+          "passed_integrity": false,
+          "overlaps": 0,
+          "macro": {
+            "pco_100ms": 81.3,
+            "pco_200ms": 88.99,
+            "pco_300ms": 91.44,
+            "median_ae_ms": 12.2,
+            "onset_mae_ms": 643.4,
+            "offset_mae_ms": 669.5
+          },
+          "pooled": {
+            "pco_100ms": 83.88,
+            "pco_200ms": 90.2,
+            "pco_300ms": 92.29,
+            "median_ae_ms": 0.0,
+            "onset_mae_ms": 105.3,
+            "offset_mae_ms": 126.3
+          }
+        }
+      }
+    ]
+  },
+  "audit_verifications": {
+    "training_vs_inference_disagreement_mismatches": 0,
+    "real_life_l13_verified_s": 97.92,
+    "real_life_l13_selected_s": 97.92,
+    "real_life_l13_error_ms": 0.0,
+    "most_dear_l1_verified_s": 24.72,
+    "most_dear_l1_selected_s": 24.84,
+    "most_dear_l1_error_ms": 120.0,
+    "dsco_periodic_bars_selected_loao": 8,
+    "dsco_all_8_seeds_hits_100ms": {
+      "P21": "35/35",
+      "P22": "35/35",
+      "P23": "35/35",
+      "P24": "35/35",
+      "P25": "35/35",
+      "P26": "35/35",
+      "P27": "35/35",
+      "P28": "35/35"
+    },
+    "p1b2_coarse_candidates_9songs": 56
+  },
+  "jamendolyrics_external_readonly": {
+    "plain_cold": {
+      "song_count": 20,
+      "matched_words": 5693,
+      "hits_100ms": 3792,
+      "hits_200ms": 4393,
+      "pooled_pco_100ms": 66.61,
+      "pooled_pco_200ms": 77.16,
+      "macro_pco_100ms": 64.71,
+      "pooled_onset_mae_ms": 671.8,
+      "macro_onset_mae_ms": 753.8,
+      "catastrophic_gt_1000ms": 703,
+      "overlaps": 0,
+      "per_song": {
+        "Avercage - Embers": {
+          "matched_words": 189,
+          "hits_100ms": 46,
+          "hits_200ms": 68,
+          "pco_100ms": 24.34,
+          "onset_mae_ms": 2111.8,
+          "catastrophic_gt_1000ms": 96
+        },
+        "Colour Out - Falling Star": {
+          "matched_words": 224,
+          "hits_100ms": 113,
+          "hits_200ms": 181,
+          "pco_100ms": 50.45,
+          "onset_mae_ms": 502.8,
+          "catastrophic_gt_1000ms": 14
+        },
+        "Cortez - Feel (Stripped)": {
+          "matched_words": 355,
+          "hits_100ms": 259,
+          "hits_200ms": 308,
+          "pco_100ms": 72.96,
+          "onset_mae_ms": 113.0,
+          "catastrophic_gt_1000ms": 6
+        },
+        "Explosive ear candy - Like The Sun": {
+          "matched_words": 265,
+          "hits_100ms": 197,
+          "hits_200ms": 224,
+          "pco_100ms": 74.34,
+          "onset_mae_ms": 888.1,
+          "catastrophic_gt_1000ms": 29
+        },
+        "HILA - Give Me The Same": {
+          "matched_words": 322,
+          "hits_100ms": 176,
+          "hits_200ms": 220,
+          "pco_100ms": 54.66,
+          "onset_mae_ms": 609.0,
+          "catastrophic_gt_1000ms": 57
+        },
+        "Jason Miller - Crowdpleaser": {
+          "matched_words": 521,
+          "hits_100ms": 456,
+          "hits_200ms": 504,
+          "pco_100ms": 87.52,
+          "onset_mae_ms": 54.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "KINEMATIC - Peyote": {
+          "matched_words": 147,
+          "hits_100ms": 98,
+          "hits_200ms": 133,
+          "pco_100ms": 66.67,
+          "onset_mae_ms": 105.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "LUNABLIND - Vision": {
+          "matched_words": 288,
+          "hits_100ms": 213,
+          "hits_200ms": 236,
+          "pco_100ms": 73.96,
+          "onset_mae_ms": 384.0,
+          "catastrophic_gt_1000ms": 34
+        },
+        "Lower Loveday - Is It Right?": {
+          "matched_words": 212,
+          "hits_100ms": 152,
+          "hits_200ms": 179,
+          "pco_100ms": 71.7,
+          "onset_mae_ms": 205.7,
+          "catastrophic_gt_1000ms": 12
+        },
+        "Moon I mean - Wrong Concept": {
+          "matched_words": 272,
+          "hits_100ms": 77,
+          "hits_200ms": 96,
+          "pco_100ms": 28.31,
+          "onset_mae_ms": 1586.7,
+          "catastrophic_gt_1000ms": 113
+        },
+        "Pure Mids - The Leader": {
+          "matched_words": 114,
+          "hits_100ms": 59,
+          "hits_200ms": 64,
+          "pco_100ms": 51.75,
+          "onset_mae_ms": 4075.7,
+          "catastrophic_gt_1000ms": 39
+        },
+        "Quentin Hannappe - Keep On": {
+          "matched_words": 175,
+          "hits_100ms": 162,
+          "hits_200ms": 171,
+          "pco_100ms": 92.57,
+          "onset_mae_ms": 49.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "Ridgway - Fire Inside": {
+          "matched_words": 304,
+          "hits_100ms": 174,
+          "hits_200ms": 197,
+          "pco_100ms": 57.24,
+          "onset_mae_ms": 1152.5,
+          "catastrophic_gt_1000ms": 64
+        },
+        "Rxbyn - Bad Side": {
+          "matched_words": 440,
+          "hits_100ms": 289,
+          "hits_200ms": 332,
+          "pco_100ms": 65.68,
+          "onset_mae_ms": 269.0,
+          "catastrophic_gt_1000ms": 38
+        },
+        "Slingshot miracle - Whistler": {
+          "matched_words": 162,
+          "hits_100ms": 117,
+          "hits_200ms": 140,
+          "pco_100ms": 72.22,
+          "onset_mae_ms": 258.0,
+          "catastrophic_gt_1000ms": 9
+        },
+        "Songwriterz - Back In Time": {
+          "matched_words": 238,
+          "hits_100ms": 153,
+          "hits_200ms": 194,
+          "pco_100ms": 64.29,
+          "onset_mae_ms": 230.3,
+          "catastrophic_gt_1000ms": 16
+        },
+        "The.Madpix.Project - One Way Street": {
+          "matched_words": 183,
+          "hits_100ms": 141,
+          "hits_200ms": 168,
+          "pco_100ms": 77.05,
+          "onset_mae_ms": 71.7,
+          "catastrophic_gt_1000ms": 0
+        },
+        "The RINN - Voices": {
+          "matched_words": 203,
+          "hits_100ms": 134,
+          "hits_200ms": 150,
+          "pco_100ms": 66.01,
+          "onset_mae_ms": 184.8,
+          "catastrophic_gt_1000ms": 6
+        },
+        "Tom Orlando - The One (feat Tina G)": {
+          "matched_words": 498,
+          "hits_100ms": 313,
+          "hits_200ms": 340,
+          "pco_100ms": 62.85,
+          "onset_mae_ms": 2042.1,
+          "catastrophic_gt_1000ms": 139
+        },
+        "Wordsmith - The statement": {
+          "matched_words": 581,
+          "hits_100ms": 463,
+          "hits_200ms": 488,
+          "pco_100ms": 79.69,
+          "onset_mae_ms": 180.6,
+          "catastrophic_gt_1000ms": 31
+        }
+      }
+    },
+    "phase425_frozen_selector": {
+      "song_count": 20,
+      "matched_words": 5693,
+      "hits_100ms": 3795,
+      "hits_200ms": 4397,
+      "pooled_pco_100ms": 66.66,
+      "pooled_pco_200ms": 77.24,
+      "macro_pco_100ms": 64.79,
+      "pooled_onset_mae_ms": 668.7,
+      "macro_onset_mae_ms": 751.0,
+      "catastrophic_gt_1000ms": 699,
+      "overlaps": 0,
+      "per_song": {
+        "Avercage - Embers": {
+          "matched_words": 189,
+          "hits_100ms": 46,
+          "hits_200ms": 68,
+          "pco_100ms": 24.34,
+          "onset_mae_ms": 2111.8,
+          "catastrophic_gt_1000ms": 96
+        },
+        "Colour Out - Falling Star": {
+          "matched_words": 224,
+          "hits_100ms": 113,
+          "hits_200ms": 181,
+          "pco_100ms": 50.45,
+          "onset_mae_ms": 502.8,
+          "catastrophic_gt_1000ms": 14
+        },
+        "Cortez - Feel (Stripped)": {
+          "matched_words": 355,
+          "hits_100ms": 259,
+          "hits_200ms": 308,
+          "pco_100ms": 72.96,
+          "onset_mae_ms": 113.0,
+          "catastrophic_gt_1000ms": 6
+        },
+        "Explosive ear candy - Like The Sun": {
+          "matched_words": 265,
+          "hits_100ms": 197,
+          "hits_200ms": 224,
+          "pco_100ms": 74.34,
+          "onset_mae_ms": 888.1,
+          "catastrophic_gt_1000ms": 29
+        },
+        "HILA - Give Me The Same": {
+          "matched_words": 322,
+          "hits_100ms": 176,
+          "hits_200ms": 220,
+          "pco_100ms": 54.66,
+          "onset_mae_ms": 609.0,
+          "catastrophic_gt_1000ms": 57
+        },
+        "Jason Miller - Crowdpleaser": {
+          "matched_words": 521,
+          "hits_100ms": 456,
+          "hits_200ms": 504,
+          "pco_100ms": 87.52,
+          "onset_mae_ms": 54.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "KINEMATIC - Peyote": {
+          "matched_words": 147,
+          "hits_100ms": 99,
+          "hits_200ms": 134,
+          "pco_100ms": 67.35,
+          "onset_mae_ms": 102.3,
+          "catastrophic_gt_1000ms": 0
+        },
+        "LUNABLIND - Vision": {
+          "matched_words": 288,
+          "hits_100ms": 213,
+          "hits_200ms": 236,
+          "pco_100ms": 73.96,
+          "onset_mae_ms": 376.2,
+          "catastrophic_gt_1000ms": 34
+        },
+        "Lower Loveday - Is It Right?": {
+          "matched_words": 212,
+          "hits_100ms": 154,
+          "hits_200ms": 181,
+          "pco_100ms": 72.64,
+          "onset_mae_ms": 199.2,
+          "catastrophic_gt_1000ms": 11
+        },
+        "Moon I mean - Wrong Concept": {
+          "matched_words": 272,
+          "hits_100ms": 77,
+          "hits_200ms": 96,
+          "pco_100ms": 28.31,
+          "onset_mae_ms": 1561.4,
+          "catastrophic_gt_1000ms": 113
+        },
+        "Pure Mids - The Leader": {
+          "matched_words": 114,
+          "hits_100ms": 59,
+          "hits_200ms": 64,
+          "pco_100ms": 51.75,
+          "onset_mae_ms": 4075.7,
+          "catastrophic_gt_1000ms": 39
+        },
+        "Quentin Hannappe - Keep On": {
+          "matched_words": 175,
+          "hits_100ms": 162,
+          "hits_200ms": 172,
+          "pco_100ms": 92.57,
+          "onset_mae_ms": 48.5,
+          "catastrophic_gt_1000ms": 0
+        },
+        "Ridgway - Fire Inside": {
+          "matched_words": 304,
+          "hits_100ms": 174,
+          "hits_200ms": 197,
+          "pco_100ms": 57.24,
+          "onset_mae_ms": 1152.5,
+          "catastrophic_gt_1000ms": 64
+        },
+        "Rxbyn - Bad Side": {
+          "matched_words": 440,
+          "hits_100ms": 289,
+          "hits_200ms": 332,
+          "pco_100ms": 65.68,
+          "onset_mae_ms": 269.0,
+          "catastrophic_gt_1000ms": 38
+        },
+        "Slingshot miracle - Whistler": {
+          "matched_words": 162,
+          "hits_100ms": 117,
+          "hits_200ms": 140,
+          "pco_100ms": 72.22,
+          "onset_mae_ms": 258.0,
+          "catastrophic_gt_1000ms": 9
+        },
+        "Songwriterz - Back In Time": {
+          "matched_words": 238,
+          "hits_100ms": 153,
+          "hits_200ms": 194,
+          "pco_100ms": 64.29,
+          "onset_mae_ms": 230.3,
+          "catastrophic_gt_1000ms": 16
+        },
+        "The.Madpix.Project - One Way Street": {
+          "matched_words": 183,
+          "hits_100ms": 141,
+          "hits_200ms": 168,
+          "pco_100ms": 77.05,
+          "onset_mae_ms": 71.7,
+          "catastrophic_gt_1000ms": 0
+        },
+        "The RINN - Voices": {
+          "matched_words": 203,
+          "hits_100ms": 134,
+          "hits_200ms": 150,
+          "pco_100ms": 66.01,
+          "onset_mae_ms": 184.8,
+          "catastrophic_gt_1000ms": 6
+        },
+        "Tom Orlando - The One (feat Tina G)": {
+          "matched_words": 498,
+          "hits_100ms": 313,
+          "hits_200ms": 340,
+          "pco_100ms": 62.85,
+          "onset_mae_ms": 2031.7,
+          "catastrophic_gt_1000ms": 136
+        },
+        "Wordsmith - The statement": {
+          "matched_words": 581,
+          "hits_100ms": 463,
+          "hits_200ms": 488,
+          "pco_100ms": 79.69,
+          "onset_mae_ms": 179.3,
+          "catastrophic_gt_1000ms": 31
+        }
+      }
+    },
+    "phase52_frozen_selector": {
+      "song_count": 20,
+      "matched_words": 5693,
+      "hits_100ms": 3794,
+      "hits_200ms": 4395,
+      "pooled_pco_100ms": 66.64,
+      "pooled_pco_200ms": 77.2,
+      "macro_pco_100ms": 64.76,
+      "pooled_onset_mae_ms": 668.9,
+      "macro_onset_mae_ms": 751.2,
+      "catastrophic_gt_1000ms": 699,
+      "overlaps": 0,
+      "per_song": {
+        "Avercage - Embers": {
+          "matched_words": 189,
+          "hits_100ms": 46,
+          "hits_200ms": 68,
+          "pco_100ms": 24.34,
+          "onset_mae_ms": 2111.8,
+          "catastrophic_gt_1000ms": 96
+        },
+        "Colour Out - Falling Star": {
+          "matched_words": 224,
+          "hits_100ms": 113,
+          "hits_200ms": 181,
+          "pco_100ms": 50.45,
+          "onset_mae_ms": 502.8,
+          "catastrophic_gt_1000ms": 14
+        },
+        "Cortez - Feel (Stripped)": {
+          "matched_words": 355,
+          "hits_100ms": 259,
+          "hits_200ms": 308,
+          "pco_100ms": 72.96,
+          "onset_mae_ms": 113.0,
+          "catastrophic_gt_1000ms": 6
+        },
+        "Explosive ear candy - Like The Sun": {
+          "matched_words": 265,
+          "hits_100ms": 197,
+          "hits_200ms": 224,
+          "pco_100ms": 74.34,
+          "onset_mae_ms": 888.1,
+          "catastrophic_gt_1000ms": 29
+        },
+        "HILA - Give Me The Same": {
+          "matched_words": 322,
+          "hits_100ms": 176,
+          "hits_200ms": 220,
+          "pco_100ms": 54.66,
+          "onset_mae_ms": 609.0,
+          "catastrophic_gt_1000ms": 57
+        },
+        "Jason Miller - Crowdpleaser": {
+          "matched_words": 521,
+          "hits_100ms": 456,
+          "hits_200ms": 504,
+          "pco_100ms": 87.52,
+          "onset_mae_ms": 54.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "KINEMATIC - Peyote": {
+          "matched_words": 147,
+          "hits_100ms": 98,
+          "hits_200ms": 133,
+          "pco_100ms": 66.67,
+          "onset_mae_ms": 105.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "LUNABLIND - Vision": {
+          "matched_words": 288,
+          "hits_100ms": 213,
+          "hits_200ms": 236,
+          "pco_100ms": 73.96,
+          "onset_mae_ms": 376.2,
+          "catastrophic_gt_1000ms": 34
+        },
+        "Lower Loveday - Is It Right?": {
+          "matched_words": 212,
+          "hits_100ms": 154,
+          "hits_200ms": 181,
+          "pco_100ms": 72.64,
+          "onset_mae_ms": 199.2,
+          "catastrophic_gt_1000ms": 11
+        },
+        "Moon I mean - Wrong Concept": {
+          "matched_words": 272,
+          "hits_100ms": 77,
+          "hits_200ms": 96,
+          "pco_100ms": 28.31,
+          "onset_mae_ms": 1561.4,
+          "catastrophic_gt_1000ms": 113
+        },
+        "Pure Mids - The Leader": {
+          "matched_words": 114,
+          "hits_100ms": 59,
+          "hits_200ms": 64,
+          "pco_100ms": 51.75,
+          "onset_mae_ms": 4075.7,
+          "catastrophic_gt_1000ms": 39
+        },
+        "Quentin Hannappe - Keep On": {
+          "matched_words": 175,
+          "hits_100ms": 162,
+          "hits_200ms": 171,
+          "pco_100ms": 92.57,
+          "onset_mae_ms": 49.8,
+          "catastrophic_gt_1000ms": 0
+        },
+        "Ridgway - Fire Inside": {
+          "matched_words": 304,
+          "hits_100ms": 174,
+          "hits_200ms": 197,
+          "pco_100ms": 57.24,
+          "onset_mae_ms": 1150.5,
+          "catastrophic_gt_1000ms": 64
+        },
+        "Rxbyn - Bad Side": {
+          "matched_words": 440,
+          "hits_100ms": 289,
+          "hits_200ms": 332,
+          "pco_100ms": 65.68,
+          "onset_mae_ms": 269.0,
+          "catastrophic_gt_1000ms": 38
+        },
+        "Slingshot miracle - Whistler": {
+          "matched_words": 162,
+          "hits_100ms": 117,
+          "hits_200ms": 140,
+          "pco_100ms": 72.22,
+          "onset_mae_ms": 258.0,
+          "catastrophic_gt_1000ms": 9
+        },
+        "Songwriterz - Back In Time": {
+          "matched_words": 238,
+          "hits_100ms": 153,
+          "hits_200ms": 194,
+          "pco_100ms": 64.29,
+          "onset_mae_ms": 230.3,
+          "catastrophic_gt_1000ms": 16
+        },
+        "The.Madpix.Project - One Way Street": {
+          "matched_words": 183,
+          "hits_100ms": 141,
+          "hits_200ms": 168,
+          "pco_100ms": 77.05,
+          "onset_mae_ms": 71.7,
+          "catastrophic_gt_1000ms": 0
+        },
+        "The RINN - Voices": {
+          "matched_words": 203,
+          "hits_100ms": 134,
+          "hits_200ms": 150,
+          "pco_100ms": 66.01,
+          "onset_mae_ms": 184.8,
+          "catastrophic_gt_1000ms": 6
+        },
+        "Tom Orlando - The One (feat Tina G)": {
+          "matched_words": 498,
+          "hits_100ms": 313,
+          "hits_200ms": 340,
+          "pco_100ms": 62.85,
+          "onset_mae_ms": 2031.7,
+          "catastrophic_gt_1000ms": 136
+        },
+        "Wordsmith - The statement": {
+          "matched_words": 581,
+          "hits_100ms": 463,
+          "hits_200ms": 488,
+          "pco_100ms": 79.69,
+          "onset_mae_ms": 180.6,
+          "catastrophic_gt_1000ms": 31
+        }
+      }
+    },
+    "phase425_chosen_sources": {
+      "cold": 861,
+      "detached_island": 2,
+      "repetition_dtw": 4,
+      "joint_boundary": 1
+    },
+    "phase52_chosen_sources": {
+      "cold": 863,
+      "repetition_dtw": 5
+    }
+  }
+}
