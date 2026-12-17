@@ -354,11 +354,18 @@ def test_committed_phase56_ledger_audio_parity_and_frozen_bundle_integrity() -> 
     Markdown parity, historical Phase 5.3 control, 0 authentic rest erasures, and frozen bundle SHAs.
     """
     assert Config().align.use_selector is False
-    assert Config().align.selector_model == "evals/models/phase54_two_stage_selector_frozen.json"
+    assert Config().align.selector_model in (
+        "evals/models/phase54_two_stage_selector_frozen.json",
+        "evals/models/phase591_two_stage_selector_frozen.json",
+    )
 
+    _act_b, _act_sha = FrozenSelectorBundle.load(
+        REPO_ROOT / Config().align.selector_model,
+        verify_code_sha=True,
+    )
     _b54, _sha54 = FrozenSelectorBundle.load(
         REPO_ROOT / "evals" / "models" / "phase54_two_stage_selector_frozen.json",
-        verify_code_sha=True,
+        verify_code_sha=False,
     )
     _b425, sha425 = FrozenSelectorBundle.load(
         REPO_ROOT / "evals" / "models" / "phase425_two_stage_selector_frozen.json",

@@ -147,7 +147,7 @@ class AlignConfig(BaseModel):
     """Seconds of grace around vocal activity, kept tight so reverb tails don't drag highlights."""
     use_selector: bool = False
     """Run the frozen multi-candidate two-stage selector (Cold + Anchored + SwiftF0 + 4.1A-D + P1A + P1B.2 + P2 Consensus + Dual-Head Viterbi)."""
-    selector_model: str = "evals/models/phase54_two_stage_selector_frozen.json"
+    selector_model: str = "evals/models/phase591_two_stage_selector_frozen.json"
     """Path to the SHA-256-verified FrozenSelectorBundle v2 JSON used when `use_selector=True`."""
     use_phrase_repair: bool = False
     """Run Phase 5.7 connected mandatory-LCS Cohere Nano phrase repair after base/selector alignment."""
@@ -169,6 +169,10 @@ class AlignConfig(BaseModel):
     """Phase 5.9D: Recover non-parenthetical solo phrases silenced by `choir_gated` (`lead.wav` dead across the inter-neighbor window while `vocals.wav` carries sustained `SwiftF0` voicing)."""
     use_phase59_opening_repair: bool = False
     """Phase 5.9B/C: Apply CTC-melisma-guarded Cohere Nano opening-word repairs (`350-2000ms` confirmed by local window) and queue release-preserved whole-phrase Nano proposals for Studio `ALT` review."""
+    use_phase59_recipe: bool = False
+    """Phase 5.9.1: Execute the unified canonical post-selector recipe (`selective_p2 -> dual_lane -> 5.9A all_line_releases -> 5.9D ungated_solo -> 5.9B/C opening_and_queue`) shared identically with blind freeze, Studio export, and benchmark."""
+    enrich_alt_interior_holds: bool = True
+    """Phase 5.9.1: Enrich queued `NANO PHRASE ALT` proposals with interior phonetic gap recovery and unbroken-voicing interior release holds."""
 
 
 class DiarizeConfig(BaseModel):

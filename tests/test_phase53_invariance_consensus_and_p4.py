@@ -601,6 +601,7 @@ def test_committed_phase53_ledger_bundle_and_generalization_parity() -> None:
     assert cfg.align.selector_model in (
         "evals/models/phase53_two_stage_selector_frozen.json",
         "evals/models/phase54_two_stage_selector_frozen.json",
+        "evals/models/phase591_two_stage_selector_frozen.json",
     )
 
     hist_b, hist_sha = FrozenSelectorBundle.load(

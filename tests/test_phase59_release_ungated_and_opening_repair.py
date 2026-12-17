@@ -139,11 +139,34 @@ def test_59d_ungated_solo_vocal_rescue_recovers_muted_intro_and_skips_active_lea
         == []
     )
 
-    # Negative check 2: parenthetical backing cue `(Uhh)` must abstain
+    # Editorial invariance check: `(Uhh)`, `[Uhh]`, and `Uhh` produce identical timing on identical audio
     paren_lines = [Line(words=[Word(text="(Uhh)", start=3.42, end=3.68)]), lines[1]]
+    bracket_lines = [Line(words=[Word(text="[Uhh]", start=3.42, end=3.68)]), lines[1]]
+    paren_rescues = propose_ungated_suppressed_vocal_rescues(
+        paren_lines, routed_prof, ungated_prof, lead_db, fs, choir_spans
+    )
+    bracket_rescues = propose_ungated_suppressed_vocal_rescues(
+        bracket_lines, routed_prof, ungated_prof, lead_db, fs, choir_spans
+    )
+    assert [(r.rescued_start_s, r.rescued_end_s) for r in paren_rescues] == [
+        (r0.rescued_start_s, r0.rescued_end_s)
+    ]
+    assert [(r.rescued_start_s, r.rescued_end_s) for r in bracket_rescues] == [
+        (r0.rescued_start_s, r0.rescued_end_s)
+    ]
+
+    # Negative check 2: genuine response echo after an active lead line (`lead_db = -18 dB` right before `prev_e`) must abstain acoustically
+    resp_lines = [
+        Line(words=[Word(text="Lead", start=1.80, end=3.35)]),
+        Line(words=[Word(text="(Uhh)", start=3.42, end=3.68)]),
+        lines[1],
+    ]
+    lead_before_resp = [
+        -18.0 if (1.80 <= f * fs <= 3.32 or f * fs >= 5.50) else -110.0 for f in range(n_f)
+    ]
     assert (
         propose_ungated_suppressed_vocal_rescues(
-            paren_lines, routed_prof, ungated_prof, lead_db, fs, choir_spans
+            resp_lines, routed_prof, ungated_prof, lead_before_resp, fs, choir_spans
         )
         == []
     )

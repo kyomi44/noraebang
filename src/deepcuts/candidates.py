@@ -1489,6 +1489,255 @@ def generate_ctc_word_boundary_candidates(
     return out
 
 
+def generate_cohere_nano_phrase_candidates(
+    cold_lines: list[Line],
+    anchored_lines: list[Line],
+    profile: TrackAcousticProfile | None,
+    cohere_nano_lines: list[Line] | None,
+    *,
+    has_machine_anchors: bool = True,
+    cohere_window_results: list[dict[str, object]] | None = None,
+    cohere_asr_chunks: list[dict[str, object]] | None = None,
+    require_corroboration: bool = True,
+) -> dict[int, list[LineCandidate]]:
+    """Phase 6.0A: Expose Cohere Nano forced-alignment line candidates to `LearnedTwoStageSelector`.
+
+    For each line `li` with valid monotonic Nano boundaries and normalized token parity:
+    1. `cohere_nano_phrase` (`base_origin='cohere_nano'`): Raw 10ms refined Cohere Nano phrase.
+    2. `cohere_nano_sustain` (`base_origin='cohere_nano'`): Sustain-preserving Nano alternative
+       combining interior phonetic-gap attack recovery, unbroken-voicing interior release holds,
+       and line-final sustained vowel preservation across unbroken `SwiftF0` voicing.
+
+    Assigns a strictly label-free `generator_score` combining unambiguous free-ASR LCS corroboration,
+    independent local vocal-island window confirmation, CTC character-attack melisma guarding, and
+    sustained-hold retention.
+    """
+    from deepcuts.phrase_repair import (
+        _ctc_first_char_peak,
+        _dist_ms,
+        _line_is_valid_monotonic,
+        _signed_shift_ms,
+        apply_sustained_vowel_releases,
+        assemble_windowed_nano_lines_with_coverage,
+        enrich_nano_line_with_interior_holds,
+        extract_unambiguous_asr_cues_for_lines,
+        normalize_transcript_token,
+        propose_sustained_vowel_release_candidates,
+        sanitize_free_transcript_chunks,
+    )
+
+    if not cohere_nano_lines or len(cohere_nano_lines) != len(cold_lines):
+        return {}
+
+    ref_lines = anchored_lines if has_machine_anchors else cold_lines
+    win_list = list(cohere_window_results or [])
+    merged_win, win_covered = (
+        assemble_windowed_nano_lines_with_coverage(
+            cohere_nano_lines, win_list, base_lines=ref_lines
+        )
+        if win_list
+        else ([], set())
+    )
+
+    clean_chunks, _ = sanitize_free_transcript_chunks(list(cohere_asr_chunks or []))
+    asr_cues = (
+        extract_unambiguous_asr_cues_for_lines(ref_lines, clean_chunks)
+        if clean_chunks
+        else [[None] * len(ln.words) for ln in ref_lines]
+    )
+
+    out: dict[int, list[LineCandidate]] = {}
+    n_lines = len(cold_lines)
+    for li in range(n_lines):
+        nln = cohere_nano_lines[li]
+        rln = ref_lines[li]
+        if not nln.words or len(nln.words) != len(rln.words) or not _line_is_valid_monotonic(nln):
+            continue
+        if not all(
+            normalize_transcript_token(nw.text) == normalize_transcript_token(rw.text)
+            for nw, rw in zip(nln.words, rln.words, strict=True)
+        ):
+            continue
+
+        # Compute label-free corroboration score
+        asr_net_votes = 0
+        for wi, cue_s in enumerate(asr_cues[li]):
+            if cue_s is None:
+                continue
+            ns = float(nln.words[wi].start)  # type: ignore[arg-type]
+            rs = float(rln.words[wi].start or ns)
+            dn = _dist_ms(ns, cue_s)
+            dr = _dist_ms(rs, cue_s)
+            if dn <= 200.0 and dr > 1000.0:
+                asr_net_votes += 1
+            elif dr <= 200.0 and dn > 1000.0:
+                asr_net_votes -= 1
+
+        win_support_cnt = 0
+        shifts_ms = [
+            _signed_shift_ms(float(nw.start), float(rw.start or nw.start))  # type: ignore[arg-type]
+            for nw, rw in zip(nln.words, rln.words, strict=True)
+        ]
+        max_abs_shift_ms = max((abs(d) for d in shifts_ms), default=0.0)
+        # Only propose macro Nano phrase candidates when Nano actually disagrees with the base phrase by >= 350 ms
+        # (sub-350ms speech-trained Nano jitter inside an already-located Qwen3 syllable is 6.5:1 damaging).
+        if max_abs_shift_ms < 350.0:
+            continue
+        if li in win_covered and li < len(merged_win):
+            cln = merged_win[li]
+            for j, (nw, rw, cw) in enumerate(zip(nln.words, rln.words, cln.words, strict=True)):
+                if rw.start is None or nw.start is None or cw.start is None:
+                    continue
+                d_nb = shifts_ms[j]
+                d_cb = _signed_shift_ms(float(cw.start), float(rw.start))
+                d_nc = _dist_ms(float(nw.start), float(cw.start))
+                if abs(d_nb) >= 350.0 and d_nc <= 150.0 and d_nb * d_cb > 0.0:
+                    win_support_cnt += 1
+
+        if require_corroboration and asr_net_votes < 1 and win_support_cnt < 1:
+            continue
+
+        # Detect speech-trained Nano rightward melisma crush on opening word
+        melisma_crushed = False
+        if profile is not None and rln.words[0].start is not None and rln.words[0].end is not None:
+            r0, r1 = float(rln.words[0].start), float(rln.words[0].end)
+            n0, n1 = float(nln.words[0].start), float(nln.words[0].end)  # type: ignore[arg-type]
+            if n0 > r0 + 0.15 and abs(n1 - r1) <= 0.25:
+                cb = _ctc_first_char_peak(profile, rln.words[0].text, r0)
+                cn = _ctc_first_char_peak(profile, rln.words[0].text, n0)
+                if cb >= 0.45 and cb >= cn + 0.30:
+                    melisma_crushed = True
+
+        win_majority = (win_support_cnt >= 3 and win_support_cnt * 2 >= len(nln.words)) or (
+            len(nln.words) <= 2 and win_support_cnt >= max(1, len(nln.words))
+        )
+        base_score = 0.28
+        if asr_net_votes >= 2:
+            base_score += 0.95 + 0.15 * min(4, asr_net_votes - 2)
+        elif asr_net_votes == 1:
+            base_score += 0.35
+        elif asr_net_votes < 0:
+            base_score = max(0.05, base_score + 0.25 * asr_net_votes)
+        if win_majority:
+            base_score += 0.72
+        elif win_support_cnt >= 1 and len(nln.words) > 0:
+            base_score += 0.22
+        if melisma_crushed:
+            continue
+        base_score = round(max(0.04, min(2.20, base_score)), 4)
+
+        raw_cand_ln = cold_lines[li].model_copy(deep=True)
+        for rw_out, nw_in in zip(raw_cand_ln.words, nln.words, strict=True):
+            rw_out.start = nw_in.start
+            rw_out.end = nw_in.end
+            rw_out.confidence = nw_in.confidence
+            rw_out.provenance = "cohere_nano_phrase"
+            rw_out.curve = None
+            rw_out.onset_entropy = None
+            rw_out.onset_prob_100ms = None
+            rw_out.onset_margin = None
+
+        # Build sustain-preserving Nano alternative (`cohere_nano_sustain`)
+        sus_enriched, n_int_on, n_int_rel = enrich_nano_line_with_interior_holds(
+            raw_cand_ln, profile, extend_interior_voiced_releases=True
+        )
+        sus_ln = cold_lines[li].model_copy(deep=True)
+        for sw_out, sw_in in zip(sus_ln.words, sus_enriched.words, strict=True):
+            sw_out.start = sw_in.start
+            sw_out.end = sw_in.end
+            sw_out.confidence = sw_in.confidence
+            sw_out.provenance = "cohere_nano_sustain"
+            sw_out.curve = None
+            sw_out.onset_entropy = None
+            sw_out.onset_prob_100ms = None
+            sw_out.onset_margin = None
+        next_bound = float("inf")
+        if li + 1 < n_lines:
+            nb_cands = [
+                float(x.start)
+                for x in (cohere_nano_lines[li + 1], rln if False else ref_lines[li + 1])
+                if x.start is not None
+            ]
+            if nb_cands:
+                next_bound = max(nb_cands)
+
+        # Extend truncated line-final Nano vowel hold along unbroken SwiftF0 voicing
+        rel_extended = False
+        if profile is not None:
+            rc_list, _ = propose_sustained_vowel_release_candidates(
+                [sus_ln],
+                ["cohere_nano"],
+                profile,
+                clean_chunks,
+                include_unswitched_lines=True,
+            )
+            if rc_list:
+                ext_ln = apply_sustained_vowel_releases([sus_ln], rc_list)[0]
+                if ext_ln.end is not None and float(ext_ln.end) <= next_bound - 0.02 + 1e-6:
+                    sus_ln = ext_ln
+                    rel_extended = True
+            # Also check voiced hold up to base parent's end if base ended later across voiced frames
+            r_end = float(rln.words[-1].end) if rln.words[-1].end is not None else 0.0
+            s_end = float(sus_ln.words[-1].end) if sus_ln.words[-1].end is not None else 0.0
+            if (
+                r_end >= s_end + 0.15
+                and r_end <= next_bound - 0.02 + 1e-6
+                and r_end - float(sus_ln.words[-1].start or 0.0) <= 5.0
+            ):
+                fa = profile.frame_at(s_end)
+                fb = min(profile.num_frames, profile.frame_at(r_end))
+                if fb > fa and (
+                    sum(1 for i in range(fa, fb) if profile.f0_voiced[i]) / (fb - fa) >= 0.70
+                ):
+                    sus_ln.words[-1].end = round(r_end, 3)
+                    sus_ln.words[-1].curve = None
+                    rel_extended = True
+
+        for w in sus_ln.words:
+            w.provenance = "cohere_nano_sustain"
+            w.curve = None
+
+        base_existing = (
+            [cold_lines[li], anchored_lines[li]] if has_machine_anchors else [cold_lines[li]]
+        )
+        line_cands: list[LineCandidate] = []
+        sustain_differs = _line_is_valid_monotonic(sus_ln) and not _lines_nearly_identical(
+            sus_ln, raw_cand_ln
+        )
+
+        # Discount raw Nano score slightly when sustain alternative rescued a truncated voiced hold
+        raw_score = (
+            round(max(0.04, base_score * 0.72), 4)
+            if (sustain_differs and (n_int_on > 0 or n_int_rel > 0 or rel_extended))
+            else base_score
+        )
+        if not any(_lines_nearly_identical(raw_cand_ln, ex) for ex in base_existing):
+            line_cands.append(
+                LineCandidate(
+                    source="cohere_nano_phrase",
+                    base_origin="cohere_nano",
+                    line=raw_cand_ln,
+                    generator_score=raw_score,
+                )
+            )
+        if sustain_differs and not any(
+            _lines_nearly_identical(sus_ln, ex)
+            for ex in [*base_existing, *(c.line for c in line_cands)]
+        ):
+            sus_bonus = 0.12 if (n_int_on > 0 or n_int_rel > 0 or rel_extended) else 0.0
+            line_cands.append(
+                LineCandidate(
+                    source="cohere_nano_sustain",
+                    base_origin="cohere_nano",
+                    line=sus_ln,
+                    generator_score=round(min(2.30, base_score + sus_bonus), 4),
+                )
+            )
+        if line_cands:
+            out[li] = line_cands
+    return out
+
+
 def generate_song_line_candidates(
     cold_lines: list[Line],
     anchored_lines: list[Line],
@@ -1503,6 +1752,11 @@ def generate_song_line_candidates(
     enable_51b_coarse_phrase: bool = False,
     enable_53_repetition_consensus: bool = False,
     enable_55_ctc_word_boundary: bool = False,
+    enable_60a_cohere_nano: bool = False,
+    cohere_nano_lines: list[Line] | None = None,
+    cohere_window_results: list[dict[str, object]] | None = None,
+    cohere_asr_chunks: list[dict[str, object]] | None = None,
+    cohere_require_corroboration: bool = True,
     has_machine_anchors: bool = True,
 ) -> list[list[LineCandidate]]:
     """Build the `$K_i$-candidate` list for every line `0..L-1` of a song.
@@ -1588,6 +1842,19 @@ def generate_song_line_candidates(
         stage_maps.append(
             generate_ctc_word_boundary_candidates(
                 cold_lines, anchored_lines, profile, has_machine_anchors=has_machine_anchors
+            )
+        )
+    if enable_60a_cohere_nano and cohere_nano_lines is not None:
+        stage_maps.append(
+            generate_cohere_nano_phrase_candidates(
+                cold_lines,
+                anchored_lines,
+                profile,
+                cohere_nano_lines,
+                has_machine_anchors=has_machine_anchors,
+                cohere_window_results=cohere_window_results,
+                cohere_asr_chunks=cohere_asr_chunks,
+                require_corroboration=cohere_require_corroboration,
             )
         )
 

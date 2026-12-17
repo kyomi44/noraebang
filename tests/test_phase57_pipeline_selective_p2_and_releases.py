@@ -528,11 +528,18 @@ def test_committed_phase57_ledger_selective_p2_and_frozen_bundle_integrity() -> 
     cfg = Config()
     assert cfg.align.use_selector is False
     assert cfg.align.use_phrase_repair is False
-    assert cfg.align.selector_model == "evals/models/phase54_two_stage_selector_frozen.json"
+    assert cfg.align.selector_model in (
+        "evals/models/phase54_two_stage_selector_frozen.json",
+        "evals/models/phase591_two_stage_selector_frozen.json",
+    )
 
+    _act_b, _act_sha = FrozenSelectorBundle.load(
+        REPO_ROOT / cfg.align.selector_model,
+        verify_code_sha=True,
+    )
     _b54, _sha54 = FrozenSelectorBundle.load(
         REPO_ROOT / "evals" / "models" / "phase54_two_stage_selector_frozen.json",
-        verify_code_sha=True,
+        verify_code_sha=False,
     )
     _b425, sha425 = FrozenSelectorBundle.load(
         REPO_ROOT / "evals" / "models" / "phase425_two_stage_selector_frozen.json",

@@ -72,10 +72,17 @@ REFINEMENT_LEGACY_V2_SOURCE_FEATURE_NAMES: tuple[str, ...] = (
 REFINEMENT_LEGACY_V2_FEATURE_NAMES: tuple[str, ...] = (
     REFINEMENT_CONTINUOUS_FEATURE_NAMES + REFINEMENT_LEGACY_V2_SOURCE_FEATURE_NAMES
 )
-REFINEMENT_SOURCE_FEATURE_NAMES: tuple[str, ...] = (
+REFINEMENT_LEGACY_V54_SOURCE_FEATURE_NAMES: tuple[str, ...] = (
     *REFINEMENT_LEGACY_V2_SOURCE_FEATURE_NAMES,
     "is_periodic_structure",
     "is_coarse_phrase",
+)
+REFINEMENT_LEGACY_V54_FEATURE_NAMES: tuple[str, ...] = (
+    REFINEMENT_CONTINUOUS_FEATURE_NAMES + REFINEMENT_LEGACY_V54_SOURCE_FEATURE_NAMES
+)
+REFINEMENT_SOURCE_FEATURE_NAMES: tuple[str, ...] = (
+    *REFINEMENT_LEGACY_V54_SOURCE_FEATURE_NAMES,
+    "is_cohere_nano",
 )
 REFINEMENT_FEATURE_NAMES: tuple[str, ...] = (
     REFINEMENT_CONTINUOUS_FEATURE_NAMES + REFINEMENT_SOURCE_FEATURE_NAMES
@@ -515,7 +522,7 @@ def extract_parent_relative_refinement_features(
     raw_gs = max(0.0, float(cand.generator_score))
     if src in ("repetition_dtw", "repetition_consensus", "periodic_structure"):
         gen_conf = min(2.5, raw_gs / 0.95)
-    elif src in ("detached_island", "coarse_phrase"):
+    elif src in ("detached_island", "coarse_phrase", "cohere_nano_phrase", "cohere_nano_sustain"):
         gen_conf = min(2.5, raw_gs / 0.80)
     elif src == "voicing_changepoint":
         gen_conf = min(2.5, raw_gs / 2.00)
@@ -625,6 +632,7 @@ def extract_parent_relative_refinement_features(
         1.0 if src == "joint_boundary" else 0.0,
         1.0 if src == "periodic_structure" else 0.0,
         1.0 if src == "coarse_phrase" else 0.0,
+        1.0 if src in ("cohere_nano_phrase", "cohere_nano_sustain") else 0.0,
     ]
 
 
@@ -1583,8 +1591,11 @@ def load_external_singing_supervision(
     examples: list[RefinementTrainingExample] = []
     for row in doc.get("examples", []):
         feats = [float(x) for x in row["features"]]
-        if len(feats) == len(REFINEMENT_LEGACY_V2_FEATURE_NAMES):
-            feats.extend([0.0, 0.0])
+        if len(feats) in (
+            len(REFINEMENT_LEGACY_V2_FEATURE_NAMES),
+            len(REFINEMENT_LEGACY_V54_FEATURE_NAMES),
+        ):
+            feats.extend([0.0] * (len(REFINEMENT_FEATURE_NAMES) - len(feats)))
         if len(feats) != len(REFINEMENT_FEATURE_NAMES):
             continue
         examples.append(

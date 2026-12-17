@@ -164,7 +164,7 @@ def render_phase59_markdown(ledger: dict[str, object]) -> str:
         "",
         f"- **Git Commit (Parent):** `{ledger['git_head_at_run']}` (`gpu_calls = 0`, `selector_weights_retrained = false`, `jamendolyrics_training_excluded = true`)",
         f"- **Phase 5.9C Studio `NANO PHRASE ALT` Queue (`31` Songs):** Queues `{rev['queued_phrase_alt_lines']}` release-preserved whole-phrase Nano proposals across `{rev['songs_with_queued_phrase_alt']}/31` songs (`+{rev['hindsight_onsets_gained_if_accepted']}/-{rev['hindsight_onsets_lost_if_accepted']}` onsets and `-{rev['hindsight_severe_onsets_removed_if_accepted']}/+{rev['hindsight_severe_onsets_created_if_accepted']}` `>1s` onsets if accepted, `0` new severe releases).",
-        f"- **Phase 5.9E Free-ASR WER vs Supplied-Lyric Timing:** Internal 11-song audio-only Cohere Nano free-ASR `WER = {wer['internal_11']['wer_pct']:.2f}%` (*Radiation* `WER = {wer['radiation']['wer_pct']:.2f}%` due to omitted `P10` refrain & lyric substitutions), External 20-song `JamendoLyrics` free-ASR `WER = {wer['jamendo_20']['wer_pct']:.2f}%`.",
+        f"- **Phase 5.9E Free-ASR WER vs Supplied-Lyric Timing:** Internal 11-song audio-only Cohere Nano free-ASR `cleaned WER = {wer['internal_11']['cleaned_wer_pct']:.2f}%` (`raw WER = {wer['internal_11']['raw_wer_pct']:.2f}%`; *Radiation* `WER = {wer['radiation']['cleaned_wer_pct']:.2f}%` due to omitted `P10` refrain & lyric substitutions), External 20-song `JamendoLyrics` free-ASR `cleaned WER = {wer['jamendo_20']['cleaned_wer_pct']:.2f}%` (`raw WER = {wer['jamendo_20']['raw_wer_pct']:.2f}%`).",
         "",
         f"## 1. All 31 Songs Combined Uniform Ladder (`{all31['uniform_phase58_control']['matched_words']}` Words, `{all31['uniform_phase58_control']['matched_lines']}` Lines)",
         "",
@@ -234,9 +234,11 @@ def run_phase59_benchmark() -> dict[str, object]:
         compute_free_asr_wer,
         dict_lines_to_models,
         extract_ungated_vocals_profile,
+        propose_interior_phonetic_gap_repairs,
         propose_sustained_vowel_release_candidates,
         propose_ungated_suppressed_vocal_rescues,
         reconcile_p1b_and_selective_p2,
+        run_canonical_phase59_post_selector_recipe,
         select_phase59_disagreement_windows,
     )
     from deepcuts.selector import (
@@ -653,26 +655,26 @@ def run_phase59_benchmark() -> dict[str, object]:
             )
             arms["only_59b_opening_repair"][sname] = res_b_only.lines
 
-            # 4) Combined 5.9A + 5.9D + 5.9B + 5.9C Production (`review_only` queues NANO PHRASE ALT)
-            lns_ad = (
-                apply_ungated_suppressed_vocal_rescues(lns_59a, rescues_here)
-                if rescues_here
-                else [x.model_copy(deep=True) for x in lns_59a]
-            )
-            sel_59_wins_ad = select_phase59_disagreement_windows(pre_wins, lns_ad, full_nano)
-            res_prod = apply_phase59_opening_and_phrase_repairs(
-                lns_ad,
+            # 4) Combined 5.9A + 5.9D + 5.9B + 5.9C Production via shared canonical post-selector recipe
+            l_ovr_arg = (sd / "stems" / "lead.roformer_raw.wav") if m.get("use_raw") else None
+            b_ovr_arg = (sd / "stems" / "backing.roformer_raw.wav") if m.get("use_raw") else None
+            res_prod = run_canonical_phase59_post_selector_recipe(
+                p54_lns,
                 full_nano,
-                sel_59_wins_ad,
-                profile=prof,
-                phrase_mode="review_only",
-                use_ctc_melisma_guard=True,
+                asr_doc,
+                prof,
+                song_dir_root=sd,
+                precomputed_window_results=pre_wins,
+                lead_wav_override=l_ovr_arg,
+                backing_wav_override=b_ovr_arg,
+                phase59_phrase_mode="review_only",
+                enrich_alt_interior_holds=True,
             )
             arms["combined_59ad_59b_59c_production"][sname] = res_prod.lines
 
             for bi in res_prod.blocked_melisma_indices:
                 melisma_blocks_log.append(
-                    {"song": sname, "line": bi + 1, "word": lns_ad[bi].words[0].text}
+                    {"song": sname, "line": bi + 1, "word": res_prod.lines[bi].words[0].text}
                 )
             for qi in res_prod.queued_phrase_alt_indices:
                 queued_alt_log.append(
@@ -683,14 +685,18 @@ def run_phase59_benchmark() -> dict[str, object]:
                     }
                 )
 
-            # 5) Combined 5.9A + 5.9D + 5.9B Experimental Auto-Guarded Phrase
-            res_auto = apply_phase59_opening_and_phrase_repairs(
-                lns_ad,
+            # 5) Combined 5.9A + 5.9D + 5.9B Experimental Auto-Guarded Phrase (with 5.9.1 interior hold enrichment)
+            res_auto = run_canonical_phase59_post_selector_recipe(
+                p54_lns,
                 full_nano,
-                sel_59_wins_ad,
-                profile=prof,
-                phrase_mode="auto_guarded",
-                use_ctc_melisma_guard=True,
+                asr_doc,
+                prof,
+                song_dir_root=sd,
+                precomputed_window_results=pre_wins,
+                lead_wav_override=l_ovr_arg,
+                backing_wav_override=b_ovr_arg,
+                phase59_phrase_mode="auto_guarded",
+                enrich_alt_interior_holds=True,
             )
             arms["combined_59ad_59b_auto_guarded"][sname] = res_auto.lines
 
@@ -762,9 +768,10 @@ def run_phase59_benchmark() -> dict[str, object]:
         "budgeted_disagreement_audio_s_31songs": suite_31["budgeted_win_audio_s"],
     }
 
-    # Phase 5.9E: Audio-only Free-ASR Word Error Rate (WER) separate from supplied-lyric timing!
+    # Phase 5.9E: Audio-only Free-ASR Word Error Rate (WER) — report BOTH cleaned and raw WER!
     def _agg_wer(keys: list[str]) -> dict[str, object]:
         ref_tot = hyp_tot = subs = dels = ins = dist = 0
+        r_hyp_tot = r_subs = r_dels = r_ins = r_dist = stripped_tot = 0
         per_song: dict[str, object] = {}
         for k in keys:
             ver_lns = _verified_lines_from_clip_doc(songs_meta[k]["clip"])  # type: ignore[arg-type]
@@ -777,6 +784,14 @@ def run_phase59_benchmark() -> dict[str, object]:
             dels += int(w["deletions"])
             ins += int(w["insertions"])
             dist += int(w["edit_distance"])
+            r_hyp_tot += int(w["raw_hyp_words"])
+            r_subs += int(w["raw_substitutions"])
+            r_dels += int(w["raw_deletions"])
+            r_ins += int(w["raw_insertions"])
+            r_dist += int(w["raw_edit_distance"])
+            stripped_tot += int(w["stripped_repetition_tokens"])
+        clean_pct = round(100.0 * dist / max(1, ref_tot), 2)
+        raw_pct = round(100.0 * r_dist / max(1, ref_tot), 2)
         return {
             "ref_words": ref_tot,
             "hyp_words": hyp_tot,
@@ -784,12 +799,98 @@ def run_phase59_benchmark() -> dict[str, object]:
             "deletions": dels,
             "insertions": ins,
             "edit_distance": dist,
-            "wer_pct": round(100.0 * dist / max(1, ref_tot), 2),
+            "wer_pct": clean_pct,
+            "cleaned_wer_pct": clean_pct,
+            "raw_hyp_words": r_hyp_tot,
+            "raw_substitutions": r_subs,
+            "raw_deletions": r_dels,
+            "raw_insertions": r_ins,
+            "raw_edit_distance": r_dist,
+            "raw_wer_pct": raw_pct,
+            "stripped_repetition_tokens": stripped_tot,
             "per_song": per_song,
         }
 
     int_wer = _agg_wer(int_keys)
     jam_wer = _agg_wer(jam_keys)
+
+    # Phase 5.9.1: Interior phonetic gap recovery scan across all 31 songs' raw Nano lines
+    interior_gap_proposals: list[dict[str, object]] = []
+    for k in all_keys:
+        ver_lns = _verified_lines_from_clip_doc(songs_meta[k]["clip"])  # type: ignore[arg-type]
+        props = propose_interior_phonetic_gap_repairs(
+            songs_meta[k]["full_nano"],  # type: ignore[arg-type]
+            songs_meta[k]["prof"],
+        )
+        for pr in props:
+            ver_s = None
+            if pr.line_idx < len(ver_lns) and pr.word_idx < len(ver_lns[pr.line_idx].words):
+                ver_s = ver_lns[pr.line_idx].words[pr.word_idx].start
+            interior_gap_proposals.append(
+                {
+                    "song": k,
+                    "line": pr.line_idx + 1,
+                    "word_idx_1based": pr.word_idx + 1,
+                    "word": pr.word_text,
+                    "raw_nano_start_s": pr.original_start_s,
+                    "proposed_start_s": pr.proposed_start_s,
+                    "verified_start_s": ver_s,
+                    "error_before_ms": (
+                        round(abs(pr.original_start_s - float(ver_s)) * 1000.0, 1)
+                        if ver_s is not None
+                        else None
+                    ),
+                    "error_after_ms": (
+                        round(abs(pr.proposed_start_s - float(ver_s)) * 1000.0, 1)
+                        if ver_s is not None
+                        else None
+                    ),
+                    "voiced_ratio": pr.voiced_ratio,
+                    "first_char_prob": pr.first_char_prob,
+                }
+            )
+
+    # Phase 5.9.1: Adjacent reference boundary overlap diagnostic (>200ms in transcript order)
+    ref_overlaps_gt_200ms: list[dict[str, object]] = []
+    for k in all_keys:
+        ver_lns = _verified_lines_from_clip_doc(songs_meta[k]["clip"])  # type: ignore[arg-type]
+        flat_ver: list[tuple[int, int, str, float, float, bool]] = []
+        in_paren = False
+        for li_v, vln in enumerate(ver_lns, 1):
+            for wi_v, vw in enumerate(vln.words, 1):
+                if "(" in vw.text:
+                    in_paren = True
+                is_p = in_paren
+                if ")" in vw.text:
+                    in_paren = False
+                if vw.start is not None and vw.end is not None:
+                    flat_ver.append((li_v, wi_v, vw.text, float(vw.start), float(vw.end), is_p))
+        for prev_it, next_it in zip(flat_ver, flat_ver[1:], strict=False):
+            ov_ms = round((prev_it[4] - next_it[3]) * 1000.0, 3)
+            if ov_ms > 200.0:
+                ref_overlaps_gt_200ms.append(
+                    {
+                        "song": k,
+                        "cohort": songs_meta[k]["cohort"],
+                        "previous_line": prev_it[0],
+                        "previous_word": prev_it[1],
+                        "next_line": next_it[0],
+                        "next_word": next_it[1],
+                        "reference_overlap_ms": ov_ms,
+                        "cross_line": int(prev_it[0] != next_it[0]),
+                        "parenthesis_lane_change": int(prev_it[5] != next_it[5]),
+                    }
+                )
+
+    hila_prod = arms_31["combined_59ad_59b_59c_production"]["HILA - Give Me The Same"]
+    af_salem_prod = arms_af["combined_59ad_59b_59c_production"][
+        "Black Country, New Road - Salem Sisters"
+    ]
+    canonical_order_invariants = {
+        "hila_l53_end_s": hila_prod[52].end,
+        "hila_l54_start_s": hila_prod[53].start,
+        "anchor_free_salem_sisters_l23_w9_end_s": af_salem_prod[22].words[8].end,
+    }
 
     ledger: dict[str, object] = {
         "phase": "5.9",
@@ -814,6 +915,20 @@ def run_phase59_benchmark() -> dict[str, object]:
             "salem_sisters": int_wer["per_song"]["Black Country, New Road - Salem Sisters"],  # type: ignore[index]
             "internal_per_song": int_wer["per_song"],
         },
+        "phase591_interior_phonetic_gap_probe": interior_gap_proposals,
+        "phase591_reference_overlap_diagnostic": {
+            "total_pairs_gt_200ms": len(ref_overlaps_gt_200ms),
+            "parenthetical_dual_lane_pairs": sum(
+                1 for r in ref_overlaps_gt_200ms if r["parenthesis_lane_change"] == 1
+            ),
+            "unmarked_jamendo_overlap_pairs": sum(
+                1
+                for r in ref_overlaps_gt_200ms
+                if r["cohort"] == "jamendo_20" and r["parenthesis_lane_change"] == 0
+            ),
+            "pairs": ref_overlaps_gt_200ms,
+        },
+        "phase591_canonical_order_invariants": canonical_order_invariants,
     }
 
     LEDGER_PATH.write_text(

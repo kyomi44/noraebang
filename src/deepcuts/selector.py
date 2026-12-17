@@ -1912,6 +1912,7 @@ def compute_multi_candidate_ground_truth_losses_s(
     *,
     for_coverage_oracle: bool = False,
     pco_first: bool = False,
+    enforce_token_parity: bool = False,
 ) -> list[list[float]]:
     """Compute per-line, per-candidate ground-truth loss across all `$K_i$` candidates.
 
@@ -1922,14 +1923,22 @@ def compute_multi_candidate_ground_truth_losses_s(
       cost), smooth onset/offset error, and explicit catastrophic `> 1.0s` error barrier (`+1.50`),
       used STRICTLY on training folds.
     """
+    from deepcuts.corrections import _norm_eval_word_token
+
     gt_entries = clip_spec["lines"]
     assert len(gt_entries) == graph.num_lines
     out: list[list[float]] = []
     for li, entry in enumerate(gt_entries):
         gt_ws = entry["words"]
+        gt_norm = [_norm_eval_word_token(str(r[0])) for r in gt_ws]
         row_l: list[float] = []
         for ci in range(graph.candidate_count(li)):
             ws = graph.candidate_line(li, ci).words
+            if enforce_token_parity and (
+                len(ws) != len(gt_ws) or [_norm_eval_word_token(w.text) for w in ws] != gt_norm
+            ):
+                row_l.append(0.0)
+                continue
             w_map, extra_pred = _align_pred_indices_to_gt_words(ws, gt_ws)
             loss = (1000.0 if pco_first else (1.0 if for_coverage_oracle else 0.45)) * extra_pred
             for wi, gt_row in enumerate(gt_ws):
@@ -2378,6 +2387,8 @@ def is_macro_refinement_regime(generator_source: str, max_onset_shift_s: float) 
         "detached_island",
         "periodic_structure",
         "coarse_phrase",
+        "cohere_nano_phrase",
+        "cohere_nano_sustain",
     )
 
 
@@ -2549,13 +2560,15 @@ class ParentRelativeRefinementScorer:
         from deepcuts.corrections import (
             REFINEMENT_FEATURE_NAMES,
             REFINEMENT_LEGACY_V2_FEATURE_NAMES,
+            REFINEMENT_LEGACY_V54_FEATURE_NAMES,
         )
 
-        feat_names = (
-            list(REFINEMENT_LEGACY_V2_FEATURE_NAMES)
-            if len(self.improve_weights) == len(REFINEMENT_LEGACY_V2_FEATURE_NAMES)
-            else list(REFINEMENT_FEATURE_NAMES)
-        )
+        if len(self.improve_weights) == len(REFINEMENT_LEGACY_V2_FEATURE_NAMES):
+            feat_names = list(REFINEMENT_LEGACY_V2_FEATURE_NAMES)
+        elif len(self.improve_weights) == len(REFINEMENT_LEGACY_V54_FEATURE_NAMES):
+            feat_names = list(REFINEMENT_LEGACY_V54_FEATURE_NAMES)
+        else:
+            feat_names = list(REFINEMENT_FEATURE_NAMES)
         return {
             "feature_names": feat_names,
             "l2_reg": self.l2_reg,
@@ -2575,12 +2588,15 @@ class ParentRelativeRefinementScorer:
             REFINEMENT_CONTINUOUS_FEATURE_NAMES,
             REFINEMENT_FEATURE_NAMES,
             REFINEMENT_LEGACY_V2_FEATURE_NAMES,
+            REFINEMENT_LEGACY_V54_FEATURE_NAMES,
         )
         from deepcuts.errors import DeepcutsError
 
         got_names = list(d.get("feature_names", []))  # type: ignore[arg-type]
         if got_names == list(REFINEMENT_FEATURE_NAMES):
             n_tot = len(REFINEMENT_FEATURE_NAMES)
+        elif got_names == list(REFINEMENT_LEGACY_V54_FEATURE_NAMES):
+            n_tot = len(REFINEMENT_LEGACY_V54_FEATURE_NAMES)
         elif got_names == list(REFINEMENT_LEGACY_V2_FEATURE_NAMES):
             n_tot = len(REFINEMENT_LEGACY_V2_FEATURE_NAMES)
         else:
@@ -2819,10 +2835,12 @@ class LearnedTwoStageSelector:
         train_clips: dict[str, dict],
         *,
         external_examples: list[object] | None = None,
+        enforce_token_parity: bool = False,
     ) -> LearnedTwoStageSelector:
         from deepcuts.acoustic_signals import estimate_adaptive_syllable_duration_s
         from deepcuts.corrections import (
             RefinementTrainingExample,
+            _norm_eval_word_token,
             compute_max_word_onset_shift_s,
             extract_parent_relative_refinement_features,
             resolve_candidate_prev_line_end_s,
@@ -2833,7 +2851,10 @@ class LearnedTwoStageSelector:
         base_graphs = [_project_graph_to_base_2cand(g) for g in train_graphs]
         base_losses = [
             compute_multi_candidate_ground_truth_losses_s(
-                bg, train_clips[bg.song], for_coverage_oracle=False
+                bg,
+                train_clips[bg.song],
+                for_coverage_oracle=False,
+                enforce_token_parity=enforce_token_parity,
             )
             for bg in base_graphs
         ]
@@ -2872,7 +2893,12 @@ class LearnedTwoStageSelector:
                 prev_end = _line_bounds(g.candidate_line(li - 1, prev_ci))[1] if li > 0 else 0.0
                 dis_s = g.line_disagreements_s[li]
                 gt_ws = gt_lines[li]["words"]
+                gt_norm = [_norm_eval_word_token(str(r[0])) for r in gt_ws]
                 if len(parent_ln.words) != len(gt_ws):
+                    continue
+                if enforce_token_parity and (
+                    [_norm_eval_word_token(w.text) for w in parent_ln.words] != gt_norm
+                ):
                     continue
 
                 for ci in range(2, k_li):
@@ -2882,10 +2908,15 @@ class LearnedTwoStageSelector:
                         "repetition",
                         "periodic",
                         "coarse",
+                        "cohere_nano",
                     ):  # type: ignore[attr-defined]
                         continue
                     cand_ln = g.candidate_line(li, ci)
                     if len(cand_ln.words) != len(gt_ws):
+                        continue
+                    if enforce_token_parity and (
+                        [_norm_eval_word_token(w.text) for w in cand_ln.words] != gt_norm
+                    ):
                         continue
                     src_nm = g.candidate_source(li, ci)
                     prev_pool_li = g.candidates[li - 1] if li > 0 else None
@@ -2902,6 +2933,9 @@ class LearnedTwoStageSelector:
                         cand_ln, parent_ln, gt_ws
                     )
                     m_shift = compute_max_word_onset_shift_s(cand_ln, parent_ln)
+                    ex_weight = (
+                        0.30 if src_nm in ("cohere_nano_phrase", "cohere_nano_sustain") else 1.0
+                    )
                     ref_examples.append(
                         RefinementTrainingExample(
                             example_id=f"{g.song}:L{li + 1}:C{ci}",
@@ -2913,7 +2947,7 @@ class LearnedTwoStageSelector:
                             improved=imp,
                             damaged=dmg,
                             delta_mae_s=d_mae,
-                            sample_weight=1.0,
+                            sample_weight=ex_weight,
                             delta_pco_hits=d_hits,
                             max_onset_shift_s=m_shift,
                             disagreement_observed=bool(g.disagreement_observed),
@@ -2990,6 +3024,7 @@ class LearnedTwoStageSelector:
                         "repetition",
                         "periodic",
                         "coarse",
+                        "cohere_nano",
                     ):  # type: ignore[attr-defined]
                         p_row.append(False)
                         r_row.append(False)
@@ -3063,7 +3098,14 @@ class LearnedTwoStageSelector:
                 # (`row_u > parent_u`), require intra-line `repetition_consensus` to compete without
                 # a margin handicap so it never traps a displaced line on the wrong vocal island.
                 has_confident_whole_jump = any(
-                    snm in ("repetition_dtw", "coarse_phrase", "detached_island")
+                    snm
+                    in (
+                        "repetition_dtw",
+                        "coarse_phrase",
+                        "detached_island",
+                        "cohere_nano_phrase",
+                        "cohere_nano_sustain",
+                    )
                     and row_u[ci_w] > parent_u
                     for ci_w, (snm, _lf_w, _pd_w, _sm_w) in li_lifts.items()
                 )
@@ -3331,11 +3373,19 @@ class FrozenSelectorBundle:
         req_gen_keys_v53 = req_gen_keys_v52 | {
             "enable_53_repetition_consensus",
         }
+        req_gen_keys_v60 = req_gen_keys_v53 | {
+            "enable_60a_cohere_nano",
+        }
+        req_gen_keys_v60_ctc = req_gen_keys_v60 | {
+            "enable_55_ctc_word_boundary",
+        }
         gen_raw = doc.get("generator_config")
         if not isinstance(gen_raw, dict) or set(gen_raw.keys()) not in (
             req_gen_keys_v2,
             req_gen_keys_v52,
             req_gen_keys_v53,
+            req_gen_keys_v60,
+            req_gen_keys_v60_ctc,
         ):
             raise DeepcutsError("Frozen selector bundle generator_config keys mismatch")
 
@@ -3465,6 +3515,7 @@ def run_two_stage_cv(
     risk_gate_floor: float = 0.05,
     macro_selection_margin: float = 2.65,
     precision_selection_margin: float = 1.65,
+    enforce_token_parity: bool = False,
 ) -> dict[str, object]:
     """Run strict Leave-One-Song-Out (`loso`) or Leave-One-Artist-Out (`loao`) CV for `LearnedTwoStageSelector`,
     recording the complete 5-stage candidate survival & recoverable accuracy funnel at every gate.
@@ -3524,6 +3575,7 @@ def run_two_stage_cv(
             profiles_by_song,
             clips_by_song,
             external_examples=external_examples,
+            enforce_token_parity=enforce_token_parity,
         )
         mh = model.stage2_scorer.macro_head
         ph = model.stage2_scorer.precision_head

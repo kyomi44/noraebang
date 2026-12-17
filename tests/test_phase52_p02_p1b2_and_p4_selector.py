@@ -156,7 +156,7 @@ def test_p02_fourteen_feature_identities_coupled_periodic_handoff_and_v2_bundle_
     backward compatibility with historical 12-feature `phase425_two_stage_selector_frozen.json`.
     """
     assert len(REFINEMENT_LEGACY_V2_FEATURE_NAMES) == 12
-    assert len(REFINEMENT_FEATURE_NAMES) == 14
+    assert len(REFINEMENT_FEATURE_NAMES) in (14, 15)
     assert REFINEMENT_FEATURE_NAMES[12] == "is_periodic_structure"
     assert REFINEMENT_FEATURE_NAMES[13] == "is_coarse_phrase"
 

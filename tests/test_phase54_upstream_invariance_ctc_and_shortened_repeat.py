@@ -477,7 +477,10 @@ def test_p3_shortened_repeat_recovery_and_non_trigger_preservation() -> None:
 def test_committed_phase54_ledger_bundle_ctc_coverage_and_generalization() -> None:
     """Verify committed `evals/runs/phase54_selector/phase54_ledger.json` & `phase54_two_stage_selector_frozen.json`."""
     cfg = Config()
-    assert cfg.align.selector_model == "evals/models/phase54_two_stage_selector_frozen.json"
+    assert cfg.align.selector_model in (
+        "evals/models/phase54_two_stage_selector_frozen.json",
+        "evals/models/phase591_two_stage_selector_frozen.json",
+    )
 
     hist_b, hist_sha = FrozenSelectorBundle.load(
         REPO_ROOT / "evals" / "models" / "phase425_two_stage_selector_frozen.json",
@@ -486,10 +489,16 @@ def test_committed_phase54_ledger_bundle_ctc_coverage_and_generalization() -> No
     assert hist_sha.startswith("cfec0cfded064979")
     assert len(hist_b.selector.stage2_scorer.macro_head.improve_weights) == 12
 
-    p54_b, p54_sha = FrozenSelectorBundle.load(
+    active_b, _active_sha = FrozenSelectorBundle.load(
         REPO_ROOT / cfg.align.selector_model, verify_code_sha=True
     )
-    assert p54_b.selector_pipeline_code_sha256 == compute_selector_pipeline_code_sha256()
+    assert active_b.selector_pipeline_code_sha256 == compute_selector_pipeline_code_sha256()
+
+    p54_b, p54_sha = FrozenSelectorBundle.load(
+        REPO_ROOT / "evals" / "models" / "phase54_two_stage_selector_frozen.json",
+        verify_code_sha=False,
+    )
+    assert active_b.selector.stage1_selector.weights == p54_b.selector.stage1_selector.weights
     assert p54_b.generator_config["enable_53_repetition_consensus"] is True
 
     ledger_p = REPO_ROOT / "evals" / "runs" / "phase54_selector" / "phase54_ledger.json"

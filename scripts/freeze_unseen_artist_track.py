@@ -16,6 +16,7 @@ Prints ONLY aggregate counts and cryptographic SHA-256 digests to stdout (zero t
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import shutil
@@ -46,8 +47,85 @@ def _lines_dump(lines: list) -> list[dict[str, object]]:
     return [ln.model_dump(exclude_none=True) for ln in lines]
 
 
-def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, object]:
-    from run_phase56_phrase_repair_and_windowed_nano import CoherePhase56Worker, app
+def _write_text_exclusive(path: Path, payload: str) -> None:
+    """Create `path` with OS-level exclusive-create (`O_CREAT | O_EXCL`); never overwrite."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as fh:
+        fh.write(payload)
+
+
+def validate_blind_freeze_preconditions(song_root: Path, out_freeze_path: Path) -> None:
+    """Fail closed BEFORE any inference or file mutation if `out_freeze_path` exists or `song_root`
+    is already ear-verified or already carries a sealed blind-freeze snapshot/cache.
+    """
+    from deepcuts.errors import DeepcutsError
+
+    if not song_root.exists() or not song_root.is_dir():
+        raise DeepcutsError(f"Song directory does not exist: {song_root}")
+    if out_freeze_path.exists():
+        raise DeepcutsError(f"Refusing to overwrite existing blind freeze file: {out_freeze_path}")
+
+    aln_p = song_root / "alignment.json"
+    if aln_p.exists():
+        try:
+            aln_doc = json.loads(aln_p.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise DeepcutsError(f"Unreadable alignment.json in {song_root}: {exc}") from exc
+        if isinstance(aln_doc, dict) and bool(aln_doc.get("ear_verified")):
+            raise DeepcutsError(f"Refusing blind freeze on locked ear_verified song: {aln_p}")
+
+    room_p = song_root / "out" / "studio_room.json"
+    if room_p.exists():
+        try:
+            room_doc = json.loads(room_p.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise DeepcutsError(f"Unreadable studio_room.json in {song_root}: {exc}") from exc
+        meta_doc = room_doc.get("meta") if isinstance(room_doc, dict) else None
+        if isinstance(meta_doc, dict) and bool(meta_doc.get("ear_verified")):
+            raise DeepcutsError(
+                f"Refusing blind freeze on locked ear_verified studio room: {room_p}"
+            )
+
+    for protected_name in (
+        "alignment.oneshot_snapshot.json",
+        "alignment.review_draft_snapshot.json",
+        "cohere_nano_cache.json",
+    ):
+        prot_p = song_root / protected_name
+        if prot_p.exists():
+            raise DeepcutsError(
+                f"Refusing blind freeze because sealed artifact already exists: {prot_p}"
+            )
+
+
+def parse_freeze_cli_args(argv: list[str] | None = None) -> tuple[Path, Path]:
+    """Require explicit `song_dir` and `out_freeze_path` with zero default target paths."""
+    parser = argparse.ArgumentParser(
+        description="Execute and seal a prospective unseen-artist blind freeze (no overwrites)."
+    )
+    parser.add_argument(
+        "song_dir",
+        type=Path,
+        help="Path to the fresh, unverified song workspace directory.",
+    )
+    parser.add_argument(
+        "out_freeze_path",
+        type=Path,
+        help="Destination path for the new blind-freeze JSON (must not exist).",
+    )
+    ns = parser.parse_args(argv)
+    return (ns.song_dir, ns.out_freeze_path)
+
+
+def freeze_unseen_song(
+    song_root: Path,
+    out_freeze_path: Path,
+    *,
+    _align_fn: object | None = None,
+    _cohere_runner: object | None = None,
+) -> dict[str, object]:
+    # Enforce all overwrite and ear_verified guards BEFORE importing/invoking any GPU runner!
+    validate_blind_freeze_preconditions(song_root, out_freeze_path)
 
     from deepcuts.acoustic_signals import (
         compute_song_stem_sha256s,
@@ -61,33 +139,36 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
     from deepcuts.evals import _is_lead_globally_gutted
     from deepcuts.models import Alignment
     from deepcuts.phrase_repair import (
-        apply_phase59_opening_and_phrase_repairs,
         apply_sustained_vowel_releases,
-        apply_ungated_suppressed_vocal_rescues,
         assemble_windowed_nano_lines,
         build_label_free_disputed_island_windows,
         compute_cohere_cache_binding_key,
         compute_normalized_tokens_sha256,
         dict_lines_to_models,
-        extract_ungated_vocals_profile,
         propose_sustained_vowel_release_candidates,
-        propose_ungated_suppressed_vocal_rescues,
         reconcile_p1b_and_selective_p2,
         repair_connected_phrases_with_cohere,
-        select_phase59_disagreement_windows,
+        run_canonical_phase59_post_selector_recipe,
     )
     from deepcuts.selector import (
         FrozenSelectorBundle,
         build_multi_candidate_song_graph,
         count_line_and_word_overlaps,
     )
-    from deepcuts.stages.align import find_pure_backing_choir_spans, run_alignment
+    from deepcuts.stages.align import run_alignment
     from deepcuts.stages.align.islands import extract_vocal_features
     from deepcuts.stages.lyrics import load_lyrics_file
     from deepcuts.stages.render import export_studio_room_json, run_render
     from deepcuts.workspace import SongDir
 
-    assert app is not None, "Modal is required to run prospective GPU blind freeze"
+    align_fn = _align_fn if callable(_align_fn) else run_alignment
+    if _cohere_runner is None:
+        from run_phase56_phrase_repair_and_windowed_nano import CoherePhase56Worker, app
+
+        assert app is not None, "Modal is required to run prospective GPU blind freeze"
+    else:
+        CoherePhase56Worker = None
+        app = None
 
     song = SongDir(song_root)
     meta = song.load_meta()
@@ -122,7 +203,7 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
     has_mach_anc = any(ln.anchor is not None for ln in lyrics.lines)
 
     print(f"[1/4] Running COLD Qwen3 alignment on Modal for {song.name!r}...", flush=True)
-    cold_aln = run_alignment(
+    cold_aln = align_fn(
         meta.model_copy(deep=True),
         cold_lyr,
         stems.model_copy(deep=True),
@@ -130,7 +211,7 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
     )
     if has_mach_anc:
         print(f"[1/4] Running ANCHORED Qwen3 alignment on Modal for {song.name!r}...", flush=True)
-        anc_aln = run_alignment(
+        anc_aln = align_fn(
             meta.model_copy(deep=True),
             lyrics.model_copy(deep=True),
             stems.model_copy(deep=True),
@@ -214,34 +295,28 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
     )
 
     print(
-        f"[3/4] Running Modal L4 Cohere Nano full-song + disputed windows (route={rkind}, pcm_sha={psha[:16]}...)...",
+        f"[3/4] Running Cohere Nano full-song + disputed windows (route={rkind}, pcm_sha={psha[:16]}...)...",
         flush=True,
     )
-    with app.run():
-        worker = CoherePhase56Worker()
-        full_doc = dict(
-            worker.run_full_songs.remote(
-                [
-                    {
-                        "song_key": song.name,
-                        "dataset": "prospective_blind_freeze",
-                        "pcm_16k_sha256": psha,
-                        "wav_16k_mono_bytes": wbytes,
-                        "lines_tokens": lines_toks,
-                    }
-                ]
-            )[0]
-        )
+    full_req = [
+        {
+            "song_key": song.name,
+            "dataset": "prospective_blind_freeze",
+            "pcm_16k_sha256": psha,
+            "wav_16k_mono_bytes": wbytes,
+            "lines_tokens": lines_toks,
+        }
+    ]
+    if _cohere_runner is not None:
+        full_doc = dict(_cohere_runner.run_full_songs(full_req)[0])  # type: ignore[attr-defined]
         full_doc.pop("wav_16k_mono_bytes", None)
         full_doc["model_id"] = cohere_model_id
         full_doc["cache_binding_sha256"] = full_bind_sha
-
         full_nano_lines = dict_lines_to_models(
             full_doc["cohere_boundary_10ms"]["lines"],  # type: ignore[index]
             "cohere_boundary_10ms",
         )
-        asr_doc: dict[str, object] = full_doc["cohere_verbatim_asr_10ms"]  # type: ignore[assignment]
-
+        asr_doc = full_doc["cohere_verbatim_asr_10ms"]  # type: ignore[assignment]
         cand_wins = build_label_free_disputed_island_windows(
             song.name,
             base_54_lines,
@@ -266,27 +341,90 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
             model_id=cohere_model_id,
             max_single_chunk_s=34.5,
         )
-        all_win_results: list[dict[str, object]] = []
+        all_win_results = []
         if cand_wins:
             for w_spec, w_out in zip(
-                cand_wins, worker.run_forced_windows.remote(cand_wins), strict=True
+                cand_wins,
+                _cohere_runner.run_forced_windows(cand_wins),  # type: ignore[attr-defined]
+                strict=True,
             ):
                 enriched = dict(w_out)
                 enriched.pop("wav_16k_mono_bytes", None)
                 enriched["model_id"] = cohere_model_id
                 enriched["cache_binding_sha256"] = w_spec["cache_binding_sha256"]
                 all_win_results.append(enriched)
-
-        af_win_results: list[dict[str, object]] = []
+        af_win_results = []
         if af_cand_wins:
             for w_spec, w_out in zip(
-                af_cand_wins, worker.run_forced_windows.remote(af_cand_wins), strict=True
+                af_cand_wins,
+                _cohere_runner.run_forced_windows(af_cand_wins),  # type: ignore[attr-defined]
+                strict=True,
             ):
                 enriched = dict(w_out)
                 enriched.pop("wav_16k_mono_bytes", None)
                 enriched["model_id"] = cohere_model_id
                 enriched["cache_binding_sha256"] = w_spec["cache_binding_sha256"]
                 af_win_results.append(enriched)
+    else:
+        assert app is not None and CoherePhase56Worker is not None
+        with app.run():
+            worker = CoherePhase56Worker()
+            full_doc = dict(worker.run_full_songs.remote(full_req)[0])
+            full_doc.pop("wav_16k_mono_bytes", None)
+            full_doc["model_id"] = cohere_model_id
+            full_doc["cache_binding_sha256"] = full_bind_sha
+
+            full_nano_lines = dict_lines_to_models(
+                full_doc["cohere_boundary_10ms"]["lines"],  # type: ignore[index]
+                "cohere_boundary_10ms",
+            )
+            asr_doc = full_doc["cohere_verbatim_asr_10ms"]  # type: ignore[assignment]
+
+            cand_wins = build_label_free_disputed_island_windows(
+                song.name,
+                base_54_lines,
+                full_nano_lines,
+                asr_doc,
+                prof,
+                samps,
+                sr,
+                psha,
+                model_id=cohere_model_id,
+                max_single_chunk_s=34.5,
+            )
+            af_cand_wins = build_label_free_disputed_island_windows(
+                f"{song.name}__anchor_free",
+                af_base_54_lines,
+                full_nano_lines,
+                asr_doc,
+                prof,
+                samps,
+                sr,
+                psha,
+                model_id=cohere_model_id,
+                max_single_chunk_s=34.5,
+            )
+            all_win_results = []
+            if cand_wins:
+                for w_spec, w_out in zip(
+                    cand_wins, worker.run_forced_windows.remote(cand_wins), strict=True
+                ):
+                    enriched = dict(w_out)
+                    enriched.pop("wav_16k_mono_bytes", None)
+                    enriched["model_id"] = cohere_model_id
+                    enriched["cache_binding_sha256"] = w_spec["cache_binding_sha256"]
+                    all_win_results.append(enriched)
+
+            af_win_results = []
+            if af_cand_wins:
+                for w_spec, w_out in zip(
+                    af_cand_wins, worker.run_forced_windows.remote(af_cand_wins), strict=True
+                ):
+                    enriched = dict(w_out)
+                    enriched.pop("wav_16k_mono_bytes", None)
+                    enriched["model_id"] = cohere_model_id
+                    enriched["cache_binding_sha256"] = w_spec["cache_binding_sha256"]
+                    af_win_results.append(enriched)
 
     # 4) Compute All 20 Prospective Arms (LRC-Available + Anchor-Free, Phase 5.7 + Phase 5.8 Dual-Lane)
     print("[4/4] Sealing all 20 prospective arms and verifying invariants...", flush=True)
@@ -362,47 +500,30 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
         assert count_dual_lane_overlaps(dl_p1b.lines) == (0, 0)
         assert count_dual_lane_overlaps(dl_sp2.lines) == (0, 0)
 
-        # Phase 5.9 arms on top of Phase 5.8 dual-lane (`5.9A` + `5.9D` + `5.9B/C`)
-        rc_59a, _ = propose_sustained_vowel_release_candidates(
-            dl_sp2.lines,
-            ["base"] * len(dl_sp2.lines),
+        # Canonical Phase 5.9 recipe shared across CLI, blind freeze, Studio export, and benchmark
+        p59_prod = run_canonical_phase59_post_selector_recipe(
+            base_lns,
+            full_nano_lines,
+            asr_doc,
             prof,
-            asr_doc["chunks"],  # type: ignore[arg-type]
-            include_unswitched_lines=True,
+            song_dir_root=song.root,
+            precomputed_window_results=win_res,
+            lead_wav_override=stems.lead,
+            backing_wav_override=stems.backing,
+            phase59_phrase_mode="review_only",
+            enrich_alt_interior_holds=bool(cfg.align.enrich_alt_interior_holds),
         )
-        lns_59ad = (
-            apply_sustained_vowel_releases(dl_sp2.lines, rc_59a)
-            if rc_59a
-            else [x.model_copy(deep=True) for x in dl_sp2.lines]
-        )
-        if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
-            lf_c = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
-            bf_c = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
-            c_spans = find_pure_backing_choir_spans(lf_c.levels_db, bf_c.levels_db, lf_c.frame_s)
-            if c_spans:
-                u_prof = extract_ungated_vocals_profile(song.root, use_f0=True)
-                s_rescues = propose_ungated_suppressed_vocal_rescues(
-                    lns_59ad, prof, u_prof, lf_c.levels_db, lf_c.frame_s, c_spans
-                )
-                if s_rescues:
-                    lns_59ad = apply_ungated_suppressed_vocal_rescues(lns_59ad, s_rescues)
-
-        sel_59_wins = select_phase59_disagreement_windows(win_res, lns_59ad, full_nano_lines)
-        p59_prod = apply_phase59_opening_and_phrase_repairs(
-            lns_59ad,
+        p59_auto = run_canonical_phase59_post_selector_recipe(
+            base_lns,
             full_nano_lines,
-            sel_59_wins,
-            profile=prof,
-            phrase_mode="review_only",
-            use_ctc_melisma_guard=True,
-        )
-        p59_auto = apply_phase59_opening_and_phrase_repairs(
-            lns_59ad,
-            full_nano_lines,
-            sel_59_wins,
-            profile=prof,
-            phrase_mode="auto_guarded",
-            use_ctc_melisma_guard=True,
+            asr_doc,
+            prof,
+            song_dir_root=song.root,
+            precomputed_window_results=win_res,
+            lead_wav_override=stems.lead,
+            backing_wav_override=stems.backing,
+            phase59_phrase_mode="auto_guarded",
+            enrich_alt_interior_holds=bool(cfg.align.enrich_alt_interior_holds),
         )
         assert count_dual_lane_overlaps(p59_prod.lines) == (0, 0)
         assert count_dual_lane_overlaps(p59_auto.lines) == (0, 0)
@@ -432,6 +553,65 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
         af_p59_prod,
         af_p59_auto,
     ) = _compute_regime_arms(af_base_54_lines, af_win_results)
+
+    # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
+    p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
+    p60_bundle, p60_bundle_sha = FrozenSelectorBundle.load(p60_path, verify_code_sha=True)
+    p60_pools = generate_song_line_candidates(
+        cold_aln.lines,
+        anc_aln.lines,
+        prof,
+        backing_profile=back_prof,
+        has_machine_anchors=has_mach_anc,
+        cohere_nano_lines=full_nano_lines,
+        cohere_window_results=all_win_results,
+        cohere_asr_chunks=asr_doc["chunks"],  # type: ignore[arg-type]
+        **p60_bundle.generator_config,
+    )
+    p60_graph = build_multi_candidate_song_graph(
+        song.name, p60_pools, prof, has_machine_anchors=has_mach_anc
+    )
+    p60_sel_lines = p60_bundle.selector.predict(p60_graph, prof).selected_lines
+    p60_e2e = run_canonical_phase59_post_selector_recipe(
+        p60_sel_lines,
+        full_nano_lines,
+        asr_doc,
+        prof,
+        song_dir_root=song.root,
+        precomputed_window_results=all_win_results,
+        lead_wav_override=stems.lead,
+        backing_wav_override=stems.backing,
+        phase59_phrase_mode="review_only",
+        enrich_alt_interior_holds=bool(cfg.align.enrich_alt_interior_holds),
+    )
+
+    af_p60_pools = generate_song_line_candidates(
+        cold_aln.lines,
+        af_dup,
+        prof,
+        backing_profile=back_prof,
+        has_machine_anchors=False,
+        cohere_nano_lines=full_nano_lines,
+        cohere_window_results=af_win_results,
+        cohere_asr_chunks=asr_doc["chunks"],  # type: ignore[arg-type]
+        **p60_bundle.generator_config,
+    )
+    af_p60_graph = build_multi_candidate_song_graph(
+        song.name, af_p60_pools, prof, has_machine_anchors=False
+    )
+    af_p60_sel_lines = p60_bundle.selector.predict(af_p60_graph, prof).selected_lines
+    af_p60_e2e = run_canonical_phase59_post_selector_recipe(
+        af_p60_sel_lines,
+        full_nano_lines,
+        asr_doc,
+        prof,
+        song_dir_root=song.root,
+        precomputed_window_results=af_win_results,
+        lead_wav_override=stems.lead,
+        backing_wav_override=stems.backing,
+        phase59_phrase_mode="review_only",
+        enrich_alt_interior_holds=bool(cfg.align.enrich_alt_interior_holds),
+    )
 
     for arm_nm, arm_lns in [
         ("cold", cold_aln.lines),
@@ -492,6 +672,8 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
             "selector_pipeline_code_sha256": frozen_bundle.selector_pipeline_code_sha256,
             "total_candidates": m_graph.total_candidates,
             "chosen_sources": list(sel_res.chosen_sources),
+            "phase60_bundle_sha256": p60_bundle_sha,
+            "phase60_total_candidates": p60_graph.total_candidates,
         },
         "cohere_compute_and_windowing": {
             "cohere_model_id": cohere_model_id,
@@ -549,6 +731,8 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
             "selective_p2_plus_p3_plus_p58_dual_lane": _lines_dump(dl_sp2.lines),
             "p59_production_review_only": _lines_dump(p59_prod.lines),
             "p59_auto_guarded": _lines_dump(p59_auto.lines),
+            "phase60_selector_only": _lines_dump(p60_sel_lines),
+            "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
             "anchor_free_p1b": _lines_dump(af_b_no_rel.p1b_result.repaired_lines),
             "anchor_free_full_p2": _lines_dump(af_fp2.repaired_lines),
@@ -561,6 +745,8 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
             "anchor_free_selective_p2_plus_p3_plus_p58_dual_lane": _lines_dump(af_dl_sp2.lines),
             "anchor_free_p59_production_review_only": _lines_dump(af_p59_prod.lines),
             "anchor_free_p59_auto_guarded": _lines_dump(af_p59_auto.lines),
+            "anchor_free_phase60_selector_only": _lines_dump(af_p60_sel_lines),
+            "anchor_free_phase60_plus_p59_production": _lines_dump(af_p60_e2e.lines),
         },
     }
     canonical_bytes = json.dumps(
@@ -569,9 +755,9 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
     freeze_sha = hashlib.sha256(canonical_bytes).hexdigest()
     freeze_doc = {"freeze_payload_sha256": freeze_sha, **freeze_core}
 
-    out_freeze_path.parent.mkdir(parents=True, exist_ok=True)
-    out_freeze_path.write_text(
-        json.dumps(freeze_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    _write_text_exclusive(
+        out_freeze_path,
+        json.dumps(freeze_doc, indent=2, ensure_ascii=False) + "\n",
     )
 
     backup_aln = song.root / "alignment.pre_phase25_backup.json"
@@ -593,12 +779,14 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
         selector_pipeline_code_sha256=frozen_bundle.selector_pipeline_code_sha256,
         stage1_parent_sources=s1_srcs,
         stem_sha256s=stem_shas,
-        baseline_note="Prospective Phase 5.8 blind freeze pre-review snapshot",
+        baseline_note="Prospective blind freeze pre-review selector snapshot",
     )
-    (song.root / "alignment.oneshot_snapshot.json").write_text(
-        snap.model_dump_json(indent=2) + "\n", encoding="utf-8"
+    _write_text_exclusive(
+        song.root / "alignment.oneshot_snapshot.json",
+        snap.model_dump_json(indent=2) + "\n",
     )
-    (song.root / "cohere_nano_cache.json").write_text(
+    _write_text_exclusive(
+        song.root / "cohere_nano_cache.json",
         json.dumps(
             {
                 "schema_version": 1,
@@ -611,23 +799,62 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
             ensure_ascii=False,
         )
         + "\n",
-        encoding="utf-8",
     )
 
     dl_suffix = (
         "+dual_lane_v1"
-        if (dl_p1b.realigned_backing_lines or dl_p1b.extended_lead_hold_lines)
+        if (
+            p59_prod.dual_lane_realigned_backing_lines
+            or p59_prod.dual_lane_extended_lead_hold_lines
+        )
         else ""
     )
+    draft_aligner_id = (
+        f"{cold_aln.aligner}+two_stage_selector+cohere_phrase_repair_selective_p2"
+        f"{dl_suffix}+phase59_review_v1"
+    )
     studio_draft_aln = Alignment(
-        lines=dl_p1b.lines,
-        aligner=f"{cold_aln.aligner}+two_stage_selector+cohere_phrase_repair_p1b_with_selective_p2{dl_suffix}",
+        lines=p59_prod.lines,
+        aligner=draft_aligner_id,
         stem=cold_aln.stem,
         strategy="two_stage_k_selector",
         lrc_offset=anc_aln.lrc_offset,
         non_vocal_spans=anc_aln.non_vocal_spans or cold_aln.non_vocal_spans,
         compute_backend="modal",
     )
+    # Persist the exact review draft seen by the human reviewer separately from the selector snapshot,
+    # preserving all attempted repairs and queued Studio `NANO PHRASE ALT` alternatives.
+    review_draft_doc = {
+        "schema_version": 1,
+        "frozen_at_utc": freeze_core["frozen_at_utc"],
+        "freeze_payload_sha256": freeze_sha,
+        "song": song.name,
+        "artist": meta.artist,
+        "exported_arm": "p59_production_review_only",
+        "aligner": draft_aligner_id,
+        "opening_repaired_line_indices": p59_prod.opening_repaired_indices,
+        "blocked_melisma_line_indices": p59_prod.blocked_melisma_indices,
+        "queued_phrase_alt_line_indices": p59_prod.queued_phrase_alt_indices,
+        "solo_rescues": [
+            {
+                "line_idx": r.line_idx,
+                "word_text": r.word_text,
+                "original_start_s": r.original_start_s,
+                "original_end_s": r.original_end_s,
+                "rescued_start_s": r.rescued_start_s,
+                "rescued_end_s": r.rescued_end_s,
+                "reversible_no_lead_mix_span_s": list(r.reversible_no_lead_mix_span_s),
+            }
+            for r in p59_prod.solo_rescues
+        ],
+        "all_line_release_extensions_count": len(p59_prod.all_line_release_candidates),
+        "lines": _lines_dump(p59_prod.lines),
+    }
+    _write_text_exclusive(
+        song.root / "alignment.review_draft_snapshot.json",
+        json.dumps(review_draft_doc, indent=2, ensure_ascii=False) + "\n",
+    )
+
     song.save_alignment(studio_draft_aln)
     run_render(song, stems, cfg)
     room_json = export_studio_room_json(song, cfg)
@@ -642,6 +869,7 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
                 "status": "BLIND_FREEZE_SEALED",
                 "song": song.name,
                 "arms_sealed": len(freeze_core["frozen_arms"]),
+                "exported_studio_arm": "p59_production_review_only",
                 "freeze_payload_sha256": freeze_sha,
                 "pcm_16k_sha256": psha,
                 "route_kind": rkind,
@@ -656,10 +884,13 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
                 "p1b_supported_switches": len(cw["p1b_supported_switched_indices"]),
                 "p1b_bridge_switches": len(cw["p1b_bridge_switched_indices"]),
                 "disagreement_gt_500ms_lines": len(cw["disagreement_gt_500ms_line_indices"]),
+                "p59_opening_repairs": len(p59_prod.opening_repaired_indices),
+                "p59_queued_phrase_alts": len(p59_prod.queued_phrase_alt_indices),
+                "p59_solo_rescues": len(p59_prod.solo_rescues),
                 "p3_release_extensions_p1b": cw["p3_release_extensions_on_p1b"],
-                "p58_dual_lane_realigned_backing": len(cw["p58_dual_lane_realigned_backing_lines"]),
+                "p58_dual_lane_realigned_backing": len(p59_prod.dual_lane_realigned_backing_lines),
                 "p58_dual_lane_extended_lead_holds": len(
-                    cw["p58_dual_lane_extended_lead_hold_lines"]
+                    p59_prod.dual_lane_extended_lead_hold_lines
                 ),
             },
             indent=2,
@@ -670,14 +901,5 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
 
 
 if __name__ == "__main__":
-    target_song = (
-        Path(sys.argv[1])
-        if len(sys.argv) > 1
-        else Path("/Users/aseo/deepcuts/LUCY (Cooper B. Handy) - Radiation")
-    )
-    target_out = (
-        Path(sys.argv[2])
-        if len(sys.argv) > 2
-        else (REPO_ROOT / "evals" / "runs" / "phase58_blind_freeze" / "radiation_blind_freeze.json")
-    )
+    target_song, target_out = parse_freeze_cli_args()
     freeze_unseen_song(target_song, target_out)

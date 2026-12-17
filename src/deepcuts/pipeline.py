@@ -385,11 +385,19 @@ class Pipeline:
                 )
                 snapshot_path.write_text(snap.model_dump_json(indent=2) + "\n", encoding="utf-8")
             repair_note = ""
-            if self.cfg.align.use_phrase_repair:
-                aln, repair_note = self._apply_optional_phrase_repair(song, aln, prof=prof)
-            if self.cfg.align.use_dual_lane_alignment:
-                aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
-                repair_note += dl_note
+            if (
+                self.cfg.align.use_phase59_recipe
+                or self.cfg.align.use_all_line_sustained_release_repair
+                or self.cfg.align.use_ungated_solo_rescue
+                or self.cfg.align.use_phase59_opening_repair
+            ):
+                aln, repair_note = self._apply_canonical_phase59_recipe(song, stems, aln, prof=prof)
+            else:
+                if self.cfg.align.use_phrase_repair:
+                    aln, repair_note = self._apply_optional_phrase_repair(song, aln, prof=prof)
+                if self.cfg.align.use_dual_lane_alignment:
+                    aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
+                    repair_note += dl_note
             song.save_alignment(aln)
             song.mark("align", fp)
             self._done(
@@ -400,11 +408,19 @@ class Pipeline:
         with self._step(f"Aligning lyrics to {stem.name} ({self.cfg.align.aligner})"):
             aln = run_alignment(meta, lyrics, stems, self.cfg)
         repair_note = ""
-        if self.cfg.align.use_phrase_repair:
-            aln, repair_note = self._apply_optional_phrase_repair(song, aln, prof=None)
-        if self.cfg.align.use_dual_lane_alignment:
-            aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
-            repair_note += dl_note
+        if (
+            self.cfg.align.use_phase59_recipe
+            or self.cfg.align.use_all_line_sustained_release_repair
+            or self.cfg.align.use_ungated_solo_rescue
+            or self.cfg.align.use_phase59_opening_repair
+        ):
+            aln, repair_note = self._apply_canonical_phase59_recipe(song, stems, aln, prof=None)
+        else:
+            if self.cfg.align.use_phrase_repair:
+                aln, repair_note = self._apply_optional_phrase_repair(song, aln, prof=None)
+            if self.cfg.align.use_dual_lane_alignment:
+                aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
+                repair_note += dl_note
         song.save_alignment(aln)
         song.mark("align", fp)
         detail = f"{aln.aligner}/{aln.strategy}{repair_note}"
@@ -700,6 +716,207 @@ class Pipeline:
             update={
                 "lines": dl_res.lines,
                 "aligner": f"{aln.aligner}+dual_lane_v1",
+            }
+        )
+        return (updated, note)
+
+    def _apply_canonical_phase59_recipe(
+        self,
+        song: SongDir,
+        stems: StemSet,
+        aln: Alignment,
+        *,
+        prof: object | None = None,
+    ) -> tuple[Alignment, str]:
+        """Execute `run_canonical_phase59_post_selector_recipe` (`selective_p2 -> dual_lane -> 5.9A -> 5.9D -> 5.9B/C`)."""
+        import json
+
+        from deepcuts.acoustic_signals import (
+            extract_label_free_acoustic_profile,
+            resolve_alignment_vocal_pcm_16k,
+        )
+        from deepcuts.errors import DeepcutsError
+        from deepcuts.phrase_repair import (
+            build_label_free_disputed_island_windows,
+            compute_cohere_cache_binding_key,
+            dict_lines_to_models,
+            run_canonical_phase59_post_selector_recipe,
+            verify_cohere_cache_entry,
+        )
+
+        acfg = self.cfg.align
+        samps, sr, wbytes, psha, _rkind = resolve_alignment_vocal_pcm_16k(
+            song.root, stem_name=aln.stem
+        )
+        if prof is None:
+            prof = extract_label_free_acoustic_profile(
+                song.root, stem_name=aln.stem, use_f0=acfg.use_f0, use_ctc_posteriors=True
+            )
+        if prof is None:
+            raise DeepcutsError(
+                f"Could not extract acoustic profile for canonical Phase 5.9 recipe on {song.name!r}"
+            )
+
+        lines_toks = [[w.text for w in ln.words] for ln in aln.lines]
+        full_bind_sha = compute_cohere_cache_binding_key(
+            pcm_16k_sha256=psha,
+            lines_or_tokens=lines_toks,
+            model_id=acfg.cohere_model_id,
+        )
+        cache_path = song.root / "cohere_nano_cache.json"
+        cached_doc: dict[str, object] | None = None
+        if cache_path.exists() and not self.forced("align"):
+            try:
+                raw_c = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(raw_c, dict) and isinstance(raw_c.get("full_song"), dict):
+                    ok_c, _why = verify_cohere_cache_entry(
+                        raw_c["full_song"],  # type: ignore[arg-type]
+                        expected_pcm_16k_sha256=psha,
+                        expected_lines_or_tokens=aln.lines,
+                        expected_model_id=acfg.cohere_model_id,
+                    )
+                    if ok_c:
+                        cached_doc = raw_c
+            except Exception:
+                cached_doc = None
+
+        runner = self.cohere_runner
+        full_doc: dict[str, object]
+        win_cache_by_bind: dict[str, dict[str, object]] = {}
+        if cached_doc is not None:
+            full_doc = cached_doc["full_song"]  # type: ignore[assignment]
+            raw_wc = cached_doc.get("windows")
+            if isinstance(raw_wc, list):
+                for w_entry in raw_wc:
+                    if isinstance(w_entry, dict) and isinstance(
+                        w_entry.get("cache_binding_sha256"), str
+                    ):
+                        win_cache_by_bind[str(w_entry["cache_binding_sha256"])] = w_entry
+        else:
+            if runner is None:
+                raise DeepcutsError(
+                    f"No SHA-verified cohere_nano_cache.json for {song.name!r} and no active cohere_runner configured"
+                )
+            with self._step(
+                f"Running Cohere Nano full-song forced + free-ASR pass ({acfg.cohere_model_id})"
+            ):
+                full_rows = runner.run_full_songs(  # type: ignore[attr-defined]
+                    [
+                        {
+                            "song_key": song.name,
+                            "dataset": "production",
+                            "pcm_16k_sha256": psha,
+                            "model_id": acfg.cohere_model_id,
+                            "cache_binding_sha256": full_bind_sha,
+                            "wav_16k_mono_bytes": wbytes,
+                            "lines_tokens": lines_toks,
+                        }
+                    ]
+                )
+            full_doc = dict(full_rows[0])
+            full_doc.pop("wav_16k_mono_bytes", None)
+            full_doc["pcm_16k_sha256"] = psha
+            full_doc["model_id"] = acfg.cohere_model_id
+            full_doc["cache_binding_sha256"] = full_bind_sha
+
+        full_nano_lines = dict_lines_to_models(
+            full_doc["cohere_boundary_10ms"]["lines"],  # type: ignore[index]
+            "cohere_boundary_10ms",
+        )
+        asr_doc: dict[str, object] = full_doc["cohere_verbatim_asr_10ms"]  # type: ignore[assignment]
+        cand_wins = build_label_free_disputed_island_windows(
+            song.name,
+            aln.lines,
+            full_nano_lines,
+            asr_doc,
+            prof,
+            samps,
+            sr,
+            psha,
+            model_id=acfg.cohere_model_id,
+        )
+
+        def _run_needed_windows(needed: list[dict[str, object]]) -> list[dict[str, object]]:
+            out_w: list[dict[str, object]] = []
+            missing_w: list[dict[str, object]] = []
+            for w_spec in needed:
+                b_key = str(w_spec["cache_binding_sha256"])
+                c_hit = win_cache_by_bind.get(b_key)
+                if c_hit is not None:
+                    ok_w, _ = verify_cohere_cache_entry(
+                        c_hit,
+                        expected_pcm_16k_sha256=psha,
+                        expected_lines_or_tokens=w_spec["lines_tokens"],  # type: ignore[arg-type]
+                        expected_model_id=acfg.cohere_model_id,
+                        expected_window_start_s=float(w_spec["window_start_s"]),  # type: ignore[arg-type]
+                        expected_window_end_s=float(w_spec["window_end_s"]),  # type: ignore[arg-type]
+                    )
+                    if ok_w:
+                        out_w.append(c_hit)
+                        continue
+                missing_w.append(w_spec)
+            if missing_w:
+                if runner is None:
+                    raise DeepcutsError(
+                        f"Missing {len(missing_w)} selective Cohere window(s) in cache for {song.name!r} and no cohere_runner configured"
+                    )
+                with self._step(f"Running selective Cohere Nano on {len(missing_w)} window(s)"):
+                    fresh_w = runner.run_forced_windows(missing_w)  # type: ignore[attr-defined]
+                for w_spec, w_res in zip(missing_w, fresh_w, strict=True):
+                    enriched = dict(w_res)
+                    enriched.pop("wav_16k_mono_bytes", None)
+                    enriched["pcm_16k_sha256"] = psha
+                    enriched["model_id"] = acfg.cohere_model_id
+                    enriched["cache_binding_sha256"] = w_spec["cache_binding_sha256"]
+                    out_w.append(enriched)
+                    win_cache_by_bind[str(w_spec["cache_binding_sha256"])] = enriched
+            return out_w
+
+        full_59 = bool(acfg.use_phase59_recipe)
+        res = run_canonical_phase59_post_selector_recipe(
+            aln.lines,
+            full_nano_lines,
+            asr_doc,
+            prof,
+            song_dir_root=song.root,
+            candidate_windows=cand_wins,
+            window_runner=_run_needed_windows,
+            lead_wav_override=stems.lead,
+            backing_wav_override=stems.backing,
+            enable_dual_lane=bool(full_59 or acfg.use_dual_lane_alignment),
+            enable_all_line_releases=bool(full_59 or acfg.use_all_line_sustained_release_repair),
+            enable_ungated_solo_rescue=bool(full_59 or acfg.use_ungated_solo_rescue),
+            enable_opening_and_phrase_queue=bool(full_59 or acfg.use_phase59_opening_repair),
+            phase59_phrase_mode="review_only",
+            enrich_alt_interior_holds=bool(acfg.enrich_alt_interior_holds),
+            disagreement_review_ms=acfg.phrase_repair_disagreement_review_ms,
+        )
+
+        cache_payload = {
+            "schema_version": 1,
+            "model_id": acfg.cohere_model_id,
+            "pcm_16k_sha256": psha,
+            "full_song": full_doc,
+            "windows": list(win_cache_by_bind.values()),
+        }
+        cache_path.write_text(
+            json.dumps(cache_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+        dl_tag = (
+            "+dual_lane_v1"
+            if (res.dual_lane_realigned_backing_lines or res.dual_lane_extended_lead_hold_lines)
+            else ""
+        )
+        note = (
+            f" + phase59_recipe[sel_p2+dl:{len(res.dual_lane_realigned_backing_lines)}/{len(res.dual_lane_extended_lead_hold_lines)}, "
+            f"rel:{len(res.all_line_release_candidates)}, solo:{len(res.solo_rescues)}, "
+            f"open:{len(res.opening_repaired_indices)}, alt:{len(res.queued_phrase_alt_indices)}]"
+        )
+        updated = aln.model_copy(
+            update={
+                "lines": res.lines,
+                "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1",
             }
         )
         return (updated, note)
