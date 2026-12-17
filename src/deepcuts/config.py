@@ -161,6 +161,8 @@ class AlignConfig(BaseModel):
     """Onset disagreement threshold (ms) between P1b and selective P2 that queues a phrase for human Studio review."""
     use_sustained_release_repair: bool = True
     """Refine prematurely truncated line-final Cohere Nano word releases using unbroken voiced-pitch/SBR vowel sustain."""
+    use_dual_lane_alignment: bool = False
+    """Phase 5.8: Independently re-align trailing `(parenthetical)` backing words on `backing.wav` and extend sustained polyphonic lead holds on `lead.wav`."""
 
 
 class DiarizeConfig(BaseModel):

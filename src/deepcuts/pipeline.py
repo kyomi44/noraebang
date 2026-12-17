@@ -387,6 +387,9 @@ class Pipeline:
             repair_note = ""
             if self.cfg.align.use_phrase_repair:
                 aln, repair_note = self._apply_optional_phrase_repair(song, aln, prof=prof)
+            if self.cfg.align.use_dual_lane_alignment:
+                aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
+                repair_note += dl_note
             song.save_alignment(aln)
             song.mark("align", fp)
             self._done(
@@ -399,6 +402,9 @@ class Pipeline:
         repair_note = ""
         if self.cfg.align.use_phrase_repair:
             aln, repair_note = self._apply_optional_phrase_repair(song, aln, prof=None)
+        if self.cfg.align.use_dual_lane_alignment:
+            aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
+            repair_note += dl_note
         song.save_alignment(aln)
         song.mark("align", fp)
         detail = f"{aln.aligner}/{aln.strategy}{repair_note}"
@@ -608,6 +614,59 @@ class Pipeline:
             }
         )
         return (repaired_aln, note)
+
+    def _apply_optional_dual_lane_alignment(
+        self,
+        song: SongDir,
+        stems: StemSet,
+        aln: Alignment,
+    ) -> tuple[Alignment, str]:
+        """Run Phase 5.8 Dual-Lane Stem-Separated Refinement (`lead.wav` + `backing.wav`)."""
+        from deepcuts.acoustic_signals import extract_label_free_acoustic_profile
+        from deepcuts.dual_lane import apply_dual_lane_stem_alignment
+        from deepcuts.errors import DeepcutsError
+        from deepcuts.evals import _is_lead_globally_gutted
+        from deepcuts.stages.align.islands import extract_vocal_features
+
+        if not (stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists()):
+            return (aln, "")
+
+        lf = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+        bf = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+        if _is_lead_globally_gutted(lf.levels_db, bf.levels_db):
+            return (aln, " + dual_lane[abstain:gutted_lead]")
+
+        lead_prof = extract_label_free_acoustic_profile(
+            song.root, stem_name="lead.wav", use_f0=self.cfg.align.use_f0
+        )
+        back_prof = extract_label_free_acoustic_profile(
+            song.root, stem_name="backing.wav", use_f0=False, use_ctc_posteriors=True
+        )
+        dl_res = apply_dual_lane_stem_alignment(
+            aln.lines,
+            lead_prof,
+            back_prof,
+            is_lead_gutted=False,
+        )
+        if dl_res.lead_lane_overlaps > 0 or dl_res.backing_lane_overlaps > 0:
+            raise DeepcutsError(
+                f"Dual-lane alignment produced intra-lane overlaps on {song.name!r}: "
+                f"lead={dl_res.lead_lane_overlaps}, backing={dl_res.backing_lane_overlaps}"
+            )
+        if not dl_res.realigned_backing_lines and not dl_res.extended_lead_hold_lines:
+            return (aln, "")
+
+        note = (
+            f" + dual_lane[back:{len(dl_res.realigned_backing_lines)}, "
+            f"lead_hold:{len(dl_res.extended_lead_hold_lines)}]"
+        )
+        updated = aln.model_copy(
+            update={
+                "lines": dl_res.lines,
+                "aligner": f"{aln.aligner}+dual_lane_v1",
+            }
+        )
+        return (updated, note)
 
     def diarize(self, song: SongDir, stems: StemSet) -> None:
         if not self.cfg.diarize.enabled:

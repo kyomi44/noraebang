@@ -1,0 +1,326 @@
+{
+  "phase": "5.8",
+  "title": "Dual-Lane Stem-Separated Polyphonic Alignment (lead.wav + backing.wav)",
+  "git_head_at_run": "8388605",
+  "gpu_calls": 0,
+  "selector_weights_retrained": false,
+  "role_metadata_used_in_timing": false,
+  "non_dual_lane_corpus_timestamp_diffs": 0,
+  "salem_sisters": {
+    "selective_p2_plus_p3": {
+      "realigned_backing_lines_1idx": [
+        7,
+        22,
+        26
+      ],
+      "extended_lead_hold_lines_1idx": [
+        7,
+        8,
+        9,
+        22,
+        23,
+        24,
+        27,
+        28
+      ],
+      "lead_lane_overlaps": 0,
+      "backing_lane_overlaps": 0,
+      "before_strict_173w": {
+        "matched_words": 173,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 127,
+        "onsets_100ms_pct": 73.41,
+        "releases_100ms_hits": 123,
+        "releases_100ms_pct": 71.1,
+        "both_100ms_hits": 112,
+        "both_100ms_pct": 64.74,
+        "complete_lines_both_100ms": 16,
+        "onset_mae_ms": 156.4,
+        "release_mae_ms": 220.6,
+        "onset_errors_gt_1s": 7,
+        "release_errors_gt_1s": 11
+      },
+      "after_strict_173w": {
+        "matched_words": 173,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 130,
+        "onsets_100ms_pct": 75.14,
+        "releases_100ms_hits": 131,
+        "releases_100ms_pct": 75.72,
+        "both_100ms_hits": 117,
+        "both_100ms_pct": 67.63,
+        "complete_lines_both_100ms": 17,
+        "onset_mae_ms": 117.0,
+        "release_mae_ms": 116.2,
+        "onset_errors_gt_1s": 4,
+        "release_errors_gt_1s": 2
+      },
+      "before_matched_183w": {
+        "matched_words": 183,
+        "matched_lines": 29,
+        "onsets_100ms_hits": 127,
+        "onsets_100ms_pct": 69.4,
+        "releases_100ms_hits": 123,
+        "releases_100ms_pct": 67.21,
+        "both_100ms_hits": 112,
+        "both_100ms_pct": 61.2,
+        "complete_lines_both_100ms": 16,
+        "onset_mae_ms": 252.0,
+        "release_mae_ms": 313.9,
+        "onset_errors_gt_1s": 14,
+        "release_errors_gt_1s": 19
+      },
+      "after_matched_183w": {
+        "matched_words": 183,
+        "matched_lines": 29,
+        "onsets_100ms_hits": 137,
+        "onsets_100ms_pct": 74.86,
+        "releases_100ms_hits": 137,
+        "releases_100ms_pct": 74.86,
+        "both_100ms_hits": 123,
+        "both_100ms_pct": 67.21,
+        "complete_lines_both_100ms": 17,
+        "onset_mae_ms": 125.9,
+        "release_mae_ms": 131.1,
+        "onset_errors_gt_1s": 4,
+        "release_errors_gt_1s": 3
+      }
+    },
+    "anchor_free_p1b_plus_p3": {
+      "realigned_backing_lines_1idx": [
+        7,
+        9,
+        26
+      ],
+      "extended_lead_hold_lines_1idx": [
+        7,
+        8,
+        9,
+        22,
+        24,
+        27,
+        28
+      ],
+      "lead_lane_overlaps": 0,
+      "backing_lane_overlaps": 0,
+      "before_strict_173w": {
+        "matched_words": 173,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 110,
+        "onsets_100ms_pct": 63.58,
+        "releases_100ms_hits": 105,
+        "releases_100ms_pct": 60.69,
+        "both_100ms_hits": 88,
+        "both_100ms_pct": 50.87,
+        "complete_lines_both_100ms": 8,
+        "onset_mae_ms": 255.4,
+        "release_mae_ms": 340.3,
+        "onset_errors_gt_1s": 12,
+        "release_errors_gt_1s": 18
+      },
+      "after_strict_173w": {
+        "matched_words": 173,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 109,
+        "onsets_100ms_pct": 63.01,
+        "releases_100ms_hits": 106,
+        "releases_100ms_pct": 61.27,
+        "both_100ms_hits": 90,
+        "both_100ms_pct": 52.02,
+        "complete_lines_both_100ms": 8,
+        "onset_mae_ms": 243.4,
+        "release_mae_ms": 268.5,
+        "onset_errors_gt_1s": 11,
+        "release_errors_gt_1s": 11
+      },
+      "before_matched_183w": {
+        "matched_words": 183,
+        "matched_lines": 29,
+        "onsets_100ms_hits": 113,
+        "onsets_100ms_pct": 61.75,
+        "releases_100ms_hits": 108,
+        "releases_100ms_pct": 59.02,
+        "both_100ms_hits": 90,
+        "both_100ms_pct": 49.18,
+        "complete_lines_both_100ms": 8,
+        "onset_mae_ms": 261.3,
+        "release_mae_ms": 338.9,
+        "onset_errors_gt_1s": 12,
+        "release_errors_gt_1s": 18
+      },
+      "after_matched_183w": {
+        "matched_words": 183,
+        "matched_lines": 29,
+        "onsets_100ms_hits": 118,
+        "onsets_100ms_pct": 64.48,
+        "releases_100ms_hits": 112,
+        "releases_100ms_pct": 61.2,
+        "both_100ms_hits": 96,
+        "both_100ms_pct": 52.46,
+        "complete_lines_both_100ms": 8,
+        "onset_mae_ms": 233.0,
+        "release_mae_ms": 261.4,
+        "onset_errors_gt_1s": 11,
+        "release_errors_gt_1s": 11
+      }
+    },
+    "anchor_free_selective_p2_plus_p3": {
+      "realigned_backing_lines_1idx": [
+        7,
+        9,
+        26
+      ],
+      "extended_lead_hold_lines_1idx": [
+        7,
+        8,
+        9,
+        22,
+        24,
+        27,
+        28
+      ],
+      "lead_lane_overlaps": 0,
+      "backing_lane_overlaps": 0,
+      "before_strict_173w": {
+        "matched_words": 173,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 110,
+        "onsets_100ms_pct": 63.58,
+        "releases_100ms_hits": 105,
+        "releases_100ms_pct": 60.69,
+        "both_100ms_hits": 86,
+        "both_100ms_pct": 49.71,
+        "complete_lines_both_100ms": 9,
+        "onset_mae_ms": 250.5,
+        "release_mae_ms": 331.2,
+        "onset_errors_gt_1s": 11,
+        "release_errors_gt_1s": 18
+      },
+      "after_strict_173w": {
+        "matched_words": 173,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 109,
+        "onsets_100ms_pct": 63.01,
+        "releases_100ms_hits": 106,
+        "releases_100ms_pct": 61.27,
+        "both_100ms_hits": 88,
+        "both_100ms_pct": 50.87,
+        "complete_lines_both_100ms": 9,
+        "onset_mae_ms": 238.5,
+        "release_mae_ms": 259.4,
+        "onset_errors_gt_1s": 10,
+        "release_errors_gt_1s": 11
+      },
+      "before_matched_183w": {
+        "matched_words": 183,
+        "matched_lines": 29,
+        "onsets_100ms_hits": 112,
+        "onsets_100ms_pct": 61.2,
+        "releases_100ms_hits": 108,
+        "releases_100ms_pct": 59.02,
+        "both_100ms_hits": 88,
+        "both_100ms_pct": 48.09,
+        "complete_lines_both_100ms": 9,
+        "onset_mae_ms": 275.1,
+        "release_mae_ms": 355.1,
+        "onset_errors_gt_1s": 15,
+        "release_errors_gt_1s": 23
+      },
+      "after_matched_183w": {
+        "matched_words": 183,
+        "matched_lines": 29,
+        "onsets_100ms_hits": 117,
+        "onsets_100ms_pct": 63.93,
+        "releases_100ms_hits": 112,
+        "releases_100ms_pct": 61.2,
+        "both_100ms_hits": 94,
+        "both_100ms_pct": 51.37,
+        "complete_lines_both_100ms": 9,
+        "onset_mae_ms": 229.9,
+        "release_mae_ms": 252.7,
+        "onset_errors_gt_1s": 10,
+        "release_errors_gt_1s": 11
+      }
+    }
+  },
+  "sweet_trip_dsco": {
+    "roformer_raw_gutted_control": {
+      "is_lead_gutted": true,
+      "abstained_reason": "lead_stem_globally_gutted",
+      "realigned_backing_lines_1idx": [],
+      "extended_lead_hold_lines_1idx": [],
+      "before_188w": {
+        "matched_words": 188,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 121,
+        "onsets_100ms_pct": 64.36,
+        "releases_100ms_hits": 117,
+        "releases_100ms_pct": 62.23,
+        "both_100ms_hits": 93,
+        "both_100ms_pct": 49.47,
+        "complete_lines_both_100ms": 8,
+        "onset_mae_ms": 237.3,
+        "release_mae_ms": 260.7,
+        "onset_errors_gt_1s": 14,
+        "release_errors_gt_1s": 14
+      },
+      "after_188w": {
+        "matched_words": 188,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 121,
+        "onsets_100ms_pct": 64.36,
+        "releases_100ms_hits": 117,
+        "releases_100ms_pct": 62.23,
+        "both_100ms_hits": 93,
+        "both_100ms_pct": 49.47,
+        "complete_lines_both_100ms": 8,
+        "onset_mae_ms": 237.3,
+        "release_mae_ms": 260.7,
+        "onset_errors_gt_1s": 14,
+        "release_errors_gt_1s": 14
+      }
+    },
+    "current_3stem": {
+      "is_lead_gutted": false,
+      "abstained_reason": null,
+      "realigned_backing_lines_1idx": [
+        23,
+        25
+      ],
+      "extended_lead_hold_lines_1idx": [
+        23,
+        25
+      ],
+      "before_188w": {
+        "matched_words": 188,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 121,
+        "onsets_100ms_pct": 64.36,
+        "releases_100ms_hits": 117,
+        "releases_100ms_pct": 62.23,
+        "both_100ms_hits": 93,
+        "both_100ms_pct": 49.47,
+        "complete_lines_both_100ms": 8,
+        "onset_mae_ms": 237.3,
+        "release_mae_ms": 260.7,
+        "onset_errors_gt_1s": 14,
+        "release_errors_gt_1s": 14
+      },
+      "after_188w": {
+        "matched_words": 188,
+        "matched_lines": 28,
+        "onsets_100ms_hits": 124,
+        "onsets_100ms_pct": 65.96,
+        "releases_100ms_hits": 120,
+        "releases_100ms_pct": 63.83,
+        "both_100ms_hits": 96,
+        "both_100ms_pct": 51.06,
+        "complete_lines_both_100ms": 8,
+        "onset_mae_ms": 218.1,
+        "release_mae_ms": 245.4,
+        "onset_errors_gt_1s": 12,
+        "release_errors_gt_1s": 13
+      }
+    }
+  }
+}
