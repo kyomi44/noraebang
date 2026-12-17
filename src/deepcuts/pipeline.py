@@ -582,9 +582,44 @@ class Pipeline:
             mode=acfg.phrase_repair_mode,
             disagreement_review_ms=acfg.phrase_repair_disagreement_review_ms,
             use_sustained_release_repair=acfg.use_sustained_release_repair,
+            include_unswitched_releases=acfg.use_all_line_sustained_release_repair,
+            use_phase59_opening_repair=acfg.use_phase59_opening_repair,
         )
 
-        if count_line_and_word_overlaps(bundle.primary_lines) > 0:
+        primary_lines = bundle.primary_lines
+        solo_rescue_cnt = 0
+        if acfg.use_ungated_solo_rescue:
+            from deepcuts.phrase_repair import (
+                apply_ungated_suppressed_vocal_rescues,
+                extract_ungated_vocals_profile,
+                propose_ungated_suppressed_vocal_rescues,
+            )
+            from deepcuts.stages.align import find_pure_backing_choir_spans
+            from deepcuts.stages.align.islands import extract_vocal_features
+
+            st_lead = song.root / "stems" / "lead.wav"
+            st_back = song.root / "stems" / "backing.wav"
+            if st_lead.exists() and st_back.exists():
+                lf = extract_vocal_features(st_lead, use_vad=False, use_f0=False)
+                bf = extract_vocal_features(st_back, use_vad=False, use_f0=False)
+                c_spans = find_pure_backing_choir_spans(lf.levels_db, bf.levels_db, lf.frame_s)
+                if c_spans:
+                    u_prof = extract_ungated_vocals_profile(song.root, use_f0=acfg.use_f0)
+                    rescues = propose_ungated_suppressed_vocal_rescues(
+                        primary_lines,
+                        prof,
+                        u_prof,
+                        lf.levels_db,
+                        lf.frame_s,
+                        c_spans,
+                    )
+                    if rescues:
+                        primary_lines = apply_ungated_suppressed_vocal_rescues(
+                            primary_lines, rescues
+                        )
+                        solo_rescue_cnt = len(rescues)
+
+        if count_line_and_word_overlaps(primary_lines) > 0:
             raise DeepcutsError(f"Phrase repair produced overlaps on {song.name!r}")
 
         cache_payload = {
@@ -602,14 +637,15 @@ class Pipeline:
         n_brg = len(bundle.p1b_result.bridge_switched_indices)
         n_dis = len(bundle.disagreement_flagged_indices)
         n_rel = len(bundle.release_candidates)
+        solo_note = f", {solo_rescue_cnt} ungated_solo" if solo_rescue_cnt else ""
         note = (
             f" + phrase_repair[{acfg.phrase_repair_mode}]: "
             f"{n_sup} sup, {n_brg} brg, {len(bundle.selected_window_ids)}/{bundle.total_candidate_windows} wins, "
-            f"{n_dis} >500ms review, {n_rel} rel+"
+            f"{n_dis} >500ms review, {n_rel} rel+{solo_note}"
         )
         repaired_aln = aln.model_copy(
             update={
-                "lines": bundle.primary_lines,
+                "lines": primary_lines,
                 "aligner": f"{aln.aligner}+cohere_phrase_repair_{acfg.phrase_repair_mode}",
             }
         )

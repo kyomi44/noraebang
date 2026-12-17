@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import collections
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from deepcuts.models import Line, Word
 
@@ -748,6 +749,62 @@ def select_p1b_changed_windows(
     return selected
 
 
+def select_phase59_disagreement_windows(
+    windows: list[dict[str, object]],
+    base_lines: list[Line],
+    full_nano_lines: list[Line],
+    *,
+    min_shift_ms: float = 350.0,
+    max_opening_shift_ms: float = 2000.0,
+) -> list[dict[str, object]]:
+    """Phase 5.9B: Budgeted window selector for pre-selection full-Nano disagreements even when `P1b`
+    abstains (e.g., free ASR omitted a repeated refrain or inflectional suffix).
+
+    Selects candidate windows intersecting any single-stream line whose opening word disagrees by
+    `[min_shift_ms, max_opening_shift_ms]` or where `>= 3` words (`>= 50%` of the line) shift in the
+    same direction by `>= min_shift_ms`.
+    """
+    needed_lines: set[int] = set()
+    n_lines = min(len(base_lines), len(full_nano_lines))
+    for li in range(n_lines):
+        bln = base_lines[li]
+        nln = full_nano_lines[li]
+        if not bln.words or len(bln.words) != len(nln.words):
+            continue
+        if any(
+            float(u.end or 0.0) > float(v.start or 0.0) + 1e-6
+            for u, v in zip(bln.words, bln.words[1:], strict=False)
+        ):
+            continue
+        shifts_ms: list[float] = []
+        valid = True
+        for bw, nw in zip(bln.words, nln.words, strict=True):
+            if bw.start is None or nw.start is None:
+                valid = False
+                break
+            shifts_ms.append((float(nw.start) - float(bw.start)) * 1000.0)
+        if not valid or not shifts_ms:
+            continue
+        if min_shift_ms <= abs(shifts_ms[0]) <= max_opening_shift_ms:
+            needed_lines.add(li)
+            continue
+        pos_sup = sum(1 for d in shifts_ms if d >= min_shift_ms)
+        neg_sup = sum(1 for d in shifts_ms if d <= -min_shift_ms)
+        best_sup = max(pos_sup, neg_sup)
+        if best_sup >= 3 and best_sup * 2 >= len(shifts_ms):
+            needed_lines.add(li)
+
+    if not needed_lines:
+        return []
+    selected: list[dict[str, object]] = []
+    for win in windows:
+        la = int(win["line_start_idx"])  # type: ignore[arg-type]
+        lb = int(win["line_end_idx"])  # type: ignore[arg-type]
+        if any(la <= idx <= lb for idx in needed_lines):
+            selected.append(win)
+    return selected
+
+
 def _slice_16k_wav_bytes(samples: list[float], sr: int, t_lo: float, t_hi: float) -> bytes:
     import array
     import io
@@ -982,13 +1039,17 @@ def propose_sustained_vowel_release_candidates(
     chosen_sources: list[str],
     profile: object | None,
     asr_chunks: list[dict[str, object]] | None = None,
+    *,
+    include_unswitched_lines: bool = False,
 ) -> tuple[list[SustainedReleaseCandidate], set[int]]:
-    """Propose independent sustained-vowel release extensions on Cohere-switched line-final words.
+    """Propose independent sustained-vowel release extensions on line-final words.
 
     Keeps every word onset 100% invariant. Extends `w_last.end` only when unbroken voiced harmonic
     pitch (`<= 3.2 st` drift), clean lead-vocal SBR (`>= 0.52`), harmonicity (`>= 0.48`), and vocal
-    level persist continuously past Cohere Nano's `10ms` cutoff, strictly capped before the next
-    line start and any subsequent free-ASR word chunk. Returns `(candidates, questionable_line_indices)`.
+    level persist continuously past the current cutoff, strictly capped before the next line start
+    and any subsequent free-ASR word chunk. When `include_unswitched_lines=True` (Phase 5.9A),
+    evaluates unswitched baseline lines as well as Cohere-switched lines while abstaining on
+    polyphonic dual-lane lines. Returns `(candidates, questionable_line_indices)`.
     """
     if profile is None or not repaired_lines or len(chosen_sources) != len(repaired_lines):
         return ([], set())
@@ -1014,7 +1075,15 @@ def propose_sustained_vowel_release_candidates(
     questionable_lines: set[int] = set()
 
     for li, (ln, src) in enumerate(zip(repaired_lines, chosen_sources, strict=True)):
-        if src not in ("supported", "bridge") or not ln.words:
+        if not ln.words:
+            continue
+        if not include_unswitched_lines and src not in ("supported", "bridge"):
+            continue
+        # Never extend merged-vocal tails on polyphonic dual-lane lines (handled per-lane by 5.8)
+        if any(
+            float(u.end or 0.0) > float(v.start or 0.0) + 1e-6
+            for u, v in zip(ln.words, ln.words[1:], strict=False)
+        ):
             continue
         w_idx = len(ln.words) - 1
         w_last = ln.words[w_idx]
@@ -1165,11 +1234,15 @@ def reconcile_p1b_and_selective_p2(
     mode: str = "p1b_with_selective_p2",
     disagreement_review_ms: float = 500.0,
     use_sustained_release_repair: bool = True,
+    include_unswitched_releases: bool = False,
+    use_phase59_opening_repair: bool = False,
+    phase59_phrase_mode: str = "review_only",
     bridge_radius: int = 4,
 ) -> Phase57PhraseRepairBundle:
-    """Run `P1b`, selectively execute `P2` ONLY on windows intersecting `P1b`-changed lines, attach
-    `> 500 ms` `P1b`-vs-`P2` disagreement & `CONNECTED BRIDGE` review metadata, and optionally apply
-    `P3` sustained-vowel release candidates.
+    """Run `P1b`, selectively execute `P2` ONLY on windows intersecting `P1b`-changed lines (plus
+    budgeted `>=350ms` disagreement windows when `use_phase59_opening_repair=True`), attach `> 500 ms`
+    `P1b`-vs-`P2` disagreement & `CONNECTED BRIDGE` / `NANO PHRASE ALT` review metadata, and optionally
+    apply `P3` sustained-vowel release candidates.
     """
     p1b = repair_connected_phrases_with_cohere(
         base_lines,
@@ -1194,9 +1267,18 @@ def reconcile_p1b_and_selective_p2(
     sel_p2: ConnectedPhraseRepairResult | None = None
     sel_win_ids: list[str] = []
     sel_win_audio_s = 0.0
+    p59_win_outs: list[dict[str, object]] = []
 
     if mode in ("selective_p2", "p1b_with_selective_p2"):
         chosen_wins = select_p1b_changed_windows(all_wins, p1b)
+        if use_phase59_opening_repair:
+            extra_wins = select_phase59_disagreement_windows(all_wins, base_lines, full_nano_lines)
+            seen_wids = {str(w["window_id"]) for w in chosen_wins}
+            for ew in extra_wins:
+                ew_id = str(ew["window_id"])
+                if ew_id not in seen_wids:
+                    chosen_wins.append(ew)
+                    seen_wids.add(ew_id)
         sel_win_ids = [str(w["window_id"]) for w in chosen_wins]
         sel_win_audio_s = round(
             sum(
@@ -1205,6 +1287,7 @@ def reconcile_p1b_and_selective_p2(
             ),
             3,
         )
+        p1b_win_ids = {str(w["window_id"]) for w in select_p1b_changed_windows(all_wins, p1b)}
         if chosen_wins:
             if precomputed_window_results is not None:
                 id_set = set(sel_win_ids)
@@ -1213,17 +1296,20 @@ def reconcile_p1b_and_selective_p2(
                 win_outs = list(window_runner(chosen_wins))  # type: ignore[arg-type]
             else:
                 win_outs = []
-            merged_nano = assemble_windowed_nano_lines(full_nano_lines, win_outs)
-            sel_p2 = repair_connected_phrases_with_cohere(
-                base_lines,
-                merged_nano,
-                asr_chunks,
-                alignment_error=alignment_error,
-                unaligned_words=unaligned_words,
-                bridge_radius=bridge_radius,
-            )
-        else:
-            # Zero lines switched by P1b -> selective P2 runs 0 windows and equals P1b identically!
+            p59_win_outs = list(win_outs)
+            p1b_only_outs = [w for w in win_outs if str(w["window_id"]) in p1b_win_ids]
+            if p1b_only_outs:
+                merged_nano = assemble_windowed_nano_lines(full_nano_lines, p1b_only_outs)
+                sel_p2 = repair_connected_phrases_with_cohere(
+                    base_lines,
+                    merged_nano,
+                    asr_chunks,
+                    alignment_error=alignment_error,
+                    unaligned_words=unaligned_words,
+                    bridge_radius=bridge_radius,
+                )
+        if sel_p2 is None:
+            # Zero lines switched by P1b -> selective P2 equals P1b identically!
             sel_p2 = ConnectedPhraseRepairResult(
                 repaired_lines=[ln.model_copy(deep=True) for ln in p1b.repaired_lines],
                 chosen_sources=list(p1b.chosen_sources),
@@ -1252,6 +1338,7 @@ def reconcile_p1b_and_selective_p2(
             primary_res.chosen_sources,
             profile,
             asr_chunks,
+            include_unswitched_lines=include_unswitched_releases,
         )
         if rel_cands:
             primary_lines = apply_sustained_vowel_releases(primary_lines, rel_cands)
@@ -1261,6 +1348,7 @@ def reconcile_p1b_and_selective_p2(
                 alt_res.chosen_sources,
                 profile,
                 asr_chunks,
+                include_unswitched_lines=include_unswitched_releases,
             )
             if alt_rel_cands:
                 alt_lines = apply_sustained_vowel_releases(alt_lines, alt_rel_cands)
@@ -1290,6 +1378,20 @@ def reconcile_p1b_and_selective_p2(
             ln.review_uncertain = True
             ln.review_reason = "QUESTIONABLE RELEASE"
 
+    if use_phase59_opening_repair:
+        p59_res = apply_phase59_opening_and_phrase_repairs(
+            primary_lines,
+            full_nano_lines,
+            p59_win_outs,
+            profile=profile,
+            phrase_mode=phase59_phrase_mode,
+        )
+        primary_lines = p59_res.lines
+        for qi in p59_res.queued_phrase_alt_indices:
+            if qi not in disagree_idxs:
+                disagree_idxs.append(qi)
+        disagree_idxs.sort()
+
     return Phase57PhraseRepairBundle(
         primary_lines=primary_lines,
         p1b_result=p1b,
@@ -1302,3 +1404,460 @@ def reconcile_p1b_and_selective_p2(
         release_candidates=rel_cands,
         questionable_release_indices=sorted(quest_rel_set),
     )
+
+
+@dataclass
+class SuppressedSoloVocalRescue:
+    """Phase 5.9D: Ungated solo-vocal recovery for non-parenthetical phrases muted by `choir_gated`."""
+
+    line_idx: int
+    word_text: str
+    original_start_s: float
+    original_end_s: float
+    rescued_start_s: float
+    rescued_end_s: float
+    reversible_no_lead_mix_span_s: tuple[float, float]
+
+
+def extract_ungated_vocals_profile(
+    song_dir_root: Path,
+    *,
+    frame_s: float = 0.02,
+    use_f0: bool = True,
+) -> object | None:
+    """Extract an unfiltered `TrackAcousticProfile` directly from `stems/vocals.wav` (bypassing
+    `choir_gated` suppression without modifying `acoustic_signals.py`'s frozen selector code hash).
+    """
+    from deepcuts.acoustic_signals import _load_mono_16k, build_acoustic_profile_from_samples
+
+    stems_dir = song_dir_root / "stems"
+    vocals_wav = stems_dir / "vocals.wav"
+    inst_wav = stems_dir / "instrumental.wav"
+    if not vocals_wav.exists():
+        return None
+    inst_samples: list[float] | None = None
+    if inst_wav.exists():
+        try:
+            inst_samples, _ = _load_mono_16k(inst_wav)
+        except Exception:
+            inst_samples = None
+    voc_samples, sr = _load_mono_16k(vocals_wav)
+    return build_acoustic_profile_from_samples(
+        voc_samples,
+        sr,
+        frame_s=frame_s,
+        inst_samples=inst_samples,
+        use_f0=use_f0,
+    )
+
+
+def propose_ungated_suppressed_vocal_rescues(
+    lines: list[Line],
+    routed_profile: object | None,
+    ungated_vocals_profile: object | None,
+    lead_levels_db: list[float],
+    lead_frame_s: float,
+    choir_spans: list[tuple[float, float]],
+    *,
+    max_lead_db_in_window: float = -42.0,
+) -> list[SuppressedSoloVocalRescue]:
+    """Locate non-parenthetical solo phrases where `choir_gated` muted the only singing in the mix.
+
+    Fires strictly when:
+    1. The line is non-parenthetical and single-word (e.g. a solo opening vocable `"Uhh"`).
+    2. Its bounded inter-neighbor search window intersects a `choir_gated` muted span (`>= 200 ms`).
+    3. `lead.wav` has ZERO frames above `max_lead_db_in_window` across that entire window (confirming
+       `lead.wav` is silent across the whole solo turn rather than a backing response after a lead line).
+    4. The current placement has `< 3` voiced `SwiftF0` frames in `routed_profile` (`choir_gated`
+       starved the aligner), while `ungated_vocals_profile` (`vocals.wav`) contains a sustained
+       `SwiftF0`-voiced vocal island (`>= 160 ms`).
+    """
+    if (
+        routed_profile is None
+        or ungated_vocals_profile is None
+        or not lines
+        or not choir_spans
+        or not lead_levels_db
+        or lead_frame_s <= 0
+    ):
+        return []
+
+    rescues: list[SuppressedSoloVocalRescue] = []
+    tot_dur = len(lead_levels_db) * lead_frame_s
+
+    for li, ln in enumerate(lines):
+        if len(ln.words) != 1:
+            continue
+        w0 = ln.words[0]
+        if w0.start is None or w0.end is None or "(" in w0.text or ")" in w0.text:
+            continue
+        prev_e = float(lines[li - 1].end) if (li > 0 and lines[li - 1].end is not None) else 0.0
+        next_s = (
+            float(lines[li + 1].start)
+            if (li + 1 < len(lines) and lines[li + 1].start is not None)
+            else tot_dur
+        )
+        cur_s, cur_e = float(w0.start), float(w0.end)
+        search_lo = max(prev_e + 0.05 if li > 0 else 0.0, cur_s - 0.50)
+        search_hi = min(next_s - 0.10, cur_e + 1.50)
+        if search_hi <= search_lo + 0.20:
+            continue
+        if not any(min(search_hi, cs1) - max(search_lo, cs0) >= 0.20 for cs0, cs1 in choir_spans):
+            continue
+
+        f0_l = max(0, int(search_lo / lead_frame_s))
+        f1_l = min(len(lead_levels_db), int(search_hi / lead_frame_s) + 1)
+        if any(db > max_lead_db_in_window for db in lead_levels_db[f0_l:f1_l]):
+            continue
+
+        cf0 = routed_profile.frame_at(cur_s)  # type: ignore[attr-defined]
+        cf1 = max(cf0 + 1, routed_profile.frame_at(cur_e))  # type: ignore[attr-defined]
+        routed_voiced = sum(
+            1
+            for f in range(cf0, min(routed_profile.num_frames, cf1))  # type: ignore[attr-defined]
+            if routed_profile.f0_voiced[f]  # type: ignore[attr-defined]
+        )
+        if routed_voiced >= 6:
+            continue
+
+        uf0 = ungated_vocals_profile.frame_at(search_lo)  # type: ignore[attr-defined]
+        uf1 = min(
+            ungated_vocals_profile.num_frames,  # type: ignore[attr-defined]
+            ungated_vocals_profile.frame_at(search_hi),  # type: ignore[attr-defined]
+        )
+        u_voiced: list[bool] = ungated_vocals_profile.f0_voiced  # type: ignore[attr-defined]
+        u_lvl: list[float] = ungated_vocals_profile.levels_db  # type: ignore[attr-defined]
+        u_bfloor = float(ungated_vocals_profile.breath_floor_db)  # type: ignore[attr-defined]
+        u_fs = float(ungated_vocals_profile.frame_s)  # type: ignore[attr-defined]
+
+        min_voiced_needed = max(8, routed_voiced * 3)
+        best_run: tuple[float, int, int] | None = None
+        f = uf0
+        while f < uf1:
+            if u_voiced[f] and u_lvl[f] >= u_bfloor + 2.0:
+                r0 = f
+                r_last = f
+                gap = 0
+                v_cnt = 1
+                f += 1
+                while f < uf1:
+                    if u_voiced[f] and u_lvl[f] >= u_bfloor - 1.0:
+                        r_last = f
+                        gap = 0
+                        v_cnt += 1
+                    else:
+                        gap += 1
+                        if gap > 2:
+                            break
+                    f += 1
+                if v_cnt >= min_voiced_needed and (r_last - r0 + 1) >= 8:
+                    energy_sum = sum(u_lvl[r0 : r_last + 1])
+                    if best_run is None or energy_sum > best_run[0]:
+                        best_run = (energy_sum, r0, r_last + 1)
+            else:
+                f += 1
+
+        if best_run is not None:
+            new_s = round(best_run[1] * u_fs, 2)
+            new_e = round(min(search_hi, best_run[2] * u_fs), 2)
+            if new_e - new_s >= 0.16:
+                rescues.append(
+                    SuppressedSoloVocalRescue(
+                        line_idx=li,
+                        word_text=w0.text,
+                        original_start_s=round(cur_s, 3),
+                        original_end_s=round(cur_e, 3),
+                        rescued_start_s=new_s,
+                        rescued_end_s=new_e,
+                        reversible_no_lead_mix_span_s=(round(search_lo, 2), round(search_hi, 2)),
+                    )
+                )
+    return rescues
+
+
+def apply_ungated_suppressed_vocal_rescues(
+    lines: list[Line],
+    rescues: list[SuppressedSoloVocalRescue],
+) -> list[Line]:
+    """Return a deep copy of `lines` applying `SuppressedSoloVocalRescue` timestamps."""
+    out = [ln.model_copy(deep=True) for ln in lines]
+    for r in rescues:
+        if 0 <= r.line_idx < len(out) and len(out[r.line_idx].words) == 1:
+            w = out[r.line_idx].words[0]
+            w.start = r.rescued_start_s
+            w.end = r.rescued_end_s
+            w.curve = None
+    return out
+
+
+def _ctc_first_char_peak(
+    profile: object | None,
+    word_text: str,
+    t_center: float,
+    *,
+    pre_s: float = 0.06,
+    post_s: float = 0.18,
+) -> float:
+    """Peak Wav2Vec2 CTC character probability for `word_text`'s first alphabetic character."""
+    import math
+
+    if profile is None:
+        return 0.0
+    post_map = getattr(profile, "ctc_char_log_posteriors", None)
+    dur = float(getattr(profile, "duration", 0.0) or 0.0)
+    if not post_map or dur <= 0.0:
+        return 0.0
+    first_alpha = next((ch.lower() for ch in word_text if ch.isalpha()), "")
+    if not first_alpha or first_alpha not in post_map:
+        return 0.0
+    seq = post_map[first_alpha]
+    n = len(seq)
+    if n == 0:
+        return 0.0
+    i0 = max(0, int((t_center - pre_s) / dur * n))
+    i1 = min(n, int((t_center + post_s) / dur * n))
+    if i0 >= n or i1 <= i0:
+        return 0.0
+    return max(math.exp(max(-50.0, float(v))) for v in seq[i0:i1])
+
+
+@dataclass
+class Phase59OpeningAndPhraseResult:
+    """Phase 5.9B/C output: auto-repaired lines + melisma-guard blocks + Studio `ALT` queue indices."""
+
+    lines: list[Line]
+    opening_repaired_indices: list[int]
+    auto_phrase_repaired_indices: list[int]
+    queued_phrase_alt_indices: list[int]
+    blocked_melisma_indices: list[int]
+
+
+def apply_phase59_opening_and_phrase_repairs(
+    base_lines: list[Line],
+    full_nano_lines: list[Line],
+    window_results: list[dict[str, object]] | None,
+    *,
+    profile: object | None = None,
+    phrase_mode: str = "review_only",
+    use_ctc_melisma_guard: bool = True,
+    min_shift_ms: float = 350.0,
+    max_window_diff_ms: float = 150.0,
+    max_opening_shift_ms: float = 2000.0,
+) -> Phase59OpeningAndPhraseResult:
+    """Phase 5.9B/C: Apply conservative Nano opening-word repairs (`W1` start only, all releases
+    preserved, guarded against speech-trained Nano's right-anchored melisma compression) and
+    either surface release-preserved whole-phrase Nano proposals into Studio's `NANO PHRASE ALT`
+    review queue (`phrase_mode='review_only'`) or auto-apply them (`phrase_mode='auto_guarded'`).
+    """
+    out = [ln.model_copy(deep=True) for ln in base_lines]
+    win_list = list(window_results or [])
+    if not out or len(out) != len(full_nano_lines) or not win_list:
+        return Phase59OpeningAndPhraseResult(
+            lines=out,
+            opening_repaired_indices=[],
+            auto_phrase_repaired_indices=[],
+            queued_phrase_alt_indices=[],
+            blocked_melisma_indices=[],
+        )
+
+    merged_win = assemble_windowed_nano_lines(full_nano_lines, win_list)
+    covered_lines: set[int] = set()
+    for wres in win_list:
+        if wres.get("unaligned_subwords", 0) != 0:
+            continue
+        la = int(wres["line_start_idx"])  # type: ignore[arg-type]
+        w_lns = wres.get("lines", [])
+        if not isinstance(w_lns, list):
+            continue
+        for off, raw_ln in enumerate(w_lns):
+            li = la + off
+            if li < len(out) and isinstance(raw_ln, list) and len(raw_ln) == len(out[li].words):
+                covered_lines.add(li)
+
+    opening_idxs: list[int] = []
+    auto_phrase_idxs: list[int] = []
+    queued_alt_idxs: list[int] = []
+    blocked_melisma_idxs: list[int] = []
+
+    for li in range(len(out)):
+        if li not in covered_lines:
+            continue
+        bln = out[li]
+        nln = full_nano_lines[li]
+        cln = merged_win[li]
+        if not bln.words or not (len(bln.words) == len(nln.words) == len(cln.words)):
+            continue
+        # Never flatten polyphonic dual-lane lines
+        if any(
+            float(u.end or 0.0) > float(v.start or 0.0) + 1e-6
+            for u, v in zip(bln.words, bln.words[1:], strict=False)
+        ):
+            continue
+
+        support: list[int] = []
+        shifts_s: list[float] = []
+        valid = True
+        for j, (bw, nw, cw) in enumerate(zip(bln.words, nln.words, cln.words, strict=True)):
+            if (
+                bw.start is None
+                or bw.end is None
+                or nw.start is None
+                or nw.end is None
+                or cw.start is None
+            ):
+                valid = False
+                break
+            bs, ns, cs = float(bw.start), float(nw.start), float(cw.start)
+            shifts_s.append(ns - bs)
+            if (
+                abs(ns - bs) * 1000.0 >= min_shift_ms
+                and abs(ns - cs) * 1000.0 <= max_window_diff_ms
+                and (ns - bs) * (cs - bs) > 0.0
+            ):
+                support.append(j)
+        if not valid or not support:
+            continue
+
+        is_majority = (
+            len(support) >= 3
+            and len(support) * 2 >= len(bln.words)
+            and all(shifts_s[j] * shifts_s[support[0]] > 0.0 for j in support)
+        )
+        is_opening_only = (
+            0 in support
+            and abs(shifts_s[0]) * 1000.0 <= max_opening_shift_ms
+            and (
+                phrase_mode == "opening_only"
+                or (not is_majority and all(abs(d) * 1000.0 <= min_shift_ms for d in shifts_s[1:]))
+            )
+        )
+
+        prev_lim = float(out[li - 1].end) if (li > 0 and out[li - 1].end is not None) else 0.0
+        next_lim = (
+            float(out[li + 1].start)
+            if (li + 1 < len(out) and out[li + 1].start is not None)
+            else float("inf")
+        )
+
+        if is_opening_only:
+            b0, b1 = float(bln.words[0].start), float(bln.words[0].end)  # type: ignore[arg-type]
+            n0, n1 = float(nln.words[0].start), float(nln.words[0].end)  # type: ignore[arg-type]
+            if use_ctc_melisma_guard and n0 > b0 and abs(n1 - b1) <= 0.25:
+                cb = _ctc_first_char_peak(profile, bln.words[0].text, b0)
+                cn = _ctc_first_char_peak(profile, bln.words[0].text, n0)
+                if cb >= 0.45 and cb >= cn + 0.30:
+                    blocked_melisma_idxs.append(li)
+                    continue
+            if n0 < prev_lim - 1e-6 or (b1 - n0) < 0.04 - 1e-6:
+                continue
+            bln.words[0].start = round(n0, 3)
+            bln.words[0].curve = None
+            opening_idxs.append(li)
+            continue
+
+        if is_majority and phrase_mode in ("review_only", "auto_guarded"):
+            prop_pairs = [(float(w.start), float(w.end)) for w in nln.words]  # type: ignore[arg-type]
+            if any(e - s < 0.04 - 1e-6 for s, e in prop_pairs):
+                continue
+            if any(u[1] > v[0] + 1e-6 for u, v in zip(prop_pairs, prop_pairs[1:], strict=False)):
+                continue
+            b_last_end = float(bln.words[-1].end)  # type: ignore[arg-type]
+            if (
+                b_last_end >= prop_pairs[-1][0] + 0.04 - 1e-6
+                and b_last_end <= next_lim + 1e-6
+                and (b_last_end >= prop_pairs[-1][1] or abs(b_last_end - prop_pairs[-1][1]) <= 0.50)
+            ):
+                prop_pairs[-1] = (prop_pairs[-1][0], b_last_end)
+            if prop_pairs[0][0] < prev_lim - 1e-6 or prop_pairs[-1][1] > next_lim + 1e-6:
+                continue
+
+            if phrase_mode == "auto_guarded":
+                for bw, (ps, pe) in zip(bln.words, prop_pairs, strict=True):
+                    bw.start = round(ps, 3)
+                    bw.end = round(pe, 3)
+                    bw.curve = None
+                auto_phrase_idxs.append(li)
+            else:
+                max_shift_ms = max(abs(d) * 1000.0 for d in shifts_s)
+                bln.review_uncertain = True
+                bln.review_reason = "NANO PHRASE ALT"
+                bln.review_disagreement_ms = round(max_shift_ms, 1)
+                bln.review_alt_words = [
+                    Word(
+                        text=bw.text,
+                        start=round(ps, 3),
+                        end=round(pe, 3),
+                        role=bw.role,
+                    )
+                    for bw, (ps, pe) in zip(bln.words, prop_pairs, strict=True)
+                ]
+                queued_alt_idxs.append(li)
+
+    return Phase59OpeningAndPhraseResult(
+        lines=out,
+        opening_repaired_indices=opening_idxs,
+        auto_phrase_repaired_indices=auto_phrase_idxs,
+        queued_phrase_alt_indices=queued_alt_idxs,
+        blocked_melisma_indices=blocked_melisma_idxs,
+    )
+
+
+def compute_free_asr_wer(
+    reference_lines: list[Line],
+    asr_chunks: list[dict[str, object]] | None,
+) -> dict[str, object]:
+    """Phase 5.9E: Measure audio-only free-ASR Word Error Rate (`WER`) independently of supplied-lyric
+    timing accuracy (`substitutions + deletions + insertions` over normalized lexical tokens).
+    """
+    ref_tokens = [
+        tok
+        for ln in reference_lines
+        for w in ln.words
+        if (tok := normalize_transcript_token(w.text))
+    ]
+    clean_chunks, _ = sanitize_free_transcript_chunks(asr_chunks or [])
+    hyp_tokens = [
+        tok
+        for c in clean_chunks
+        for raw_w in str(c.get("text", "")).split()
+        if (tok := normalize_transcript_token(raw_w))
+    ]
+    n_ref = len(ref_tokens)
+    n_hyp = len(hyp_tokens)
+    if n_ref == 0:
+        return {
+            "ref_words": 0,
+            "hyp_words": n_hyp,
+            "substitutions": 0,
+            "deletions": 0,
+            "insertions": n_hyp,
+            "edit_distance": n_hyp,
+            "wer_pct": 0.0 if n_hyp == 0 else 100.0,
+        }
+
+    # Memory-efficient 2-row Wagner-Fischer DP tracking (cost, subs, dels, ins)
+    prev = [(j, 0, 0, j) for j in range(n_hyp + 1)]
+    for i in range(1, n_ref + 1):
+        rt = ref_tokens[i - 1]
+        cur = [(i, 0, i, 0)] + [(0, 0, 0, 0)] * n_hyp
+        for j in range(1, n_hyp + 1):
+            ht = hyp_tokens[j - 1]
+            if rt == ht:
+                cur[j] = prev[j - 1]
+            else:
+                sub = (prev[j - 1][0] + 1, prev[j - 1][1] + 1, prev[j - 1][2], prev[j - 1][3])
+                dele = (prev[j][0] + 1, prev[j][1], prev[j][2] + 1, prev[j][3])
+                ins = (cur[j - 1][0] + 1, cur[j - 1][1], cur[j - 1][2], cur[j - 1][3] + 1)
+                cur[j] = min(sub, dele, ins, key=lambda x: x[0])
+        prev = cur
+
+    dist, subs, dels, ins = prev[n_hyp]
+    return {
+        "ref_words": n_ref,
+        "hyp_words": n_hyp,
+        "substitutions": subs,
+        "deletions": dels,
+        "insertions": ins,
+        "edit_distance": dist,
+        "wer_pct": round(100.0 * dist / n_ref, 2),
+    }

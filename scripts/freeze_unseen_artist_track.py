@@ -61,22 +61,27 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
     from deepcuts.evals import _is_lead_globally_gutted
     from deepcuts.models import Alignment
     from deepcuts.phrase_repair import (
+        apply_phase59_opening_and_phrase_repairs,
         apply_sustained_vowel_releases,
+        apply_ungated_suppressed_vocal_rescues,
         assemble_windowed_nano_lines,
         build_label_free_disputed_island_windows,
         compute_cohere_cache_binding_key,
         compute_normalized_tokens_sha256,
         dict_lines_to_models,
+        extract_ungated_vocals_profile,
         propose_sustained_vowel_release_candidates,
+        propose_ungated_suppressed_vocal_rescues,
         reconcile_p1b_and_selective_p2,
         repair_connected_phrases_with_cohere,
+        select_phase59_disagreement_windows,
     )
     from deepcuts.selector import (
         FrozenSelectorBundle,
         build_multi_candidate_song_graph,
         count_line_and_word_overlaps,
     )
-    from deepcuts.stages.align import run_alignment
+    from deepcuts.stages.align import find_pure_backing_choir_spans, run_alignment
     from deepcuts.stages.align.islands import extract_vocal_features
     from deepcuts.stages.lyrics import load_lyrics_file
     from deepcuts.stages.render import export_studio_room_json, run_render
@@ -356,11 +361,65 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
         )
         assert count_dual_lane_overlaps(dl_p1b.lines) == (0, 0)
         assert count_dual_lane_overlaps(dl_sp2.lines) == (0, 0)
-        return (fp2, fp2_p3, bno, bp1_rel, bsp2_rel, diffs, dl_p1b, dl_sp2)
 
-    fp2, fp2_p3, b_no_rel, b_p1b_rel, b_sel_p2_rel, sel_vs_full_diffs, dl_p1b, dl_sp2 = (
-        _compute_regime_arms(base_54_lines, all_win_results)
-    )
+        # Phase 5.9 arms on top of Phase 5.8 dual-lane (`5.9A` + `5.9D` + `5.9B/C`)
+        rc_59a, _ = propose_sustained_vowel_release_candidates(
+            dl_sp2.lines,
+            ["base"] * len(dl_sp2.lines),
+            prof,
+            asr_doc["chunks"],  # type: ignore[arg-type]
+            include_unswitched_lines=True,
+        )
+        lns_59ad = (
+            apply_sustained_vowel_releases(dl_sp2.lines, rc_59a)
+            if rc_59a
+            else [x.model_copy(deep=True) for x in dl_sp2.lines]
+        )
+        if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+            lf_c = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+            bf_c = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+            c_spans = find_pure_backing_choir_spans(lf_c.levels_db, bf_c.levels_db, lf_c.frame_s)
+            if c_spans:
+                u_prof = extract_ungated_vocals_profile(song.root, use_f0=True)
+                s_rescues = propose_ungated_suppressed_vocal_rescues(
+                    lns_59ad, prof, u_prof, lf_c.levels_db, lf_c.frame_s, c_spans
+                )
+                if s_rescues:
+                    lns_59ad = apply_ungated_suppressed_vocal_rescues(lns_59ad, s_rescues)
+
+        sel_59_wins = select_phase59_disagreement_windows(win_res, lns_59ad, full_nano_lines)
+        p59_prod = apply_phase59_opening_and_phrase_repairs(
+            lns_59ad,
+            full_nano_lines,
+            sel_59_wins,
+            profile=prof,
+            phrase_mode="review_only",
+            use_ctc_melisma_guard=True,
+        )
+        p59_auto = apply_phase59_opening_and_phrase_repairs(
+            lns_59ad,
+            full_nano_lines,
+            sel_59_wins,
+            profile=prof,
+            phrase_mode="auto_guarded",
+            use_ctc_melisma_guard=True,
+        )
+        assert count_dual_lane_overlaps(p59_prod.lines) == (0, 0)
+        assert count_dual_lane_overlaps(p59_auto.lines) == (0, 0)
+        return (fp2, fp2_p3, bno, bp1_rel, bsp2_rel, diffs, dl_p1b, dl_sp2, p59_prod, p59_auto)
+
+    (
+        fp2,
+        fp2_p3,
+        b_no_rel,
+        b_p1b_rel,
+        b_sel_p2_rel,
+        sel_vs_full_diffs,
+        dl_p1b,
+        dl_sp2,
+        p59_prod,
+        p59_auto,
+    ) = _compute_regime_arms(base_54_lines, all_win_results)
     (
         af_fp2,
         _af_fp2_p3,
@@ -370,6 +429,8 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
         af_sel_vs_full_diffs,
         af_dl_p1b,
         af_dl_sp2,
+        af_p59_prod,
+        af_p59_auto,
     ) = _compute_regime_arms(af_base_54_lines, af_win_results)
 
     for arm_nm, arm_lns in [
@@ -486,6 +547,8 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
             "selective_p2_plus_p3": _lines_dump(b_sel_p2_rel.primary_lines),
             "p1b_plus_p3_plus_p58_dual_lane": _lines_dump(dl_p1b.lines),
             "selective_p2_plus_p3_plus_p58_dual_lane": _lines_dump(dl_sp2.lines),
+            "p59_production_review_only": _lines_dump(p59_prod.lines),
+            "p59_auto_guarded": _lines_dump(p59_auto.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
             "anchor_free_p1b": _lines_dump(af_b_no_rel.p1b_result.repaired_lines),
             "anchor_free_full_p2": _lines_dump(af_fp2.repaired_lines),
@@ -496,6 +559,8 @@ def freeze_unseen_song(song_root: Path, out_freeze_path: Path) -> dict[str, obje
             "anchor_free_selective_p2_plus_p3": _lines_dump(af_b_sel_p2_rel.primary_lines),
             "anchor_free_p1b_plus_p3_plus_p58_dual_lane": _lines_dump(af_dl_p1b.lines),
             "anchor_free_selective_p2_plus_p3_plus_p58_dual_lane": _lines_dump(af_dl_sp2.lines),
+            "anchor_free_p59_production_review_only": _lines_dump(af_p59_prod.lines),
+            "anchor_free_p59_auto_guarded": _lines_dump(af_p59_auto.lines),
         },
     }
     canonical_bytes = json.dumps(
