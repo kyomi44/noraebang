@@ -383,20 +383,25 @@ def test_committed_phase50_corpus_integrity_non_leakage_and_markdown_parity() ->
     """Verify the committed 4-song Phase 5.0 corpus, frozen bundle separation, *Milk* non-leakage,
     Jamendo exclusion, and byte-for-byte Markdown ledger parity.
     """
-    # 1) Historical Phase 4.25 bundle untouched; active Phase 5.0 bundle stamped with live code SHA
+    # 1) Both historical Phase 4.25 and Phase 5.0 bundles stay immutable on disk at their ledger SHAs,
+    # while active Config().align.selector_model passes live verify_code_sha=True
+    from deepcuts.config import Config
+
     hist_b, hist_sha = FrozenSelectorBundle.load(
         REPO_ROOT / "evals" / "models" / "phase425_two_stage_selector_frozen.json",
         verify_code_sha=False,
     )
-    p50_b, _p50_sha = FrozenSelectorBundle.load(
+    p50_b, p50_sha = FrozenSelectorBundle.load(
         REPO_ROOT / "evals" / "models" / "phase50_two_stage_selector_frozen.json",
-        verify_code_sha=True,
+        verify_code_sha=False,
     )
     assert hist_sha.startswith("cfec0cfded064979")
+    assert p50_sha.startswith("6398d3838c4f5451")
     strip_keys = {"bundle_sha256", "selector_pipeline_code_sha256"}
     assert {k: v for k, v in hist_b.to_json_dict().items() if k not in strip_keys} == {
         k: v for k, v in p50_b.to_json_dict().items() if k not in strip_keys
     }
+    FrozenSelectorBundle.load(REPO_ROOT / Config().align.selector_model, verify_code_sha=True)
 
     # 2) Ledger counts & non-leakage on Milk
     corpus_dir = REPO_ROOT / "evals" / "corpus" / "phase50_post_freeze"

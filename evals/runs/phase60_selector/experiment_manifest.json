@@ -1,0 +1,232 @@
+{
+  "schema_version": 1,
+  "experiment_id": "phase60_nano_candidates_loao7",
+  "created_at_utc": "2026-12-18T02:19:03Z",
+  "hypothesis": "Exposing corroborated Cohere Nano phrase and sustain candidates to the 15-feature two-stage selector under 7-fold artist-held-out CV improves alignment without regressing internal precision.",
+  "git_provenance": {
+    "git_head": "0891b721dd4d70c2eb1b68ad42f0807f044e2460",
+    "git_dirty_tracked": true
+  },
+  "selector_pipeline_code_sha256": "c76e0cd8b1e51685caec5551a83492192d5f7a57e903aae8cb3acbc0b383087f",
+  "acoustic_extraction_code_sha256": "1a2e90fc89eb71923db9b6b30ba0a2aede06a8fadea8b5656bd1aec75af1b508",
+  "active_promoted_bundle": {
+    "path": "evals/models/phase591_two_stage_selector_frozen.json",
+    "bundle_sha256": "c53cd0b8599ae1e8685c83f10e6bf24492c7e92b5f4dc80a321980e18b0d1f12"
+  },
+  "locked_historical_bundles": {
+    "phase425_two_stage_selector_frozen.json": "cfec0cfded0649793571629ca2723bc3a975217cc6a31259f1664226c70061fe",
+    "phase50_two_stage_selector_frozen.json": "6398d3838c4f54513bce0f8d6daab5a49006fbeade99a2ea0488ddc4da57857e",
+    "phase52_two_stage_selector_frozen.json": "c8212972a9fa4f182e91541fa2c0aea2cd0c88c40c80e218f7ad75052850b088",
+    "phase53_two_stage_selector_frozen.json": "c64b958434d39c6d29e39d616ab48d6afd4a540bc9848d73edefbc13c797bb40",
+    "phase54_two_stage_selector_frozen.json": "42f7c28f67a227c635c00e8b7240d0b90ea2e726f1514a3b14136a3f8fb22b5c"
+  },
+  "evaluated_bundles": [
+    {
+      "path": "evals/models/phase54_two_stage_selector_frozen.json",
+      "bundle_sha256": "42f7c28f67a227c635c00e8b7240d0b90ea2e726f1514a3b14136a3f8fb22b5c",
+      "selector_pipeline_code_sha256": "aa4bda6fb7e18748f04ed17eeb843abd46ef3e592e622dc3881b6eb607615639"
+    },
+    {
+      "path": "evals/models/phase591_two_stage_selector_frozen.json",
+      "bundle_sha256": "c53cd0b8599ae1e8685c83f10e6bf24492c7e92b5f4dc80a321980e18b0d1f12",
+      "selector_pipeline_code_sha256": "c76e0cd8b1e51685caec5551a83492192d5f7a57e903aae8cb3acbc0b383087f"
+    },
+    {
+      "path": "evals/models/phase60_two_stage_selector_frozen.json",
+      "bundle_sha256": "667a4ef10c93dd3c0e4c6d364dc299825b1dedb796227fecf68cd9883d066b59",
+      "selector_pipeline_code_sha256": "c76e0cd8b1e51685caec5551a83492192d5f7a57e903aae8cb3acbc0b383087f"
+    }
+  ],
+  "matched_protocols": [
+    {
+      "arm_id": "loao7_54_pool",
+      "protocol_kind": "loao_7fold",
+      "song_count": 11,
+      "song_set": [
+        "Black Country, New Road - Salem Sisters",
+        "Cameron Winter - Drinking Age",
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
+        "Cameron Winter - The Rolling Stones",
+        "Dean Blunt & Elias Rønnenfelt - 1",
+        "Faye Wong - Eyes On Me",
+        "LUCY (Cooper B. Handy) - Radiation",
+        "Sweet Trip - Dsco",
+        "Sweet Trip - Milk (2021 Remaster)",
+        "ear - Real Life",
+        "ear - The Most Dear and The Future"
+      ],
+      "fold_assignments": {
+        "Black Country, New Road - Salem Sisters": "black country, new road",
+        "Cameron Winter - Drinking Age": "cameron winter",
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": "cameron winter",
+        "Cameron Winter - The Rolling Stones": "cameron winter",
+        "Dean Blunt & Elias Rønnenfelt - 1": "dean blunt & elias rønnenfelt",
+        "Faye Wong - Eyes On Me": "faye wong",
+        "LUCY (Cooper B. Handy) - Radiation": "lucy (cooper b. handy)",
+        "Sweet Trip - Dsco": "sweet trip",
+        "Sweet Trip - Milk (2021 Remaster)": "sweet trip",
+        "ear - Real Life": "ear",
+        "ear - The Most Dear and The Future": "ear"
+      },
+      "input_fingerprints_sha256": "7718bbdb0fcd011e2b6761acef85430c47578ef832adfd52343c438760f64bd4",
+      "scoring_mask_sha256": "a61d42288491c08b0bfa50e32aaad2edf3edcc0f610d350b7867ffcf5d22a8b8"
+    },
+    {
+      "arm_id": "phase60b_loao7_nano_pool",
+      "protocol_kind": "loao_7fold",
+      "song_count": 11,
+      "song_set": [
+        "Black Country, New Road - Salem Sisters",
+        "Cameron Winter - Drinking Age",
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
+        "Cameron Winter - The Rolling Stones",
+        "Dean Blunt & Elias Rønnenfelt - 1",
+        "Faye Wong - Eyes On Me",
+        "LUCY (Cooper B. Handy) - Radiation",
+        "Sweet Trip - Dsco",
+        "Sweet Trip - Milk (2021 Remaster)",
+        "ear - Real Life",
+        "ear - The Most Dear and The Future"
+      ],
+      "fold_assignments": {
+        "Black Country, New Road - Salem Sisters": "black country, new road",
+        "Cameron Winter - Drinking Age": "cameron winter",
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": "cameron winter",
+        "Cameron Winter - The Rolling Stones": "cameron winter",
+        "Dean Blunt & Elias Rønnenfelt - 1": "dean blunt & elias rønnenfelt",
+        "Faye Wong - Eyes On Me": "faye wong",
+        "LUCY (Cooper B. Handy) - Radiation": "lucy (cooper b. handy)",
+        "Sweet Trip - Dsco": "sweet trip",
+        "Sweet Trip - Milk (2021 Remaster)": "sweet trip",
+        "ear - Real Life": "ear",
+        "ear - The Most Dear and The Future": "ear"
+      },
+      "input_fingerprints_sha256": "7718bbdb0fcd011e2b6761acef85430c47578ef832adfd52343c438760f64bd4",
+      "scoring_mask_sha256": "a61d42288491c08b0bfa50e32aaad2edf3edcc0f610d350b7867ffcf5d22a8b8"
+    },
+    {
+      "arm_id": "jamendo_phase54_frozen",
+      "protocol_kind": "frozen_external_dev_20",
+      "song_count": 20,
+      "song_set": [
+        "Avercage - Embers",
+        "Colour Out - Falling Star",
+        "Cortez - Feel (Stripped)",
+        "Explosive ear candy - Like The Sun",
+        "HILA - Give Me The Same",
+        "Jason Miller - Crowdpleaser",
+        "KINEMATIC - Peyote",
+        "LUNABLIND - Vision",
+        "Lower Loveday - Is It Right?",
+        "Moon I mean - Wrong Concept",
+        "Pure Mids - The Leader",
+        "Quentin Hannappe - Keep On",
+        "Ridgway - Fire Inside",
+        "Rxbyn - Bad Side",
+        "Slingshot miracle - Whistler",
+        "Songwriterz - Back In Time",
+        "The RINN - Voices",
+        "The.Madpix.Project - One Way Street",
+        "Tom Orlando - The One (feat Tina G)",
+        "Wordsmith - The statement"
+      ],
+      "fold_assignments": {
+        "Avercage - Embers": "avercage",
+        "Colour Out - Falling Star": "colour out",
+        "Cortez - Feel (Stripped)": "cortez",
+        "Explosive ear candy - Like The Sun": "explosive ear candy",
+        "HILA - Give Me The Same": "hila",
+        "Jason Miller - Crowdpleaser": "jason miller",
+        "KINEMATIC - Peyote": "kinematic",
+        "LUNABLIND - Vision": "lunablind",
+        "Lower Loveday - Is It Right?": "lower loveday",
+        "Moon I mean - Wrong Concept": "moon i mean",
+        "Pure Mids - The Leader": "pure mids",
+        "Quentin Hannappe - Keep On": "quentin hannappe",
+        "Ridgway - Fire Inside": "ridgway",
+        "Rxbyn - Bad Side": "rxbyn",
+        "Slingshot miracle - Whistler": "slingshot miracle",
+        "Songwriterz - Back In Time": "songwriterz",
+        "The RINN - Voices": "the rinn",
+        "The.Madpix.Project - One Way Street": "the.madpix.project",
+        "Tom Orlando - The One (feat Tina G)": "tom orlando",
+        "Wordsmith - The statement": "wordsmith"
+      },
+      "input_fingerprints_sha256": "1be06a183d12ddeefec818c568ec565654d6ef4e2c28be6fba9d33339fac0d58",
+      "scoring_mask_sha256": "b7040b420c97f6b15bd24654b815d51f11f96da533575bfe959afa9fd833c2ca"
+    },
+    {
+      "arm_id": "jamendo_phase60b_frozen",
+      "protocol_kind": "frozen_external_dev_20",
+      "song_count": 20,
+      "song_set": [
+        "Avercage - Embers",
+        "Colour Out - Falling Star",
+        "Cortez - Feel (Stripped)",
+        "Explosive ear candy - Like The Sun",
+        "HILA - Give Me The Same",
+        "Jason Miller - Crowdpleaser",
+        "KINEMATIC - Peyote",
+        "LUNABLIND - Vision",
+        "Lower Loveday - Is It Right?",
+        "Moon I mean - Wrong Concept",
+        "Pure Mids - The Leader",
+        "Quentin Hannappe - Keep On",
+        "Ridgway - Fire Inside",
+        "Rxbyn - Bad Side",
+        "Slingshot miracle - Whistler",
+        "Songwriterz - Back In Time",
+        "The RINN - Voices",
+        "The.Madpix.Project - One Way Street",
+        "Tom Orlando - The One (feat Tina G)",
+        "Wordsmith - The statement"
+      ],
+      "fold_assignments": {
+        "Avercage - Embers": "avercage",
+        "Colour Out - Falling Star": "colour out",
+        "Cortez - Feel (Stripped)": "cortez",
+        "Explosive ear candy - Like The Sun": "explosive ear candy",
+        "HILA - Give Me The Same": "hila",
+        "Jason Miller - Crowdpleaser": "jason miller",
+        "KINEMATIC - Peyote": "kinematic",
+        "LUNABLIND - Vision": "lunablind",
+        "Lower Loveday - Is It Right?": "lower loveday",
+        "Moon I mean - Wrong Concept": "moon i mean",
+        "Pure Mids - The Leader": "pure mids",
+        "Quentin Hannappe - Keep On": "quentin hannappe",
+        "Ridgway - Fire Inside": "ridgway",
+        "Rxbyn - Bad Side": "rxbyn",
+        "Slingshot miracle - Whistler": "slingshot miracle",
+        "Songwriterz - Back In Time": "songwriterz",
+        "The RINN - Voices": "the rinn",
+        "The.Madpix.Project - One Way Street": "the.madpix.project",
+        "Tom Orlando - The One (feat Tina G)": "tom orlando",
+        "Wordsmith - The statement": "wordsmith"
+      },
+      "input_fingerprints_sha256": "1be06a183d12ddeefec818c568ec565654d6ef4e2c28be6fba9d33339fac0d58",
+      "scoring_mask_sha256": "b7040b420c97f6b15bd24654b815d51f11f96da533575bfe959afa9fd833c2ca"
+    }
+  ],
+  "corpus_audio_stems_sha256": "033f03cab8b664910b96efe1bf991936eaa669a503eb98a4db7f40c55b9a5008",
+  "song_count_fingerprinted": 31,
+  "cache_telemetry": {
+    "enabled": true,
+    "cache_root": "/Users/aseo/Library/Application Support/Claude/scratch-workspaces/e4a68ca8-8499-455d-9e3c-94b6da72154c/9c49f94d-a0ec-4d8c-b68c-4b7931404bc1/scratch-2026-11-21-025944/deepcuts/.cache/deepcuts_acoustic_profiles",
+    "extraction_code_sha256": "1a2e90fc89eb71923db9b6b30ba0a2aede06a8fadea8b5656bd1aec75af1b508",
+    "profile_hits": 126,
+    "profile_misses": 0,
+    "feature_hits": 62,
+    "feature_misses": 0,
+    "cache_read_s": 2.278,
+    "compute_miss_s": 0.0
+  },
+  "benchmark_wall_clock_s": 651.264,
+  "outcome_decision": "retain_phase591_active_production_bundle",
+  "summary_metrics": {
+    "internal_11_matched_loao7_selector_only_54_pct": 83.78,
+    "internal_11_matched_loao7_selector_only_60b_pct": 82.98,
+    "internal_11_matched_loao7_e2e_54_pct": 84.29,
+    "internal_11_matched_loao7_e2e_60b_pct": 83.78
+  },
+  "manifest_sha256": "9b3ab54683abd58a1f3568f9d5978de1f4bff4374d89b4c0bedf3ad8ccb6ed21"
+}

@@ -541,10 +541,16 @@ def test_phase425_selector_pipeline_and_frozen_bundle_strictly_unchanged() -> No
     assert sha.startswith("cfec0cfded064979")
     assert bundle.selector_pipeline_code_sha256.startswith("811aa22f1c0cf435")
 
-    active_p = REPO_ROOT / "evals" / "models" / "phase50_two_stage_selector_frozen.json"
+    from deepcuts.config import Config
+
+    p50_p = REPO_ROOT / "evals" / "models" / "phase50_two_stage_selector_frozen.json"
+    p50_b, p50_sha = FrozenSelectorBundle.load(p50_p, verify_code_sha=False)
+    assert p50_sha.startswith("6398d3838c4f5451")
+    assert p50_b.selector.stage1_selector.weights == bundle.selector.stage1_selector.weights
+
+    active_p = REPO_ROOT / Config().align.selector_model
     active_b, _active_sha = FrozenSelectorBundle.load(active_p, verify_code_sha=True)
     assert active_b.selector_pipeline_code_sha256 == compute_selector_pipeline_code_sha256()
-    assert active_b.selector.stage1_selector.weights == bundle.selector.stage1_selector.weights
 
     holdouts = load_holdout_songs(REPO_ROOT / "evals")
     assert holdouts == {

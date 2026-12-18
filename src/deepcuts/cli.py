@@ -1094,7 +1094,7 @@ def blind_eval(
         Path | None,
         typer.Option(
             "--selector-model",
-            help="Frozen selector bundle JSON path for --selector (defaults to evals/models/phase50_two_stage_selector_frozen.json).",
+            help="Frozen selector bundle JSON path for --selector (defaults to Config().align.selector_model).",
         ),
     ] = None,
     unlock_holdouts: Annotated[

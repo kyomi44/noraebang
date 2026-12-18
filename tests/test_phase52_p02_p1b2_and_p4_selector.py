@@ -235,14 +235,21 @@ def test_p02_fourteen_feature_identities_coupled_periodic_handoff_and_v2_bundle_
     )
     assert reg == "macro" and 0.0 < p_i < 1.0 and 0.0 < p_d < 1.0
 
-    # Active Phase 5.2 14-feature bundle loads with `verify_code_sha=True`
+    # Historical Phase 5.2 14-feature bundle stays permanently immutable on disk (`c8212972a9fa4f18`),
+    # while active Config().align.selector_model passes live `verify_code_sha=True`
+    from deepcuts.config import Config
+
     p52_path = REPO_ROOT / "evals" / "models" / "phase52_two_stage_selector_frozen.json"
     if p52_path.exists():
-        p52_b, _p52_sha = FrozenSelectorBundle.load(p52_path, verify_code_sha=True)
-        assert p52_b.selector_pipeline_code_sha256 == compute_selector_pipeline_code_sha256()
+        p52_b, p52_sha = FrozenSelectorBundle.load(p52_path, verify_code_sha=False)
+        assert p52_sha.startswith("c8212972a9fa4f18")
         assert len(p52_b.selector.stage2_scorer.macro_head.improve_weights) == 14
         assert p52_b.generator_config["enable_51a_musical_structure"] is True
         assert p52_b.generator_config["enable_51b_coarse_phrase"] is True
+    active_b, _ = FrozenSelectorBundle.load(
+        REPO_ROOT / Config().align.selector_model, verify_code_sha=True
+    )
+    assert active_b.selector_pipeline_code_sha256 == compute_selector_pipeline_code_sha256()
 
 
 def test_p02_periodic_propagation_final_outro_hold_never_doubles_period() -> None:

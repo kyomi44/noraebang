@@ -240,11 +240,26 @@ def test_committed_phase60_ledger_and_multi_generation_bundles() -> None:
     )
     assert ledger["phase"] == "6.0"
     assert ledger["gpu_calls"] == 0
+    assert ledger["read_only_benchmark"] is True
     assert ledger["jamendolyrics_training_excluded"] is True
     assert ledger["enforce_identical_token_parity_mask"] is True
     assert ledger["artist_folds_count"] == 7
     assert ledger["frozen_phase60_bundle"]["bundle_sha256"] == sha60
     assert ledger["historical_bundles_preserved"]["phase54_bundle_sha256"] == sha54
+    assert ledger["matched_protocol_verification"]["internal_loao7_matched"] is True
+    assert ledger["matched_protocol_verification"]["external_jamendo20_matched"] is True
+
+    # Single authoritative denominator check: Funnel Stage 4 matches Section 3A to the exact word!
+    fun_last = ledger["phase60a_internal11_loao7_survival_funnel"][-1]
+    sel_60b = ledger["internal_11_loao7_selector_only"]["phase60b_loao7_nano_pool"]
+    assert fun_last["matched_words"] == sel_60b["matched_words"] == 1757
+    assert fun_last["recoverable_onsets_100ms_hits"] == sel_60b["onsets_100ms_hits"]
+    assert fun_last["recoverable_onsets_100ms_pct"] == sel_60b["onsets_100ms_pct"]
+
+    manifest_p = REPO_ROOT / "evals" / "runs" / "phase60_selector" / "experiment_manifest.json"
+    assert manifest_p.exists()
+    manifest = json.loads(manifest_p.read_text("utf-8"))
+    assert manifest["manifest_sha256"] == ledger["experiment_manifest_sha256"]
 
     # Verify candidate ceiling expansion on Radiation & External Jamendo standalone gain
     rad_c = ledger["phase60a_candidate_ceilings"]["radiation"]
