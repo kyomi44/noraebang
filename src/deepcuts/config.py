@@ -173,6 +173,12 @@ class AlignConfig(BaseModel):
     """Phase 5.9.1: Execute the unified canonical post-selector recipe (`selective_p2 -> dual_lane -> 5.9A all_line_releases -> 5.9D ungated_solo -> 5.9B/C opening_and_queue`) shared identically with blind freeze, Studio export, and benchmark."""
     enrich_alt_interior_holds: bool = True
     """Phase 5.9.1: Enrich queued `NANO PHRASE ALT` proposals with interior phonetic gap recovery and unbroken-voicing interior release holds."""
+    use_phase621a_intraphrase_onsets: bool = False
+    """Phase 6.2.1A (opt-in challenger; `False` keeps Phase 5.9.1 as active production reference): Hardened cross-encoder referee intra-phrase onset fusion using identical selective window budget."""
+    use_phase621b_sustained_releases: bool = False
+    """Phase 6.2.1B (opt-in experimental arm): Phonetic + pitch + next-ASR-token guarded sustained-vowel release extension across interior and final words."""
+    use_phase621c_intraphrase_alt_queue: bool = False
+    """Phase 6.2.1C (opt-in surgical preview): Attach surgical sub-span `INTRA-PHRASE ALT` proposals in Studio without overriding CTC-vetoed words or untouched word curves."""
 
 
 class DiarizeConfig(BaseModel):

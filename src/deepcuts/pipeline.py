@@ -892,6 +892,27 @@ class Pipeline:
             disagreement_review_ms=acfg.phrase_repair_disagreement_review_ms,
         )
 
+        p621_res = None
+        if (
+            acfg.use_phase621a_intraphrase_onsets
+            or acfg.use_phase621b_sustained_releases
+            or acfg.use_phase621c_intraphrase_alt_queue
+        ):
+            from deepcuts.intra_phrase_fusion import run_phase62_intraphrase_fusion
+
+            p621_res = run_phase62_intraphrase_fusion(
+                res.lines,
+                full_nano_lines,
+                asr_doc,
+                list(win_cache_by_bind.values()),
+                prof,
+                candidate_windows=cand_wins,
+                window_runner=_run_needed_windows,
+                enable_62a_onsets=bool(acfg.use_phase621a_intraphrase_onsets),
+                enable_62b_releases=bool(acfg.use_phase621b_sustained_releases),
+                enable_62c_review_queue=bool(acfg.use_phase621c_intraphrase_alt_queue),
+            )
+
         cache_payload = {
             "schema_version": 1,
             "model_id": acfg.cohere_model_id,
@@ -908,15 +929,34 @@ class Pipeline:
             if (res.dual_lane_realigned_backing_lines or res.dual_lane_extended_lead_hold_lines)
             else ""
         )
+        p621_tag = ""
+        final_lines = res.lines
+        if p621_res is not None:
+            final_lines = p621_res.lines
+            parts_621 = []
+            if acfg.use_phase621a_intraphrase_onsets:
+                parts_621.append("a")
+            if acfg.use_phase621b_sustained_releases:
+                parts_621.append("b")
+            if acfg.use_phase621c_intraphrase_alt_queue:
+                parts_621.append("c")
+            p621_tag = f"+phase621_{''.join(parts_621)}"
         note = (
             f" + phase59_recipe[sel_p2+dl:{len(res.dual_lane_realigned_backing_lines)}/{len(res.dual_lane_extended_lead_hold_lines)}, "
             f"rel:{len(res.all_line_release_candidates)}, solo:{len(res.solo_rescues)}, "
             f"open:{len(res.opening_repaired_indices)}, alt:{len(res.queued_phrase_alt_indices)}]"
         )
+        if p621_res is not None:
+            note += (
+                f" + phase621[on:{len(p621_res.onset_edits)}, "
+                f"trim:{len(p621_res.trimmed_preceding_releases)}, "
+                f"rel:{len(p621_res.release_extensions)}, "
+                f"alt:{len(p621_res.queued_intraphrase_alt_indices)}]"
+            )
         updated = aln.model_copy(
             update={
-                "lines": res.lines,
-                "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1",
+                "lines": final_lines,
+                "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1{p621_tag}",
             }
         )
         return (updated, note)

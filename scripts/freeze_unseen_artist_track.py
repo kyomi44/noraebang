@@ -137,6 +137,10 @@ def freeze_unseen_song(
     from deepcuts.corrections import build_song_alignment_snapshot
     from deepcuts.dual_lane import apply_dual_lane_stem_alignment, count_dual_lane_overlaps
     from deepcuts.evals import _is_lead_globally_gutted
+    from deepcuts.intra_phrase_fusion import (
+        run_phase62_intraphrase_fusion,
+        select_phase62_disagreement_windows,
+    )
     from deepcuts.models import Alignment
     from deepcuts.phrase_repair import (
         apply_sustained_vowel_releases,
@@ -429,7 +433,11 @@ def freeze_unseen_song(
     # 4) Compute All 20 Prospective Arms (LRC-Available + Anchor-Free, Phase 5.7 + Phase 5.8 Dual-Lane)
     print("[4/4] Sealing all 20 prospective arms and verifying invariants...", flush=True)
 
-    def _compute_regime_arms(base_lns: list, win_res: list[dict[str, object]]):
+    def _compute_regime_arms(
+        base_lns: list,
+        win_res: list[dict[str, object]],
+        cand_win_specs: list[dict[str, object]],
+    ):
         merged_nano = assemble_windowed_nano_lines(full_nano_lines, win_res)
         fp2 = repair_connected_phrases_with_cohere(
             base_lns,
@@ -527,7 +535,71 @@ def freeze_unseen_song(
         )
         assert count_dual_lane_overlaps(p59_prod.lines) == (0, 0)
         assert count_dual_lane_overlaps(p59_auto.lines) == (0, 0)
-        return (fp2, fp2_p3, bno, bp1_rel, bsp2_rel, diffs, dl_p1b, dl_sp2, p59_prod, p59_auto)
+
+        # Phase 6.2.1 pre-registered challenger arms evaluated under the EXACT production selective window budget!
+        p59_win_ids = set(p59_prod.p57_bundle.selected_window_ids) | set(
+            p59_prod.phase59_selected_window_ids
+        )
+        p621_sel_specs = select_phase62_disagreement_windows(
+            cand_win_specs, p59_prod.lines, full_nano_lines, profile=prof, asr_doc=asr_doc
+        )
+        p621_win_ids = p59_win_ids | {
+            str(w.get("window_id", "")) for w in p621_sel_specs if w.get("window_id")
+        }
+        p621_budget_wins = [w for w in win_res if str(w.get("window_id", "")) in p621_win_ids]
+
+        p621a = run_phase62_intraphrase_fusion(
+            p59_prod.lines,
+            full_nano_lines,
+            asr_doc,
+            p621_budget_wins,
+            prof,
+            candidate_windows=cand_win_specs,
+            enable_62a_onsets=True,
+            enable_62b_releases=False,
+            enable_62c_review_queue=False,
+        )
+        p621ab = run_phase62_intraphrase_fusion(
+            p59_prod.lines,
+            full_nano_lines,
+            asr_doc,
+            p621_budget_wins,
+            prof,
+            candidate_windows=cand_win_specs,
+            enable_62a_onsets=True,
+            enable_62b_releases=True,
+            enable_62c_review_queue=False,
+        )
+        p621c_unapplied = run_phase62_intraphrase_fusion(
+            p59_prod.lines,
+            full_nano_lines,
+            asr_doc,
+            p621_budget_wins,
+            prof,
+            candidate_windows=cand_win_specs,
+            enable_62a_onsets=True,
+            enable_62b_releases=False,
+            enable_62c_review_queue=True,
+        )
+        assert count_dual_lane_overlaps(p621a.lines) == (0, 0)
+        assert count_dual_lane_overlaps(p621ab.lines) == (0, 0)
+        assert count_dual_lane_overlaps(p621c_unapplied.lines) == (0, 0)
+        return (
+            fp2,
+            fp2_p3,
+            bno,
+            bp1_rel,
+            bsp2_rel,
+            diffs,
+            dl_p1b,
+            dl_sp2,
+            p59_prod,
+            p59_auto,
+            p621a,
+            p621ab,
+            p621c_unapplied,
+            sorted(p621_win_ids),
+        )
 
     (
         fp2,
@@ -540,7 +612,11 @@ def freeze_unseen_song(
         dl_sp2,
         p59_prod,
         p59_auto,
-    ) = _compute_regime_arms(base_54_lines, all_win_results)
+        p621a,
+        p621ab,
+        p621c_unapplied,
+        p621_budget_win_ids,
+    ) = _compute_regime_arms(base_54_lines, all_win_results, cand_wins)
     (
         af_fp2,
         _af_fp2_p3,
@@ -552,7 +628,11 @@ def freeze_unseen_song(
         af_dl_sp2,
         af_p59_prod,
         af_p59_auto,
-    ) = _compute_regime_arms(af_base_54_lines, af_win_results)
+        af_p621a,
+        af_p621ab,
+        af_p621c_unapplied,
+        af_p621_budget_win_ids,
+    ) = _compute_regime_arms(af_base_54_lines, af_win_results, af_cand_wins)
 
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
@@ -660,6 +740,22 @@ def freeze_unseen_song(
         "word_count": sum(len(ln.words) for ln in lyrics.lines),
         "has_machine_anchors": has_mach_anc,
         "presentation_roles_supplied_to_timing": False,
+        "active_production_control_arm": "p59_production_review_only",
+        "pre_registered_primary_challenger_arm": "p621a_hardened_onsets",
+        "pre_registered_experimental_release_arm": "p621ab_experimental_releases",
+        "pre_registered_unapplied_studio_alt_arm": "p621c_surgical_alt_proposals",
+        "phase621_challenger_telemetry": {
+            "budget_window_ids": p621_budget_win_ids,
+            "p621_selected_window_ids": p621a.selected_window_ids,
+            "onset_edits_count": len(p621a.onset_edits),
+            "trimmed_preceding_releases_count": len(p621a.trimmed_preceding_releases),
+            "experimental_release_extensions_count": len(p621ab.release_extensions),
+            "surgical_intraphrase_alt_indices": p621c_unapplied.queued_intraphrase_alt_indices,
+            "anchor_free_budget_window_ids": af_p621_budget_win_ids,
+            "anchor_free_onset_edits_count": len(af_p621a.onset_edits),
+            "anchor_free_experimental_release_extensions_count": len(af_p621ab.release_extensions),
+            "anchor_free_surgical_intraphrase_alt_indices": af_p621c_unapplied.queued_intraphrase_alt_indices,
+        },
         "pcm_routing": {
             "route_kind": rkind,
             "pcm_16k_sha256": psha,
@@ -731,6 +827,9 @@ def freeze_unseen_song(
             "selective_p2_plus_p3_plus_p58_dual_lane": _lines_dump(dl_sp2.lines),
             "p59_production_review_only": _lines_dump(p59_prod.lines),
             "p59_auto_guarded": _lines_dump(p59_auto.lines),
+            "p621a_hardened_onsets": _lines_dump(p621a.lines),
+            "p621ab_experimental_releases": _lines_dump(p621ab.lines),
+            "p621c_surgical_alt_proposals": _lines_dump(p621c_unapplied.lines),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
@@ -745,6 +844,9 @@ def freeze_unseen_song(
             "anchor_free_selective_p2_plus_p3_plus_p58_dual_lane": _lines_dump(af_dl_sp2.lines),
             "anchor_free_p59_production_review_only": _lines_dump(af_p59_prod.lines),
             "anchor_free_p59_auto_guarded": _lines_dump(af_p59_auto.lines),
+            "anchor_free_p621a_hardened_onsets": _lines_dump(af_p621a.lines),
+            "anchor_free_p621ab_experimental_releases": _lines_dump(af_p621ab.lines),
+            "anchor_free_p621c_surgical_alt_proposals": _lines_dump(af_p621c_unapplied.lines),
             "anchor_free_phase60_selector_only": _lines_dump(af_p60_sel_lines),
             "anchor_free_phase60_plus_p59_production": _lines_dump(af_p60_e2e.lines),
         },
