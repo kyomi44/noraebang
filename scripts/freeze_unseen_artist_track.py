@@ -634,6 +634,71 @@ def freeze_unseen_song(
         af_p621_budget_win_ids,
     ) = _compute_regime_arms(af_base_54_lines, af_win_results, af_cand_wins)
 
+    # Seal pre-registered Phase 7.2 challenger arms (`7.2A`, `7.2B`, `7.2A+B`) alongside 6.2.1A control
+    from deepcuts.phase72_rescue import run_phase72_post_fusion_rescue
+    from deepcuts.phrase_repair import extract_ungated_vocals_profile
+    from deepcuts.stages.align import find_pure_backing_choir_spans
+    from deepcuts.stages.align.islands import extract_vocal_features
+
+    p72_lf_lvl: list[float] = []
+    p72_lf_fs = 0.05
+    p72_choir_spans: list[tuple[float, float]] = []
+    p72_u_prof = None
+    p72_b_ctc = None
+    if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+        _lf72 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+        _bf72 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+        p72_lf_lvl, p72_lf_fs = _lf72.levels_db, _lf72.frame_s
+        if not is_lead_gutted:
+            p72_choir_spans = find_pure_backing_choir_spans(
+                _lf72.levels_db, _bf72.levels_db, _lf72.frame_s
+            )
+            if p72_choir_spans:
+                p72_u_prof = extract_ungated_vocals_profile(song.root, use_f0=True)
+                p72_b_ctc = extract_label_free_acoustic_profile(
+                    song.root, stem_name="backing.wav", use_f0=False, use_ctc_posteriors=True
+                )
+
+    p72a_arm = run_phase72_post_fusion_rescue(
+        p621a.lines,
+        full_nano_lines=full_nano_lines,
+        routed_profile=prof,
+        asr_doc=asr_doc,
+        ungated_vocals_profile=p72_u_prof,
+        backing_ctc_profile=p72_b_ctc,
+        lead_levels_db=p72_lf_lvl,
+        lead_frame_s=p72_lf_fs,
+        choir_spans=p72_choir_spans,
+        enable_72a_phrase_promotion=True,
+        enable_72b_choir_raw_vocal_rescue=False,
+    )
+    p72b_arm = run_phase72_post_fusion_rescue(
+        p621a.lines,
+        full_nano_lines=full_nano_lines,
+        routed_profile=prof,
+        asr_doc=asr_doc,
+        ungated_vocals_profile=p72_u_prof,
+        backing_ctc_profile=p72_b_ctc,
+        lead_levels_db=p72_lf_lvl,
+        lead_frame_s=p72_lf_fs,
+        choir_spans=p72_choir_spans,
+        enable_72a_phrase_promotion=False,
+        enable_72b_choir_raw_vocal_rescue=True,
+    )
+    p72ab_arm = run_phase72_post_fusion_rescue(
+        p621a.lines,
+        full_nano_lines=full_nano_lines,
+        routed_profile=prof,
+        asr_doc=asr_doc,
+        ungated_vocals_profile=p72_u_prof,
+        backing_ctc_profile=p72_b_ctc,
+        lead_levels_db=p72_lf_lvl,
+        lead_frame_s=p72_lf_fs,
+        choir_spans=p72_choir_spans,
+        enable_72a_phrase_promotion=True,
+        enable_72b_choir_raw_vocal_rescue=True,
+    )
+
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
     p60_bundle, p60_bundle_sha = FrozenSelectorBundle.load(p60_path, verify_code_sha=True)
@@ -743,7 +808,12 @@ def freeze_unseen_song(
         "historical_phase591_control_arm": "p59_production_review_only",
         "active_production_control_arm": "p621c_surgical_alt_proposals",
         "promoted_onset_fusion_arm": "p621a_hardened_onsets",
+        "pre_registered_phase72_challenger_arm": "p72ab_combined_rescue",
         "pre_registered_experimental_release_arm": "p621ab_experimental_releases",
+        "phase72_challenger_telemetry": {
+            "promoted_phrase_alts_count": len(p72ab_arm.promoted_phrase_alts),
+            "choir_suppressed_rescues_count": len(p72ab_arm.choir_suppressed_rescues),
+        },
         "phase621_challenger_telemetry": {
             "budget_window_ids": p621_budget_win_ids,
             "p621_selected_window_ids": p621a.selected_window_ids,
@@ -830,6 +900,9 @@ def freeze_unseen_song(
             "p621a_hardened_onsets": _lines_dump(p621a.lines),
             "p621ab_experimental_releases": _lines_dump(p621ab.lines),
             "p621c_surgical_alt_proposals": _lines_dump(p621c_unapplied.lines),
+            "p72a_guarded_phrase_alts": _lines_dump(p72a_arm.lines),
+            "p72b_choir_raw_vocal_rescue": _lines_dump(p72b_arm.lines),
+            "p72ab_combined_rescue": _lines_dump(p72ab_arm.lines),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),

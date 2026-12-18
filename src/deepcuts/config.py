@@ -181,6 +181,10 @@ class AlignConfig(BaseModel):
     """Phase 6.2.1C (opt-in surgical preview): Attach surgical sub-span `INTRA-PHRASE ALT` proposals in Studio without overriding CTC-vetoed words or untouched word curves."""
     use_phase621_production_recipe: bool = False
     """Promoted Phase 6.2.1 production recipe (prospectively validated +50/-0 across 37 songs): executes canonical Phase 5.9.1 post-selector recipe + `6.2.1A` hardened onset fusion + `6.2.1C` surgical `INTRA-PHRASE ALT` Studio preview while keeping `6.2.1B` experimental."""
+    use_phase72a_guarded_phrase_alts: bool = False
+    """Phase 7.2A (opt-in challenger for prospective batch #18-#20; +37/-1, 0 new severe errors across 37 songs): Promote CTC-verified pre-existing `NANO PHRASE ALT` proposals and clear stale curves."""
+    use_phase72b_raw_vocal_choir_rescue: bool = False
+    """Phase 7.2B (opt-in challenger for prospective batch #18-#20; +3/-0, 0 new severe errors across 37 songs): Recover multi-word phrases displaced when `choir_gated` crushes raw `vocals.wav` by >=18 dB."""
 
 
 class DiarizeConfig(BaseModel):

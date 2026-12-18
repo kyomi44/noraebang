@@ -942,6 +942,66 @@ class Pipeline:
             if eff_62c:
                 parts_621.append("c")
             p621_tag = f"+phase621_{''.join(parts_621)}"
+
+        p72_tag = ""
+        p72_res = None
+        eff_72a = bool(acfg.use_phase72a_guarded_phrase_alts)
+        eff_72b = bool(acfg.use_phase72b_raw_vocal_choir_rescue)
+        if eff_72a or eff_72b:
+            from deepcuts.evals import _is_lead_globally_gutted
+            from deepcuts.phase72_rescue import run_phase72_post_fusion_rescue
+            from deepcuts.phrase_repair import extract_ungated_vocals_profile
+            from deepcuts.stages.align import find_pure_backing_choir_spans
+            from deepcuts.stages.align.islands import extract_vocal_features
+
+            lf_lvl: list[float] = []
+            lf_fs = 0.05
+            c_spans: list[tuple[float, float]] = []
+            u_prof = None
+            b_ctc = None
+            if (
+                eff_72b
+                and stems.lead
+                and stems.lead.exists()
+                and stems.backing
+                and stems.backing.exists()
+            ):
+                lf_f = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+                bf_f = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+                lf_lvl, lf_fs = lf_f.levels_db, lf_f.frame_s
+                if not _is_lead_globally_gutted(lf_f.levels_db, bf_f.levels_db):
+                    c_spans = find_pure_backing_choir_spans(
+                        lf_f.levels_db, bf_f.levels_db, lf_f.frame_s
+                    )
+                    if c_spans:
+                        u_prof = extract_ungated_vocals_profile(song.root, use_f0=acfg.use_f0)
+                        b_ctc = extract_label_free_acoustic_profile(
+                            song.root,
+                            stem_name="backing.wav",
+                            use_f0=False,
+                            use_ctc_posteriors=True,
+                        )
+            p72_res = run_phase72_post_fusion_rescue(
+                final_lines,
+                full_nano_lines=full_nano_lines,
+                routed_profile=prof,
+                asr_doc=asr_doc,
+                ungated_vocals_profile=u_prof,
+                backing_ctc_profile=b_ctc,
+                lead_levels_db=lf_lvl,
+                lead_frame_s=lf_fs,
+                choir_spans=c_spans,
+                enable_72a_phrase_promotion=eff_72a,
+                enable_72b_choir_raw_vocal_rescue=eff_72b,
+            )
+            final_lines = p72_res.lines
+            parts_72 = []
+            if eff_72a:
+                parts_72.append("a")
+            if eff_72b:
+                parts_72.append("b")
+            p72_tag = f"+phase72_{''.join(parts_72)}"
+
         note = (
             f" + phase59_recipe[sel_p2+dl:{len(res.dual_lane_realigned_backing_lines)}/{len(res.dual_lane_extended_lead_hold_lines)}, "
             f"rel:{len(res.all_line_release_candidates)}, solo:{len(res.solo_rescues)}, "
@@ -954,10 +1014,15 @@ class Pipeline:
                 f"rel:{len(p621_res.release_extensions)}, "
                 f"alt:{len(p621_res.queued_intraphrase_alt_indices)}]"
             )
+        if p72_res is not None:
+            note += (
+                f" + phase72[prom:{len(p72_res.promoted_phrase_alts)}, "
+                f"choir_raw:{len(p72_res.choir_suppressed_rescues)}]"
+            )
         updated = aln.model_copy(
             update={
                 "lines": final_lines,
-                "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1{p621_tag}",
+                "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1{p621_tag}{p72_tag}",
             }
         )
         return (updated, note)
