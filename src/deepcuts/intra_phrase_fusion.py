@@ -274,6 +274,55 @@ def select_phase62_disagreement_windows(
     return selected
 
 
+def _window_result_matches_spec(res: dict[str, Any], spec: dict[str, Any]) -> bool:
+    """Verify a cached window result matches `spec`'s content binding SHA, line range, bounds, and model."""
+    spec_sha = spec.get("cache_binding_sha256")
+    res_sha = res.get("cache_binding_sha256")
+    if spec_sha and res_sha != spec_sha:
+        return False
+    if res_sha and spec_sha and res_sha != spec_sha:
+        return False
+    spec_model = spec.get("model_id")
+    res_model = res.get("model_id")
+    if spec_model and str(res_model or "") != str(spec_model):
+        return False
+    for idx_k in ("line_start_idx", "line_end_idx"):
+        if idx_k in spec and (idx_k not in res or int(res[idx_k]) != int(spec[idx_k])):
+            return False
+    for bound_k in ("window_start_s", "window_end_s"):
+        if bound_k in spec and spec[bound_k] is not None:
+            rv = res.get(bound_k)
+            if rv is None or not math.isfinite(float(rv)):
+                return False
+            if abs(float(rv) - float(spec[bound_k])) > 1e-3:
+                return False
+    return True
+
+
+def _filter_bound_window_results(
+    candidate_windows: list[dict[str, Any]] | None,
+    window_results: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Filter `window_results` against `candidate_windows` when specs are supplied so stale or
+    mismatched `cache_binding_sha256` / `window_start_s` / `window_end_s` entries never suppress
+    `window_runner` or pollute intra-phrase evidence.
+    """
+    wins = list(window_results or [])
+    if candidate_windows is None:
+        return wins
+    spec_by_id = {str(w.get("window_id", "")): w for w in candidate_windows if w.get("window_id")}
+    valid: list[dict[str, Any]] = []
+    for res in wins:
+        if not isinstance(res, dict):
+            continue
+        wid = str(res.get("window_id", ""))
+        if not wid or wid not in spec_by_id:
+            continue
+        if _window_result_matches_spec(res, spec_by_id[wid]):
+            valid.append(res)
+    return valid
+
+
 def _unexecuted_window_covered_lines(
     candidate_windows: list[dict[str, Any]] | None,
     executed_windows: list[dict[str, Any]] | None,
@@ -321,7 +370,7 @@ def apply_phase62a_cross_encoder_intraphrase_onsets(
     if not math.isfinite(dur_total) or dur_total <= 0.0:
         return (out, [], []) if return_trimmed_releases else (out, [])
 
-    exec_wins = list(precomputed_window_results or [])
+    exec_wins = _filter_bound_window_results(candidate_windows, precomputed_window_results)
     unknown_win_lines = _unexecuted_window_covered_lines(candidate_windows, exec_wins)
 
     asr_dict = dict(asr_doc or {})
@@ -768,6 +817,7 @@ def attach_phase62c_intraphrase_review_alts(
     precomputed_window_results: list[dict[str, Any]] | None,
     profile: Any | None,
     *,
+    candidate_windows: list[dict[str, Any]] | None = None,
     min_disagreement_ms: float = 350.0,
     max_shift_s: float = 1.80,
     max_line_entrance_diff_s: float = 0.65,
@@ -799,8 +849,9 @@ def attach_phase62c_intraphrase_review_alts(
         nln if _lines_have_valid_matching_words(bln, nln, dur_total) else bln.model_copy(deep=True)
         for bln, nln in zip(out, full_nano_lines, strict=True)
     ]
+    bound_win_results = _filter_bound_window_results(candidate_windows, precomputed_window_results)
     w_lns, cov_set = assemble_windowed_nano_lines_with_coverage(
-        safe_nano_for_win, list(precomputed_window_results or []), base_lines=out
+        safe_nano_for_win, bound_win_results, base_lines=out
     )
     asr_ok, _ = validate_free_transcript_health(
         raw_chunks,
@@ -1107,12 +1158,18 @@ def run_phase62_intraphrase_fusion(
     )
     sel_win_ids = [str(w.get("window_id", "")) for w in sel_wins if w.get("window_id")]
 
-    effective_wins = list(precomputed_window_results or [])
+    effective_wins = _filter_bound_window_results(
+        candidate_windows if candidate_windows is not None else (sel_wins or None),
+        precomputed_window_results,
+    )
     if window_runner is not None and sel_wins:
         have_ids = {str(w.get("window_id", "")) for w in effective_wins if w.get("window_id")}
         missing_specs = [w for w in sel_wins if str(w.get("window_id", "")) not in have_ids]
         if missing_specs:
-            fresh_wins = list(window_runner(missing_specs) or [])
+            fresh_wins = _filter_bound_window_results(
+                candidate_windows if candidate_windows is not None else sel_wins,
+                list(window_runner(missing_specs) or []),
+            )
             effective_wins.extend(fresh_wins)
 
     if enable_62a_onsets:
@@ -1141,6 +1198,7 @@ def run_phase62_intraphrase_fusion(
             asr_doc,
             effective_wins,
             profile,
+            candidate_windows=candidate_windows,
         )
 
     lo, bo = count_dual_lane_overlaps(cur_lines)

@@ -1,10 +1,14 @@
 {
   "schema_version": "phase621_prospective_batch_summary.v1",
-  "evaluated_at_utc": "2026-12-18T22:08:08Z",
+  "evaluated_at_utc": "2026-12-18T22:51:23Z",
   "batch_name": "Phase 6.2.1 Three-Song Unseen-Artist Prospective Batch (#15, #16, #17)",
   "song_count": 3,
+  "reference_lines_total": 131,
+  "reference_words_total": 909,
   "matched_lines": 111,
   "matched_words": 720,
+  "unmatched_reference_words": 189,
+  "transcript_coverage_pct": 79.21,
   "transcription_excluded_lines_total": 20,
   "scoring_mask_sha256": "0386dac15a7bbd24da1f8402c552be066b647e8a31f6e0c13a4706f5ae25eacc",
   "songs": [
@@ -14,8 +18,12 @@
       "blind_freeze_payload_sha256": "db52a333401ed595181b54e4b3dc5664e3d938f04f77e6b032c25515ea224eb3",
       "golden_alignment_sha256": "34dfd5dcc9ae11f056cdfaa6601bcb453e8004f19ccb008a3c34246601c4f2ae",
       "scoring_mask_sha256": "e7911831302951c17b1daff326adf6e80c2388b35de299e761c249cb1bafcb83",
+      "reference_lines_total": 33,
+      "reference_words_total": 248,
       "matched_lines": 16,
       "matched_words": 85,
+      "unmatched_reference_words": 163,
+      "transcript_coverage_pct": 34.27,
       "transcription_excluded_lines": 17
     },
     {
@@ -24,8 +32,12 @@
       "blind_freeze_payload_sha256": "c953682f8d79d514234008e4c820be557279f0ea48212d517f970cd90f7517fc",
       "golden_alignment_sha256": "224ad6dd78de3623c876d2ef8afcb6873cc39b6fa06b816db02d7a6b27eae04b",
       "scoring_mask_sha256": "e7770d289f89bd4fa573ef4eefbd06905f2a0f231c3eea74ef9a83f99685a8aa",
+      "reference_lines_total": 68,
+      "reference_words_total": 375,
       "matched_lines": 67,
       "matched_words": 372,
+      "unmatched_reference_words": 3,
+      "transcript_coverage_pct": 99.2,
       "transcription_excluded_lines": 1
     },
     {
@@ -34,8 +46,12 @@
       "blind_freeze_payload_sha256": "1ba194d8dc7ee6ce68d81943df3c26c972d565f44b6f7583c818e280e839e762",
       "golden_alignment_sha256": "08aa2e89ed85f8bcb9cab9e827d8bedd3435a3706b14d83bbb66688afb699994",
       "scoring_mask_sha256": "297a2306658ceecf88a0cc35e039bd73e337c9e183c72a48473e7ad509a44048",
+      "reference_lines_total": 30,
+      "reference_words_total": 286,
       "matched_lines": 28,
       "matched_words": 263,
+      "unmatched_reference_words": 23,
+      "transcript_coverage_pct": 91.96,
       "transcription_excluded_lines": 2
     }
   ],
@@ -43,6 +59,9 @@
     "full_p2_window_count": 20,
     "selective_p2_window_count": 2,
     "window_reduction_pct": 90.0,
+    "full_p2_window_audio_s": 0.0,
+    "selective_p2_window_audio_s": 0.0,
+    "window_audio_reduction_pct": 0.0,
     "selective_vs_full_p2_timestamp_diffs": 0
   },
   "prospective_promotion_decision": {
@@ -100,7 +119,7 @@
       "severe_onsets_created": 143,
       "severe_releases_removed": 1,
       "severe_releases_created": 142,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchored": {
@@ -131,7 +150,7 @@
       "severe_onsets_created": 8,
       "severe_releases_removed": 6,
       "severe_releases_created": 12,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "phase54_baseline": {
@@ -162,7 +181,7 @@
       "severe_onsets_created": 6,
       "severe_releases_removed": 0,
       "severe_releases_created": 7,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "cohere_nano_10ms_raw": {
@@ -193,7 +212,7 @@
       "severe_onsets_created": 7,
       "severe_releases_removed": 6,
       "severe_releases_created": 26,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p1b_audio_parity": {
@@ -224,7 +243,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 1,
       "severe_releases_created": 1,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "full_p2": {
@@ -255,7 +274,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 1,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "selective_p2": {
@@ -286,7 +305,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 1,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p1b_plus_p3": {
@@ -317,7 +336,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 1,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "full_p2_plus_p3": {
@@ -348,7 +367,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "selective_p2_plus_p3": {
@@ -379,7 +398,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p1b_plus_p3_plus_p58_dual_lane": {
@@ -410,7 +429,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 1,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "selective_p2_plus_p3_plus_p58_dual_lane": {
@@ -441,7 +460,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p59_production_review_only": {
@@ -472,7 +491,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p59_auto_guarded": {
@@ -503,7 +522,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 6,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p621a_hardened_onsets": {
@@ -534,7 +553,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p621ab_experimental_releases": {
@@ -565,7 +584,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p621c_surgical_alt_proposals": {
@@ -596,7 +615,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "phase60_selector_only": {
@@ -627,7 +646,7 @@
       "severe_onsets_created": 6,
       "severe_releases_removed": 1,
       "severe_releases_created": 7,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "phase60_plus_p59_production": {
@@ -658,7 +677,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 1,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_phase54_baseline": {
@@ -689,7 +708,7 @@
       "severe_onsets_created": 132,
       "severe_releases_removed": 0,
       "severe_releases_created": 131,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p1b": {
@@ -720,7 +739,7 @@
       "severe_onsets_created": 1,
       "severe_releases_removed": 0,
       "severe_releases_created": 9,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_full_p2": {
@@ -751,7 +770,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 9,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_selective_p2": {
@@ -782,7 +801,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 9,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p1b_plus_p3": {
@@ -813,7 +832,7 @@
       "severe_onsets_created": 1,
       "severe_releases_removed": 0,
       "severe_releases_created": 2,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_selective_p2_plus_p3": {
@@ -844,7 +863,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p1b_plus_p3_plus_p58_dual_lane": {
@@ -875,7 +894,7 @@
       "severe_onsets_created": 1,
       "severe_releases_removed": 0,
       "severe_releases_created": 2,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_selective_p2_plus_p3_plus_p58_dual_lane": {
@@ -906,7 +925,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p59_production_review_only": {
@@ -937,7 +956,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p59_auto_guarded": {
@@ -968,7 +987,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 6,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p621a_hardened_onsets": {
@@ -999,7 +1018,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p621ab_experimental_releases": {
@@ -1030,7 +1049,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p621c_surgical_alt_proposals": {
@@ -1061,7 +1080,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_phase60_selector_only": {
@@ -1092,7 +1111,7 @@
       "severe_onsets_created": 37,
       "severe_releases_removed": 5,
       "severe_releases_created": 39,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_phase60_plus_p59_production": {
@@ -1123,7 +1142,7 @@
       "severe_onsets_created": 1,
       "severe_releases_removed": 5,
       "severe_releases_created": 3,
-      "lead_lane_overlaps": 2,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     }
   }

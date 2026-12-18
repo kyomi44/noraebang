@@ -136,14 +136,14 @@ def project_freeze_lines_for_scoring(song_slug: str, flns: list[Line]) -> list[L
     """
     if song_slug == "lottery_noises":
         assert len(flns) == 32
-        return list(flns) + [Line(words=[Word(text="__LRCLIB_OMITTED__", start=0.0, end=0.01)])]
+        return list(flns) + [Line(words=[Word(text="__LRCLIB_OMITTED__", start=None, end=None)])]
     if song_slug == "play":
         assert len(flns) == 70
         return (
             list(flns[0:20])
             + [Line(words=list(flns[20].words) + list(flns[21].words))]
             + list(flns[22:34])
-            + [Line(words=[Word(text="__LRCLIB_OMITTED__", start=0.0, end=0.01)]), flns[34]]
+            + [Line(words=[Word(text="__LRCLIB_OMITTED__", start=None, end=None)]), flns[34]]
             + [Line(words=list(flns[35].words) + list(flns[36].words))]
             + list(flns[37:56])
             + [Line(words=list(flns[56].words) + list(flns[57].words))]
@@ -213,19 +213,23 @@ def main() -> None:
             _verify_freeze_sha(f_doc)
             freeze_docs[slug] = f_doc
 
-            g_doc = _build_golden_doc(
-                song_name=sp["song"],
-                artist=sp["artist"],
-                freeze_doc=f_doc,
-                song_root=LOCAL_LIB / sp["song"],
-                dual_lane_polyphonic=sp["dual_lane"],
-                version_note=sp["note"],
-                excluded_notes_by_1idx=sp["excl"],
-            )
             g_path = GOLDEN_DIR / f"{slug}_transcribed.json"
-            g_path.write_text(
-                json.dumps(g_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-            )
+            if g_path.exists():
+                # Read-only replay invariant: NEVER overwrite committed golden reference files!
+                g_doc = json.loads(g_path.read_text(encoding="utf-8"))
+            else:
+                g_doc = _build_golden_doc(
+                    song_name=sp["song"],
+                    artist=sp["artist"],
+                    freeze_doc=f_doc,
+                    song_root=LOCAL_LIB / sp["song"],
+                    dual_lane_polyphonic=sp["dual_lane"],
+                    version_note=sp["note"],
+                    excluded_notes_by_1idx=sp["excl"],
+                )
+                g_path.write_text(
+                    json.dumps(g_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+                )
             clips_by_song[sp["song"]] = g_doc
 
         arm_names = list(freeze_docs["lottery_noises"]["frozen_arms"].keys())
@@ -260,6 +264,11 @@ def main() -> None:
                 )
             ctrl_sc = arm_res_single[control_arm]
             chall_sc = arm_res_single["p621a_hardened_onsets"]
+            ref_words_total = sum(
+                len(row.get("words", [])) for row in clips_by_song[sname]["lines"]
+            )
+            ref_lines_total = len(clips_by_song[sname]["lines"])
+            matched_w = int(ctrl_sc["matched_words"])
             eval_payload = {
                 "schema_version": "phase621_prospective_single_song_eval.v1",
                 "evaluated_at_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -270,8 +279,12 @@ def main() -> None:
                 "blind_freeze_payload_sha256": freeze_docs[slug]["freeze_payload_sha256"],
                 "golden_alignment_sha256": clips_by_song[sname]["alignment_sha256"],
                 "scoring_mask_sha256": ctrl_sc["scoring_mask_sha256"],
+                "reference_lines_total": ref_lines_total,
+                "reference_words_total": ref_words_total,
                 "matched_lines": ctrl_sc["matched_lines"],
-                "matched_words": ctrl_sc["matched_words"],
+                "matched_words": matched_w,
+                "unmatched_reference_words": ref_words_total - matched_w,
+                "transcript_coverage_pct": round(100.0 * matched_w / max(1, ref_words_total), 2),
                 "transcription_excluded_lines": len(sp["excl"]),
                 "control_arm": control_arm,
                 "primary_challenger_arm": "p621a_hardened_onsets",
@@ -292,8 +305,14 @@ def main() -> None:
                     "blind_freeze_payload_sha256": freeze_docs[slug]["freeze_payload_sha256"],
                     "golden_alignment_sha256": clips_by_song[sname]["alignment_sha256"],
                     "scoring_mask_sha256": ctrl_sc["scoring_mask_sha256"],
+                    "reference_lines_total": ref_lines_total,
+                    "reference_words_total": ref_words_total,
                     "matched_lines": ctrl_sc["matched_lines"],
-                    "matched_words": ctrl_sc["matched_words"],
+                    "matched_words": matched_w,
+                    "unmatched_reference_words": ref_words_total - matched_w,
+                    "transcript_coverage_pct": round(
+                        100.0 * matched_w / max(1, ref_words_total), 2
+                    ),
                     "transcription_excluded_lines": len(sp["excl"]),
                 }
             )
@@ -334,13 +353,45 @@ def main() -> None:
             for sp in specs
         )
 
+        total_ref_lines = sum(int(s["reference_lines_total"]) for s in song_summaries)
+        total_ref_words = sum(int(s["reference_words_total"]) for s in song_summaries)
+        total_matched_words = int(p59_sc["matched_words"])
+        full_win_s = round(
+            sum(
+                float(
+                    freeze_docs[sp["slug"]]["cohere_compute_and_windowing"].get(
+                        "full_p2_window_audio_s", 0.0
+                    )
+                )
+                for sp in specs
+            ),
+            2,
+        )
+        sel_win_s = round(
+            sum(
+                float(
+                    freeze_docs[sp["slug"]]["cohere_compute_and_windowing"].get(
+                        "selective_p2_window_audio_s", 0.0
+                    )
+                )
+                for sp in specs
+            ),
+            2,
+        )
+
         batch_summary = {
             "schema_version": "phase621_prospective_batch_summary.v1",
             "evaluated_at_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "batch_name": "Phase 6.2.1 Three-Song Unseen-Artist Prospective Batch (#15, #16, #17)",
             "song_count": 3,
+            "reference_lines_total": total_ref_lines,
+            "reference_words_total": total_ref_words,
             "matched_lines": p59_sc["matched_lines"],
-            "matched_words": p59_sc["matched_words"],
+            "matched_words": total_matched_words,
+            "unmatched_reference_words": total_ref_words - total_matched_words,
+            "transcript_coverage_pct": round(
+                100.0 * total_matched_words / max(1, total_ref_words), 2
+            ),
             "transcription_excluded_lines_total": sum(len(sp["excl"]) for sp in specs),
             "scoring_mask_sha256": p59_sc["scoring_mask_sha256"],
             "songs": song_summaries,
@@ -348,6 +399,13 @@ def main() -> None:
                 "full_p2_window_count": full_wins,
                 "selective_p2_window_count": sel_wins,
                 "window_reduction_pct": round(100.0 * (1.0 - sel_wins / max(1, full_wins)), 2),
+                "full_p2_window_audio_s": full_win_s,
+                "selective_p2_window_audio_s": sel_win_s,
+                "window_audio_reduction_pct": round(
+                    100.0 * (1.0 - sel_win_s / max(1e-6, full_win_s)), 2
+                )
+                if full_win_s > 0.0
+                else 0.0,
                 "selective_vs_full_p2_timestamp_diffs": sel_diffs,
             },
             "prospective_promotion_decision": {

@@ -18,7 +18,6 @@ Permanently incorporates:
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import math
@@ -269,20 +268,17 @@ def test_phase621_write_once_ledger_and_historical_phase62_immutability() -> Non
     assert doc["pre_registered_primary_challenger"] == "phase621a_hardened_onsets"
     assert doc["Selective_vs_All178_window_timestamp_diffs_on_621A"] == 0
 
-    # Provenance: manifest must record all 5 cohort protocol triples + exact engine & runner SHA-256s
+    # Provenance: historical write-once Phase 6.2.1 ledger must remain immutable at its pinned run hashes
     assert len(manifest["matched_protocols"]) == 15
+    assert doc["git_head_at_run"] == "38f2990"
     prov = doc["code_and_window_provenance"]
     assert (
         prov["intra_phrase_fusion_py_sha256"]
-        == hashlib.sha256(
-            (REPO_ROOT / "src" / "deepcuts" / "intra_phrase_fusion.py").read_bytes()
-        ).hexdigest()
+        == "48908b2aa7f9e00a4420347c8c46fbd873fe43e74cd9e57099b17ebe6047988d"
     )
     assert (
         prov["benchmark_runner_py_sha256"]
-        == hashlib.sha256(
-            (REPO_ROOT / "scripts" / "run_phase621_hardened_fusion_benchmark.py").read_bytes()
-        ).hexdigest()
+        == "77cb953d418c8bab6f1d225aebd5188c524fcedde27dca894ca7978055f133c8"
     )
 
     c34 = doc["cohort_e_all_34_songs_matched"]

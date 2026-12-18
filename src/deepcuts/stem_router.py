@@ -39,6 +39,7 @@ from deepcuts.research_harness import ContentAddressedProfileCache, sha256_file
 from deepcuts.workspace import SongDir
 
 RoutingEventKind = Literal["solo_lead", "solo_backing", "overlapping_backing"]
+RoleKnowledgeState = Literal["lead", "backing", "unknown"]
 RoutingClassification = Literal[
     "clean_solo_lead",
     "lead_duplicate_bleed",
@@ -68,6 +69,9 @@ class VocalRoutingEvent:
     end_s: float
     words: tuple[Word, ...]
     explicit_route: AudioRoute | None = None
+    role_state: RoleKnowledgeState = "lead"
+    has_overlapping_words: bool = False
+    overlaps_uncovered_vocal_gap: bool = False
 
     @property
     def duration_s(self) -> float:
@@ -96,6 +100,7 @@ class EventStemEvidence:
     ctc_lead: float | None
     ctc_back: float | None
     back_peak_db: float = -100.0
+    f0_coverage: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -295,23 +300,38 @@ def write_wav_pcm16(path: Path, samples: np.ndarray, sample_rate: int) -> Path:
 # ==============================================================================
 
 
-def _effective_word_role(word: Word, line: Line) -> Literal["lead", "backing"]:
+def _word_role_state(word: Word, line: Line) -> RoleKnowledgeState:
     if word.role == "backing":
         return "backing"
     if word.role == "lead":
         return "lead"
     if line.role == "backing":
         return "backing"
-    return "lead"
+    if line.role == "lead":
+        return "lead"
+    return "unknown"
 
 
-def _effective_explicit_route(words: list[Word], line: Line) -> AudioRoute | None:
-    w_routes = {w.audio_route for w in words if w.audio_route in ("sing", "keep")}
-    if len(w_routes) == 1:
-        return next(iter(w_routes))
+def _word_explicit_route(word: Word, line: Line) -> AudioRoute | None:
+    if word.audio_route in ("sing", "keep"):
+        return word.audio_route
     if line.audio_route in ("sing", "keep"):
         return line.audio_route
     return None
+
+
+def _partition_words_by_route_and_role(
+    words: list[Word], line: Line
+) -> list[tuple[list[Word], AudioRoute | None, RoleKnowledgeState]]:
+    runs: list[tuple[list[Word], AudioRoute | None, RoleKnowledgeState]] = []
+    for w in words:
+        rt = _word_explicit_route(w, line)
+        rs = _word_role_state(w, line)
+        if runs and runs[-1][1] == rt and runs[-1][2] == rs:
+            runs[-1][0].append(w)
+        else:
+            runs.append(([w], rt, rs))
+    return runs
 
 
 def _subtract_intervals(
@@ -341,46 +361,58 @@ def _subtract_intervals(
 
 def decompose_alignment_vocal_events(lines: list[Line]) -> list[VocalRoutingEvent]:
     """Decompose `lines` into non-colliding `solo_lead`, `solo_backing`, and `overlapping_backing`
-    sub-phrase events so dual-lane lines (e.g. Play `P21/P36/P56` or cross-line pickups) clean
-    their non-overlapping lead portion while strictly protecting overlapping backing responses.
+    sub-phrase events, splitting at explicit `audio_route` transitions, rejecting conflicting
+    simultaneous `sing` vs `keep` instructions, and preserving `role_state='unknown'` when incoming
+    draft lines lack vocal-role annotations.
     """
-    lead_line_spans: list[tuple[int, float, float, list[Word], Line]] = []
-    back_line_spans: list[tuple[int, float, float, list[Word], Line]] = []
+    lead_line_spans: list[
+        tuple[int, float, float, list[Word], AudioRoute | None, RoleKnowledgeState]
+    ] = []
+    back_line_spans: list[
+        tuple[int, float, float, list[Word], AudioRoute | None, RoleKnowledgeState]
+    ] = []
+    explicit_word_spans: list[tuple[float, float, AudioRoute]] = []
 
     for li, ln in enumerate(lines):
-        timed_lead = [
+        valid_words = [
             w
             for w in ln.words
-            if w.start is not None
-            and w.end is not None
-            and float(w.end) > float(w.start)
-            and _effective_word_role(w, ln) == "lead"
+            if w.start is not None and w.end is not None and float(w.end) > float(w.start)
         ]
-        timed_back = [
-            w
-            for w in ln.words
-            if w.start is not None
-            and w.end is not None
-            and float(w.end) > float(w.start)
-            and _effective_word_role(w, ln) == "backing"
-        ]
-        if timed_lead:
-            ls = min(float(w.start) for w in timed_lead)  # type: ignore[arg-type]
-            le = max(float(w.end) for w in timed_lead)  # type: ignore[arg-type]
-            lead_line_spans.append((li, ls, le, timed_lead, ln))
-        if timed_back:
-            bs = min(float(w.start) for w in timed_back)  # type: ignore[arg-type]
-            be = max(float(w.end) for w in timed_back)  # type: ignore[arg-type]
-            back_line_spans.append((li, bs, be, timed_back, ln))
+        for w in valid_words:
+            rt_w = _word_explicit_route(w, ln)
+            if rt_w in ("sing", "keep"):
+                ws_f, we_f = float(w.start), float(w.end)  # type: ignore[arg-type]
+                for prev_s, prev_e, prev_rt in explicit_word_spans:
+                    if prev_rt != rt_w and min(we_f, prev_e) - max(ws_f, prev_s) >= 0.02:
+                        raise DeepcutsError(
+                            f"Conflicting overlapping audio_route overrides ({prev_rt!r} vs {rt_w!r}) "
+                            f"at [{max(ws_f, prev_s):.2f}, {min(we_f, prev_e):.2f}s]"
+                        )
+                explicit_word_spans.append((ws_f, we_f, rt_w))
 
-    # Padded backing guard intervals subtract from any active lead span (intra-line or cross-line!)
-    backing_cuts = [(bs - 0.03, be + 0.03) for (_li, bs, be, _bw, _ln) in back_line_spans]
+        timed_non_back = [w for w in valid_words if _word_role_state(w, ln) != "backing"]
+        timed_back = [w for w in valid_words if _word_role_state(w, ln) == "backing"]
+
+        for run_words, rt, rs in _partition_words_by_route_and_role(timed_non_back, ln):
+            ls = min(float(w.start) for w in run_words)  # type: ignore[arg-type]
+            le = max(float(w.end) for w in run_words)  # type: ignore[arg-type]
+            lead_line_spans.append((li, ls, le, run_words, rt, rs))
+
+        for run_words, rt, rs in _partition_words_by_route_and_role(timed_back, ln):
+            bs = min(float(w.start) for w in run_words)  # type: ignore[arg-type]
+            be = max(float(w.end) for w in run_words)  # type: ignore[arg-type]
+            back_line_spans.append((li, bs, be, run_words, rt, rs))
+
+    # Padded backing guard intervals subtract from any non-backing span (intra-line or cross-line!)
+    backing_cuts = [(bs - 0.03, be + 0.03) for (_li, bs, be, _bw, _rt, _rs) in back_line_spans]
 
     events: list[VocalRoutingEvent] = []
+    line_sub_counters: dict[int, int] = {}
 
-    for li, ls, le, l_words, ln in lead_line_spans:
+    for li, ls, le, l_words, rt, rs in lead_line_spans:
         sub_spans = _subtract_intervals(ls, le, backing_cuts, min_piece_s=0.12)
-        for sub_idx, (ss, se) in enumerate(sub_spans):
+        for ss, se in sub_spans:
             active_words = [
                 w
                 for w in l_words
@@ -388,7 +420,17 @@ def decompose_alignment_vocal_events(lines: list[Line]) -> list[VocalRoutingEven
             ]
             if not active_words:
                 active_words = l_words
-            suffix = f"a{sub_idx + 1}" if len(sub_spans) > 1 else "lead"
+            max_prev_e = -1.0
+            has_ov = False
+            for aw in active_words:
+                aws, awe = float(aw.start), float(aw.end)  # type: ignore[arg-type]
+                if aws < max_prev_e - 0.04:
+                    has_ov = True
+                    break
+                max_prev_e = max(max_prev_e, awe)
+            cnt = line_sub_counters.get(li, 0) + 1
+            line_sub_counters[li] = cnt
+            suffix = "lead" if (cnt == 1 and len(sub_spans) == 1) else f"a{cnt}"
             events.append(
                 VocalRoutingEvent(
                     event_id=f"P{li + 1:02d}_{suffix}",
@@ -397,13 +439,15 @@ def decompose_alignment_vocal_events(lines: list[Line]) -> list[VocalRoutingEven
                     start_s=round(ss, 4),
                     end_s=round(se, 4),
                     words=tuple(active_words),
-                    explicit_route=_effective_explicit_route(active_words, ln),
+                    explicit_route=rt,
+                    role_state=rs,
+                    has_overlapping_words=has_ov,
                 )
             )
 
-    for li, bs, be, b_words, ln in back_line_spans:
+    for li, bs, be, b_words, rt, rs in back_line_spans:
         overlaps_any_lead = any(
-            min(be, le) - max(bs, ls) >= 0.04 for (_lli, ls, le, _lw, _lln) in lead_line_spans
+            min(be, le) - max(bs, ls) >= 0.04 for (_lli, ls, le, _lw, _lrt, _lrs) in lead_line_spans
         )
         kind: RoutingEventKind = "overlapping_backing" if overlaps_any_lead else "solo_backing"
         events.append(
@@ -414,7 +458,8 @@ def decompose_alignment_vocal_events(lines: list[Line]) -> list[VocalRoutingEven
                 start_s=round(bs, 4),
                 end_s=round(be, 4),
                 words=tuple(b_words),
-                explicit_route=_effective_explicit_route(b_words, ln),
+                explicit_route=rt,
+                role_state=rs,
             )
         )
 
@@ -587,10 +632,17 @@ def measure_event_stem_evidence(
         allow_slapback_lags=(event.event_kind == "solo_lead"),
     )
 
+    active_back_floor = max(-48.0, float(back_profile.breath_floor_db) - 1.5)
+    active_back_cnt = sum(
+        1 for f in range(fa, fb) if float(back_profile.levels_db[f]) >= active_back_floor
+    )
+    f0_cov = round(best_joint / max(1, active_back_cnt), 4) if active_back_cnt > 0 else 0.0
+
     return EventStemEvidence(
         lead_rms_db=lead_rms,
         back_rms_db=back_rms,
         back_peak_db=back_peak,
+        f0_coverage=f0_cov,
         lead_voiced_frac=lead_v_frac,
         back_voiced_frac=back_v_frac,
         zero_lag_f0_agreement=zero_lag_agree,
@@ -755,8 +807,8 @@ def classify_vocal_routing_event(
                 text=event.text,
                 start_s=event.start_s,
                 end_s=event.end_s,
-                envelope_start_s=event.start_s,
-                envelope_end_s=event.end_s,
+                envelope_start_s=env_start_s,
+                envelope_end_s=env_end_s,
                 classification="explicit_keep_override",
                 action="recover_lead_to_back",
                 alpha_lead_to_back=1.0,
@@ -780,6 +832,25 @@ def classify_vocal_routing_event(
             beta_back_to_lead=0.0,
             needs_review=False,
             reason="Explicit audio_route='keep' preserves backing stem in karaoke mix.",
+            evidence=ev,
+        )
+
+    if event.overlaps_uncovered_vocal_gap:
+        return EventRoutingDecision(
+            event_id=event.event_id,
+            line_index=event.line_index,
+            event_kind=event.event_kind,
+            text=event.text,
+            start_s=event.start_s,
+            end_s=event.end_s,
+            envelope_start_s=event.start_s,
+            envelope_end_s=event.end_s,
+            classification="ambiguous_overlap",
+            action="preserve_backing",
+            alpha_lead_to_back=0.0,
+            beta_back_to_lead=0.0,
+            needs_review=True,
+            reason="Overlaps unresolved uncovered vocal transcript gap; skipping automatic stem transfer.",
             evidence=ev,
         )
 
@@ -810,8 +881,6 @@ def classify_vocal_routing_event(
             or (ctc_l >= 0.11 and (ev.lead_voiced_frac >= 0.20 or ev.lead_rms_db >= -41.0))
         )
         if has_misplaced_lead_component:
-            rec_start = round(max(0.0, event.start_s - 0.04), 4)
-            rec_end = round(event.end_s + 0.08, 4)
             return EventRoutingDecision(
                 event_id=event.event_id,
                 line_index=event.line_index,
@@ -819,8 +888,8 @@ def classify_vocal_routing_event(
                 text=event.text,
                 start_s=event.start_s,
                 end_s=event.end_s,
-                envelope_start_s=rec_start,
-                envelope_end_s=rec_end,
+                envelope_start_s=env_start_s,
+                envelope_end_s=env_end_s,
                 classification="misplaced_backing_response",
                 action="recover_lead_to_back",
                 alpha_lead_to_back=1.0,
@@ -877,6 +946,27 @@ def classify_vocal_routing_event(
     if ev.back_rms_db >= ev.lead_rms_db + 4.5 and (
         ctc_b >= 0.065 or ev.back_voiced_frac >= 0.18 or ev.lead_rms_db < -46.0
     ):
+        if event.role_state == "unknown":
+            return EventRoutingDecision(
+                event_id=event.event_id,
+                line_index=event.line_index,
+                event_kind=event.event_kind,
+                text=event.text,
+                start_s=event.start_s,
+                end_s=event.end_s,
+                envelope_start_s=event.start_s,
+                envelope_end_s=event.end_s,
+                classification="ambiguous_overlap",
+                action="preserve_backing",
+                alpha_lead_to_back=0.0,
+                beta_back_to_lead=0.0,
+                needs_review=True,
+                reason=(
+                    f"Backing-dominant vocal with unknown role preserved for explicit sing/keep "
+                    f"confirmation (back={ev.back_rms_db:.1f} dB vs lead={ev.lead_rms_db:.1f} dB)."
+                ),
+                evidence=ev,
+            )
         return EventRoutingDecision(
             event_id=event.event_id,
             line_index=event.line_index,
@@ -933,14 +1023,56 @@ def classify_vocal_routing_event(
             evidence=ev,
         )
 
+    # When `role_state == "unknown"`, never blindly mute a polyphonic line containing intra-line
+    # overlapping word timestamps or >=200ms of simultaneous non-unison harmony/counter-melody!
+    if event.role_state == "unknown" and (
+        event.has_overlapping_words
+        or (
+            ev.joint_harmony_frames >= 10
+            and (ev.joint_harmony_frames / max(1, ev.joint_voiced_frames)) >= 0.12
+            and 1.8 <= ev.median_harmony_interval_st <= 10.2
+        )
+    ):
+        return EventRoutingDecision(
+            event_id=event.event_id,
+            line_index=event.line_index,
+            event_kind=event.event_kind,
+            text=event.text,
+            start_s=event.start_s,
+            end_s=event.end_s,
+            envelope_start_s=event.start_s,
+            envelope_end_s=event.end_s,
+            classification="ambiguous_overlap",
+            action="preserve_backing",
+            alpha_lead_to_back=0.0,
+            beta_back_to_lead=0.0,
+            needs_review=True,
+            reason=(
+                f"Polyphonic/call-and-response vocal activity with unknown role preserved "
+                f"conservatively for review (harmony_frames={ev.joint_harmony_frames}, "
+                f"interval={ev.median_harmony_interval_st:.1f} st)."
+            ),
+            evidence=ev,
+        )
+
     # 3d. Lead duplicate / unison wet chorus / 0-300ms slapback delay / unvoiced lexical ghost lead
-    is_unison_or_lexical_bleed = (
-        ev.lagged_f0_agreement >= 0.52
+    has_f0_cov = ev.joint_voiced_frames >= 6 and ev.f0_coverage >= 0.25
+    lead_dominant_if_unknown = (
+        event.role_state != "unknown" or ev.lead_rms_db >= ev.back_rms_db - 2.0
+    )
+    is_unison_or_lexical_bleed = lead_dominant_if_unknown and (
+        (has_f0_cov and ev.lagged_f0_agreement >= 0.52)
         or (ev.joint_voiced_frames < 6 and ctc_b >= 0.14)
-        or (ev.lagged_f0_agreement >= 0.44 and (ctc_b >= 0.075 or ev.envelope_corr >= 0.52))
+        or (
+            has_f0_cov
+            and ev.lagged_f0_agreement >= 0.44
+            and (ctc_b >= 0.075 or ev.envelope_corr >= 0.52)
+        )
         or (
             ev.joint_voiced_frames < 4
-            and ev.envelope_corr >= 0.58
+            and ev.f0_coverage == 0.0
+            and ctc_b >= 0.09
+            and ev.envelope_corr >= 0.62
             and ev.back_rms_db <= ev.lead_rms_db + 2.5
         )
     )
@@ -1003,120 +1135,100 @@ def build_complementary_gain_envelopes(
     *,
     crossfade_ms: float = 60.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Synthesize sample-accurate `(alpha, beta)` float32 gain curves in `[0, 1]` with `60 ms`
-    raised-cosine (`0.5 - 0.5 * cos(pi * u)`) transitions and strict `alpha[n] * beta[n] == 0`.
+    """Synthesize sample-accurate `(alpha, beta)` float32 gain curves in `[0, 1]` via sine-kernel
+    raised-cosine smoothing over signed transfer demand `gamma = alpha - beta in [-1, 1]`,
+    reserving protected backing spans prior to smoothing so neighbor fades never enter protected
+    replies and opposite adjacent transfers transition smoothly (`|diff(alpha - beta)| <= pi/N`)
+    with strict `alpha[n] * beta[n] == 0` everywhere.
     """
     alpha = np.zeros(num_samples, dtype=np.float32)
     beta = np.zeros(num_samples, dtype=np.float32)
     if num_samples == 0 or sample_rate <= 0:
         return alpha, beta
 
-    xfade_n = max(4, int(round((crossfade_ms / 1000.0) * sample_rate)))
+    xfade_n = max(5, int(round((crossfade_ms / 1000.0) * sample_rate)))
+    if xfade_n % 2 == 0:
+        xfade_n += 1
     half_x = xfade_n // 2
-    ramp_up = (0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, xfade_n, dtype=np.float32))).astype(
-        np.float32
-    )
-    ramp_dn = (1.0 - ramp_up).astype(np.float32)
+    k_idx = np.arange(xfade_n, dtype=np.float64)
+    kernel = np.sin(math.pi * (k_idx + 0.5) / float(xfade_n))
+    kernel /= float(np.sum(kernel))
 
-    def _stamp_window(curve: np.ndarray, s_sec: float, e_sec: float, weight: float) -> None:
-        if weight <= 0.0 or e_sec <= s_sec:
-            return
-        s_idx = max(0, min(num_samples, int(round(s_sec * sample_rate))))
-        e_idx = max(s_idx, min(num_samples, int(round(e_sec * sample_rate))))
-        if e_idx - s_idx < 4:
-            return
+    raw_gamma = np.zeros(num_samples, dtype=np.float64)
 
-        r_in_start = max(0, s_idx - half_x)
-        r_in_end = min(num_samples, r_in_start + xfade_n)
-        r_out_end = min(num_samples, e_idx + half_x)
-        r_out_start = max(r_in_end, r_out_end - xfade_n)
-
-        # Flat interior plateau `[r_in_end, r_out_start)`
-        if r_out_start > r_in_end:
-            curve[r_in_end:r_out_start] = np.maximum(curve[r_in_end:r_out_start], weight)
-
-        # Raised-cosine fade-in
-        in_len = r_in_end - r_in_start
-        if in_len > 0:
-            r_up = (
-                ramp_up
-                if in_len == xfade_n
-                else (0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, in_len, dtype=np.float32)))
-            )
-            curve[r_in_start:r_in_end] = np.maximum(
-                curve[r_in_start:r_in_end], (weight * r_up).astype(np.float32)
-            )
-
-        # Raised-cosine fade-out
-        out_len = r_out_end - r_out_start
-        if out_len > 0:
-            r_dn = (
-                ramp_dn
-                if out_len == xfade_n
-                else (0.5 + 0.5 * np.cos(np.linspace(0.0, math.pi, out_len, dtype=np.float32)))
-            )
-            curve[r_out_start:r_out_end] = np.maximum(
-                curve[r_out_start:r_out_end], (weight * r_dn).astype(np.float32)
-            )
-
-    def _merge_spans(
-        spans: list[tuple[float, float, float]], max_bridge_gap_s: float
-    ) -> list[tuple[float, float, float]]:
-        if not spans:
-            return []
-        ordered = sorted(spans, key=lambda x: (x[0], x[1]))
-        merged: list[tuple[float, float, float]] = [ordered[0]]
-        for s, e, w in ordered[1:]:
-            ps, pe, pw = merged[-1]
-            if s - pe <= max_bridge_gap_s and abs(w - pw) <= 1e-4:
-                merged[-1] = (ps, max(pe, e), max(pw, w))
-            else:
-                merged.append((s, e, w))
-        return merged
+    protected_intervals = [
+        (d.start_s, d.end_s)
+        for d in decisions
+        if d.action == "preserve_backing" and d.classification != "clean_solo_lead"
+    ]
+    active_other_intervals = protected_intervals + [
+        (d.start_s, d.end_s) for d in decisions if d.action == "recover_lead_to_back"
+    ]
 
     beta_spans: list[tuple[float, float, float]] = []
     alpha_spans: list[tuple[float, float, float]] = []
     for d in decisions:
         if d.action == "transfer_back_to_lead" and d.beta_back_to_lead > 0.0:
-            beta_spans.append((d.envelope_start_s, d.envelope_end_s, d.beta_back_to_lead))
+            beta_spans.append((d.envelope_start_s, d.envelope_end_s, float(d.beta_back_to_lead)))
         elif d.action == "recover_lead_to_back" and d.alpha_lead_to_back > 0.0:
-            alpha_spans.append((d.envelope_start_s, d.envelope_end_s, d.alpha_lead_to_back))
+            alpha_spans.append((d.envelope_start_s, d.envelope_end_s, float(d.alpha_lead_to_back)))
 
-    # Merge micro-gaps (<= 450ms) between consecutive `transfer_back_to_lead` lines into a single
-    # flat plateau (avoiding both 220-300ms slapback leakage and any 0.5 raised-cosine seam dip),
-    # while never bridging across a protected backing or `recover_lead_to_back` event!
-    protected_intervals = [
-        (d.start_s, d.end_s)
-        for d in decisions
-        if d.action in ("preserve_backing", "recover_lead_to_back")
-    ]
     bridged_beta: list[tuple[float, float, float]] = []
     for s, e, w in sorted(beta_spans, key=lambda x: (x[0], x[1])):
         if bridged_beta:
             ps, pe, pw = bridged_beta[-1]
-            crosses_protected = any(
-                min(s, q_e) - max(pe, q_s) > -0.01 for (q_s, q_e) in protected_intervals
+            crosses_other = any(
+                min(s, q_e) - max(pe, q_s) > -0.01 for (q_s, q_e) in active_other_intervals
             )
-            if s - pe <= 0.95 and not crosses_protected and abs(w - pw) <= 1e-4:
+            if s - pe <= 0.95 and not crosses_other and abs(w - pw) <= 1e-4:
                 bridged_beta[-1] = (ps, max(pe, e), max(pw, w))
                 continue
         bridged_beta.append((s, e, w))
 
     for s, e, w in bridged_beta:
-        _stamp_window(beta, s, e, w)
-    for s, e, w in _merge_spans(alpha_spans, max_bridge_gap_s=0.12):
-        _stamp_window(alpha, s, e, w)
+        if w <= 0.0 or e <= s:
+            continue
+        si = max(0, min(num_samples, int(round(s * sample_rate))))
+        ei = max(si, min(num_samples, int(round(e * sample_rate))))
+        if ei - si >= 4:
+            raw_gamma[si:ei] = np.minimum(raw_gamma[si:ei], -min(1.0, w))
 
-    # Guarantee mutual exclusivity (`alpha[n] * beta[n] == 0`) even on adjacent crossfade tails:
-    # `alpha` (explicit backing recovery on non-overlapping backing phrases) takes precedence over
-    # a trailing post-lead hangover tail.
-    both = (alpha > 0.0) & (beta > 0.0)
-    if np.any(both):
-        prefer_alpha = both & (alpha >= beta)
-        prefer_beta = both & (beta > alpha)
-        beta[prefer_alpha] = 0.0
-        alpha[prefer_beta] = 0.0
+    for s, e, w in sorted(alpha_spans, key=lambda x: (x[0], x[1])):
+        if w <= 0.0 or e <= s:
+            continue
+        si = max(0, min(num_samples, int(round(s * sample_rate))))
+        ei = max(si, min(num_samples, int(round(e * sample_rate))))
+        if ei - si >= 4:
+            raw_gamma[si:ei] = np.maximum(raw_gamma[si:ei], min(1.0, w))
 
+    # Reserve protected intervals with full half-kernel guard margin prior to smoothing
+    for ps_sec, pe_sec in protected_intervals:
+        if pe_sec <= ps_sec:
+            continue
+        psi = max(0, min(num_samples, int(round(ps_sec * sample_rate))))
+        pei = max(psi, min(num_samples, int(round(pe_sec * sample_rate))))
+        clr_a = max(0, psi - half_x - 1)
+        clr_b = min(num_samples, pei + half_x + 2)
+        raw_gamma[clr_a:clr_b] = 0.0
+
+    if num_samples <= xfade_n:
+        gamma = np.convolve(raw_gamma, kernel, mode="same")
+    else:
+        padded = np.pad(
+            raw_gamma,
+            (half_x, half_x),
+            mode="constant",
+            constant_values=(float(raw_gamma[0]), float(raw_gamma[-1])),
+        )
+        gamma = np.convolve(padded, kernel, mode="valid")
+
+    gamma = np.clip(gamma, -1.0, 1.0)
+    gamma[np.abs(gamma) < 1e-7] = 0.0
+    gamma[gamma > 1.0 - 1e-6] = 1.0
+    gamma[gamma < -1.0 + 1e-6] = -1.0
+
+    alpha = np.maximum(0.0, gamma).astype(np.float32)
+    beta = np.maximum(0.0, -gamma).astype(np.float32)
     return alpha, beta
 
 
@@ -1131,6 +1243,31 @@ def apply_complementary_linear_routing(
         raise DeepcutsError(
             f"Lead/backing PCM shape mismatch: {lead_pcm.shape} vs {back_pcm.shape}"
         )
+    if lead_pcm.ndim != 2:
+        raise DeepcutsError(
+            f"Expected 2D (samples, channels) PCM array, got shape {lead_pcm.shape}"
+        )
+    n_s = lead_pcm.shape[0]
+    if alpha.shape != (n_s,) or beta.shape != (n_s,):
+        raise DeepcutsError(
+            f"Gain envelope shape mismatch: expected ({n_s},), got alpha={alpha.shape}, beta={beta.shape}"
+        )
+    if (
+        not np.isfinite(lead_pcm).all()
+        or not np.isfinite(back_pcm).all()
+        or not np.isfinite(alpha).all()
+        or not np.isfinite(beta).all()
+    ):
+        raise DeepcutsError(
+            "Non-finite (NaN/Inf) samples or gain envelope values detected before routing"
+        )
+    if np.any((alpha < -1e-6) | (alpha > 1.0 + 1e-6)) or np.any(
+        (beta < -1e-6) | (beta > 1.0 + 1e-6)
+    ):
+        raise DeepcutsError("Gain envelopes must lie within [0, 1]")
+    if np.any(alpha * beta > 1e-6):
+        raise DeepcutsError("Complementary gain envelopes violated alpha[n] * beta[n] == 0")
+
     a = alpha[:, None].astype(np.float64)
     b = beta[:, None].astype(np.float64)
     lead64 = lead_pcm.astype(np.float64)
@@ -1139,9 +1276,18 @@ def apply_complementary_linear_routing(
     routed_lead = ((1.0 - a) * lead64 + b * back64).astype(np.float32)
     routed_back = (a * lead64 + (1.0 - b) * back64).astype(np.float32)
 
+    if not np.isfinite(routed_lead).all() or not np.isfinite(routed_back).all():
+        raise DeepcutsError("Non-finite (NaN/Inf) samples produced during linear routing")
+
     orig_sum = (lead64 + back64).astype(np.float32)
     routed_sum = routed_lead + routed_back
-    max_res = float(np.max(np.abs(routed_sum.astype(np.float64) - orig_sum.astype(np.float64))))
+    max_res = (
+        float(np.max(np.abs(routed_sum.astype(np.float64) - orig_sum.astype(np.float64))))
+        if n_s > 0
+        else 0.0
+    )
+    if not math.isfinite(max_res):
+        raise DeepcutsError("Non-finite linear sum conservation residual")
     return routed_lead, routed_back, max_res
 
 
@@ -1166,6 +1312,12 @@ def subtract_simultaneous_unison_lead_bleed(
     unison bleed waveform `delta_bleed[n]` complementarily into `routed_lead` so
     `routed_lead[n] + routed_back[n]` remains sample-accurately conserved.
     """
+    if routed_lead.shape != routed_back.shape:
+        raise DeepcutsError(
+            f"Lead/backing PCM shape mismatch in 7.1 debleed: {routed_lead.shape} vs {routed_back.shape}"
+        )
+    if not np.isfinite(routed_lead).all() or not np.isfinite(routed_back).all():
+        raise DeepcutsError("Non-finite (NaN/Inf) PCM passed to 7.1 harmonic debleed")
     n_total, channels = routed_lead.shape
     if n_total == 0 or sample_rate <= 0:
         return routed_lead, routed_back, 0, -120.0
@@ -1230,7 +1382,7 @@ def subtract_simultaneous_unison_lead_bleed(
             f0_b = 0.0
             if back_profile.f0_voiced[bf] and float(back_profile.f0_hz[bf]) > 55.0:
                 d_st = abs(float(lead_profile.f0_midi[lf]) - float(back_profile.f0_midi[bf]))
-                if d_st >= 1.25 and abs(d_st - 12.0) >= 1.25:
+                if d_st >= 1.25:
                     f0_b = float(back_profile.f0_hz[bf])
 
             spec_l = np.fft.rfft(pad_l[st:en] * win[:, None], axis=0)
@@ -1296,9 +1448,29 @@ def plan_bidirectional_stem_routing(
     lines: list[Line],
     lead_profile: TrackAcousticProfile,
     back_profile: TrackAcousticProfile,
+    *,
+    uncovered_vocal_spans: list[tuple[float, float]] | None = None,
 ) -> list[EventRoutingDecision]:
     """Decompose `lines` and classify every vocal event using `lead_profile` and `back_profile`."""
-    events = decompose_alignment_vocal_events(lines)
+    raw_events = decompose_alignment_vocal_events(lines)
+    gaps = list(uncovered_vocal_spans or [])
+    events = [
+        VocalRoutingEvent(
+            event_id=ev.event_id,
+            line_index=ev.line_index,
+            event_kind=ev.event_kind,
+            start_s=ev.start_s,
+            end_s=ev.end_s,
+            words=ev.words,
+            explicit_route=ev.explicit_route,
+            role_state=ev.role_state,
+            has_overlapping_words=ev.has_overlapping_words,
+            overlaps_uncovered_vocal_gap=any(
+                min(ev.end_s, ge) - max(ev.start_s, gs) >= 0.10 for gs, ge in gaps
+            ),
+        )
+        for ev in raw_events
+    ]
     decisions: list[EventRoutingDecision] = []
 
     for idx, ev in enumerate(events):
@@ -1385,11 +1557,18 @@ def route_song_karaoke_stems(
     back_pcm, sr_b = read_wav_float32(raw_back_path)
     if sr_l != sr_b:
         raise DeepcutsError(f"Sample-rate mismatch: lead={sr_l} vs backing={sr_b}")
-    n_samples = min(lead_pcm.shape[0], back_pcm.shape[0])
-    lead_pcm = lead_pcm[:n_samples]
-    back_pcm = back_pcm[:n_samples]
+    if lead_pcm.shape != back_pcm.shape:
+        raise DeepcutsError(
+            f"Raw lead/backing PCM shape mismatch: lead={lead_pcm.shape} vs backing={back_pcm.shape}"
+        )
+    if not np.isfinite(lead_pcm).all() or not np.isfinite(back_pcm).all():
+        raise DeepcutsError("Raw lead.wav or backing.wav contains non-finite (NaN/Inf) samples")
+    n_samples = int(lead_pcm.shape[0])
 
-    decisions = plan_bidirectional_stem_routing(aln.lines, l_prof, b_prof)
+    uncovered_gaps = list(getattr(aln, "uncovered_vocal_spans", None) or [])
+    decisions = plan_bidirectional_stem_routing(
+        aln.lines, l_prof, b_prof, uncovered_vocal_spans=uncovered_gaps
+    )
     alpha, beta = build_complementary_gain_envelopes(
         decisions,
         n_samples,
@@ -1417,8 +1596,10 @@ def route_song_karaoke_stems(
         new_sum = routed_lead.astype(np.float64) + routed_back.astype(np.float64)
         max_res = float(np.max(np.abs(new_sum - orig_sum)))
 
-    if max_res >= 1e-5:
-        raise DeepcutsError(f"Complementary sum conservation residual too large: {max_res:.3e}")
+    if not math.isfinite(max_res) or max_res >= 1e-5:
+        raise DeepcutsError(
+            f"Complementary sum conservation residual invalid or too large: {max_res!r}"
+        )
 
     routed_lead_path = stems_dir / "routed_lead.wav"
     routed_back_path = stems_dir / "routed_backing.wav"
@@ -1427,6 +1608,25 @@ def route_song_karaoke_stems(
     if write_outputs:
         write_wav_float32(routed_lead_path, routed_lead, sr_l)
         write_wav_float32(routed_back_path, routed_back, sr_l)
+        dec_lead, dec_sr_l = read_wav_float32(routed_lead_path)
+        dec_back, dec_sr_b = read_wav_float32(routed_back_path)
+        if (
+            dec_sr_l != sr_l
+            or dec_sr_b != sr_l
+            or dec_lead.shape != lead_pcm.shape
+            or dec_back.shape != back_pcm.shape
+            or not np.isfinite(dec_lead).all()
+            or not np.isfinite(dec_back).all()
+        ):
+            raise DeepcutsError("Decoded routed WAV verification failed (shape, SR, or NaN/Inf)")
+        dec_sum = dec_lead.astype(np.float64) + dec_back.astype(np.float64)
+        orig_sum64 = lead_pcm.astype(np.float64) + back_pcm.astype(np.float64)
+        dec_res = float(np.max(np.abs(dec_sum - orig_sum64))) if n_samples > 0 else 0.0
+        if not math.isfinite(dec_res) or dec_res >= 1e-5:
+            raise DeepcutsError(
+                f"Decoded routed WAV failed linear sum conservation check: {dec_res!r}"
+            )
+        max_res = max(max_res, dec_res)
 
     # Assert immutability of raw stems
     if (

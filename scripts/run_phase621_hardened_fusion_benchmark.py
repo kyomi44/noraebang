@@ -791,9 +791,17 @@ def run_phase621_benchmark(
                 extra_win_cnt += len(extra_ids)
                 for w in cand_wins:
                     if str(w.get("window_id", "")) in extra_ids:
-                        extra_audio_s += float(w.get("win_end_s", 0.0)) - float(
-                            w.get("win_start_s", 0.0)
+                        w_end = float(
+                            w["window_end_s"]
+                            if w.get("window_end_s") is not None
+                            else w.get("win_end_s", 0.0)
                         )
+                        w_start = float(
+                            w["window_start_s"]
+                            if w.get("window_start_s") is not None
+                            else w.get("win_start_s", 0.0)
+                        )
+                        extra_audio_s += max(0.0, w_end - w_start)
                 selected_win_ids_by_song[sname] = sorted(union_ids)
 
                 ra_p59 = run_phase62_intraphrase_fusion(

@@ -1,6 +1,6 @@
 {
   "schema_version": "phase621_prospective_single_song_eval.v1",
-  "evaluated_at_utc": "2026-12-18T22:08:07Z",
+  "evaluated_at_utc": "2026-12-18T22:51:22Z",
   "song": "Alvvays - Lottery Noises",
   "artist": "Alvvays",
   "lyrics_version_locked": "transcribed",
@@ -8,8 +8,12 @@
   "blind_freeze_payload_sha256": "db52a333401ed595181b54e4b3dc5664e3d938f04f77e6b032c25515ea224eb3",
   "golden_alignment_sha256": "34dfd5dcc9ae11f056cdfaa6601bcb453e8004f19ccb008a3c34246601c4f2ae",
   "scoring_mask_sha256": "e7911831302951c17b1daff326adf6e80c2388b35de299e761c249cb1bafcb83",
+  "reference_lines_total": 33,
+  "reference_words_total": 248,
   "matched_lines": 16,
   "matched_words": 85,
+  "unmatched_reference_words": 163,
+  "transcript_coverage_pct": 34.27,
   "transcription_excluded_lines": 17,
   "control_arm": "p59_production_review_only",
   "primary_challenger_arm": "p621a_hardened_onsets",
@@ -46,7 +50,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 1,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchored": {
@@ -77,7 +81,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "phase54_baseline": {
@@ -108,7 +112,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "cohere_nano_10ms_raw": {
@@ -139,7 +143,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 4,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p1b_audio_parity": {
@@ -170,7 +174,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "full_p2": {
@@ -201,7 +205,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "selective_p2": {
@@ -232,7 +236,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p1b_plus_p3": {
@@ -263,7 +267,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "full_p2_plus_p3": {
@@ -294,7 +298,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "selective_p2_plus_p3": {
@@ -325,7 +329,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p1b_plus_p3_plus_p58_dual_lane": {
@@ -356,7 +360,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "selective_p2_plus_p3_plus_p58_dual_lane": {
@@ -387,7 +391,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p59_production_review_only": {
@@ -418,7 +422,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p59_auto_guarded": {
@@ -449,7 +453,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p621a_hardened_onsets": {
@@ -480,7 +484,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p621ab_experimental_releases": {
@@ -511,7 +515,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "p621c_surgical_alt_proposals": {
@@ -542,7 +546,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "phase60_selector_only": {
@@ -573,7 +577,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "phase60_plus_p59_production": {
@@ -604,7 +608,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_phase54_baseline": {
@@ -635,7 +639,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p1b": {
@@ -666,7 +670,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_full_p2": {
@@ -697,7 +701,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_selective_p2": {
@@ -728,7 +732,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p1b_plus_p3": {
@@ -759,7 +763,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_selective_p2_plus_p3": {
@@ -790,7 +794,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p1b_plus_p3_plus_p58_dual_lane": {
@@ -821,7 +825,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_selective_p2_plus_p3_plus_p58_dual_lane": {
@@ -852,7 +856,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p59_production_review_only": {
@@ -883,7 +887,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p59_auto_guarded": {
@@ -914,7 +918,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p621a_hardened_onsets": {
@@ -945,7 +949,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p621ab_experimental_releases": {
@@ -976,7 +980,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_p621c_surgical_alt_proposals": {
@@ -1007,7 +1011,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_phase60_selector_only": {
@@ -1038,7 +1042,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     },
     "anchor_free_phase60_plus_p59_production": {
@@ -1069,7 +1073,7 @@
       "severe_onsets_created": 0,
       "severe_releases_removed": 0,
       "severe_releases_created": 0,
-      "lead_lane_overlaps": 1,
+      "lead_lane_overlaps": 0,
       "backing_lane_overlaps": 0
     }
   }
