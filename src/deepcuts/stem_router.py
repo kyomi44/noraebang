@@ -95,6 +95,7 @@ class EventStemEvidence:
     envelope_corr: float
     ctc_lead: float | None
     ctc_back: float | None
+    back_peak_db: float = -100.0
 
 
 @dataclass(frozen=True)
@@ -509,6 +510,9 @@ def measure_event_stem_evidence(
 
     lead_rms = _mean_power_db(lead_profile.levels_db, fa, fb)
     back_rms = _mean_power_db(back_profile.levels_db, fa, fb)
+    back_peak = round(
+        max((float(back_profile.levels_db[f]) for f in range(fa, fb)), default=-100.0), 2
+    )
 
     lead_v_cnt = sum(1 for f in range(fa, fb) if lead_profile.f0_voiced[f])
     back_v_cnt = sum(1 for f in range(fa, fb) if back_profile.f0_voiced[f])
@@ -586,6 +590,7 @@ def measure_event_stem_evidence(
     return EventStemEvidence(
         lead_rms_db=lead_rms,
         back_rms_db=back_rms,
+        back_peak_db=back_peak,
         lead_voiced_frac=lead_v_frac,
         back_voiced_frac=back_v_frac,
         zero_lag_f0_agreement=zero_lag_agree,
@@ -847,8 +852,8 @@ def classify_vocal_routing_event(
         )
 
     # 3. Active solo lead event (`event.event_kind == "solo_lead"`)
-    # 3a. Backing stem already quiet (< -49 dBFS)
-    if ev.back_rms_db < -49.0:
+    # 3a. Backing stem already quiet across both mean (< -49 dB) and local word peaks (< -41.5 dB)
+    if ev.back_rms_db < -49.0 and ev.back_peak_db < -41.5:
         return EventRoutingDecision(
             event_id=event.event_id,
             line_index=event.line_index,
