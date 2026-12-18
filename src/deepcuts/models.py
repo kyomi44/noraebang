@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 
 VocalRole = Literal["lead", "backing"]
 LineVocalRole = Literal["lead", "backing", "mixed"]
+AudioRoute = Literal["auto", "sing", "keep"]
 
 
 class Word(BaseModel):
@@ -22,6 +23,8 @@ class Word(BaseModel):
     """0..1 from the aligner. 0.0 means the time was interpolated; None means never aligned."""
     role: VocalRole | None = None
     """Vocal stream assignment ('lead' or 'backing') preserved across Studio & training."""
+    audio_route: AudioRoute | None = None
+    """Optional karaoke stem routing override ('auto', 'sing', or 'keep'), orthogonal to display role."""
     curve: list[tuple[float, float]] | None = None
     """Optional piecewise intra-word syllable wipe keypoints `[(time_s, pct_0_100), ...]`."""
     provenance: str | None = None
@@ -56,6 +59,8 @@ class Line(BaseModel):
     """Duet part: "A", "B" or "AB". From ``@A``/``@B`` tags in the lyrics, or diarization."""
     role: LineVocalRole | None = None
     """Optional line-level vocal stream assignment ('lead', 'backing', or 'mixed')."""
+    audio_route: AudioRoute | None = None
+    """Optional phrase-level karaoke stem routing override ('auto', 'sing', or 'keep')."""
     anchor: float | None = None
     """Line start from synced (LRC) lyrics; a prior for alignment, not ground truth."""
     anchor_end: float | None = None

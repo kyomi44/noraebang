@@ -1,0 +1,365 @@
+{
+  "schema_version": "phase70_71_stem_routing_benchmark.v1",
+  "evaluated_at_utc": "2026-12-18T22:17:16Z",
+  "song_count": 17,
+  "total_events": 586,
+  "action_totals": {
+    "preserve_backing": 356,
+    "recover_lead_to_back": 2,
+    "transfer_back_to_lead": 228
+  },
+  "classification_totals": {
+    "ambiguous_overlap": 5,
+    "clean_solo_lead": 260,
+    "independent_backing_response": 31,
+    "lead_duplicate_bleed": 151,
+    "misplaced_backing_response": 2,
+    "misplaced_primary_vocal": 77,
+    "non_unison_harmony_swell": 60
+  },
+  "review_flagged_total": 5,
+  "review_flagged_pct": 0.85,
+  "phase70_worst_linear_sum_residual": 1.4901161193847656e-08,
+  "phase71_worst_linear_sum_residual": 2.9802322387695312e-08,
+  "phase71_total_harmonic_overlap_spans_processed": 77,
+  "elapsed_s": 355.13,
+  "cache_telemetry": {
+    "enabled": true,
+    "cache_root": "/Users/aseo/Library/Application Support/Claude/scratch-workspaces/e4a68ca8-8499-455d-9e3c-94b6da72154c/9c49f94d-a0ec-4d8c-b68c-4b7931404bc1/scratch-2026-11-21-025944/deepcuts/.cache/deepcuts_acoustic_profiles",
+    "extraction_code_sha256": "1a2e90fc89eb71923db9b6b30ba0a2aede06a8fadea8b5656bd1aec75af1b508",
+    "profile_hits": 43,
+    "profile_misses": 25,
+    "feature_hits": 0,
+    "feature_misses": 0,
+    "cache_read_s": 0.8299,
+    "compute_miss_s": 289.2061
+  },
+  "per_song": {
+    "Cameron Winter - Drinking Age": {
+      "duration_s": 210.8576,
+      "event_count": 19,
+      "transferred_back_to_lead": 0,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 19,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 19
+      },
+      "phase70_max_linear_sum_residual": 0.0,
+      "phase70_max_linear_sum_residual_dbfs": -240.0,
+      "phase71_harmonic_overlap_spans_processed": 0,
+      "phase71_harmonic_extracted_rms_db": -120.0,
+      "phase71_max_linear_sum_residual": 0.0,
+      "phase71_max_linear_sum_residual_dbfs": -240.0
+    },
+    "Cameron Winter - The Rolling Stones": {
+      "duration_s": 198.0,
+      "event_count": 32,
+      "transferred_back_to_lead": 7,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 25,
+      "review_flagged": 2,
+      "classification_counts": {
+        "ambiguous_overlap": 2,
+        "clean_solo_lead": 16,
+        "lead_duplicate_bleed": 7,
+        "non_unison_harmony_swell": 7
+      },
+      "phase70_max_linear_sum_residual": 9.313225746154785e-10,
+      "phase70_max_linear_sum_residual_dbfs": -180.62,
+      "phase71_harmonic_overlap_spans_processed": 9,
+      "phase71_harmonic_extracted_rms_db": -46.84,
+      "phase71_max_linear_sum_residual": 2.9802322387695312e-08,
+      "phase71_max_linear_sum_residual_dbfs": -150.51
+    },
+    "Faye Wong - Eyes On Me": {
+      "duration_s": 342.84,
+      "event_count": 48,
+      "transferred_back_to_lead": 43,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 5,
+      "review_flagged": 0,
+      "classification_counts": {
+        "lead_duplicate_bleed": 20,
+        "misplaced_primary_vocal": 23,
+        "non_unison_harmony_swell": 5
+      },
+      "phase70_max_linear_sum_residual": 7.450580596923828e-09,
+      "phase70_max_linear_sum_residual_dbfs": -162.56,
+      "phase71_harmonic_overlap_spans_processed": 5,
+      "phase71_harmonic_extracted_rms_db": -53.86,
+      "phase71_max_linear_sum_residual": 2.9802322387695312e-08,
+      "phase71_max_linear_sum_residual_dbfs": -150.51
+    },
+    "ear - Real Life": {
+      "duration_s": 139.5849,
+      "event_count": 17,
+      "transferred_back_to_lead": 16,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 1,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 1,
+        "lead_duplicate_bleed": 2,
+        "misplaced_primary_vocal": 14
+      },
+      "phase70_max_linear_sum_residual": 1.862645149230957e-09,
+      "phase70_max_linear_sum_residual_dbfs": -174.6,
+      "phase71_harmonic_overlap_spans_processed": 0,
+      "phase71_harmonic_extracted_rms_db": -120.0,
+      "phase71_max_linear_sum_residual": 2.35741026699543e-08,
+      "phase71_max_linear_sum_residual_dbfs": -152.55
+    },
+    "ear - The Most Dear and The Future": {
+      "duration_s": 110.0,
+      "event_count": 16,
+      "transferred_back_to_lead": 12,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 4,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 2,
+        "lead_duplicate_bleed": 2,
+        "misplaced_primary_vocal": 10,
+        "non_unison_harmony_swell": 2
+      },
+      "phase70_max_linear_sum_residual": 1.862645149230957e-09,
+      "phase70_max_linear_sum_residual_dbfs": -174.6,
+      "phase71_harmonic_overlap_spans_processed": 2,
+      "phase71_harmonic_extracted_rms_db": -46.09,
+      "phase71_max_linear_sum_residual": 1.4901161193847656e-08,
+      "phase71_max_linear_sum_residual_dbfs": -156.54
+    },
+    "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": {
+      "duration_s": 337.7154,
+      "event_count": 34,
+      "transferred_back_to_lead": 0,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 34,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 34
+      },
+      "phase70_max_linear_sum_residual": 0.0,
+      "phase70_max_linear_sum_residual_dbfs": -240.0,
+      "phase71_harmonic_overlap_spans_processed": 0,
+      "phase71_harmonic_extracted_rms_db": -120.0,
+      "phase71_max_linear_sum_residual": 0.0,
+      "phase71_max_linear_sum_residual_dbfs": -240.0
+    },
+    "Dean Blunt & Elias Rønnenfelt - 1": {
+      "duration_s": 89.0,
+      "event_count": 21,
+      "transferred_back_to_lead": 0,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 21,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 21
+      },
+      "phase70_max_linear_sum_residual": 0.0,
+      "phase70_max_linear_sum_residual_dbfs": -240.0,
+      "phase71_harmonic_overlap_spans_processed": 0,
+      "phase71_harmonic_extracted_rms_db": -120.0,
+      "phase71_max_linear_sum_residual": 0.0,
+      "phase71_max_linear_sum_residual_dbfs": -240.0
+    },
+    "Sweet Trip - Milk (2021 Remaster)": {
+      "duration_s": 265.7494,
+      "event_count": 37,
+      "transferred_back_to_lead": 30,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 7,
+      "review_flagged": 1,
+      "classification_counts": {
+        "ambiguous_overlap": 1,
+        "lead_duplicate_bleed": 8,
+        "misplaced_primary_vocal": 22,
+        "non_unison_harmony_swell": 6
+      },
+      "phase70_max_linear_sum_residual": 9.313225746154785e-10,
+      "phase70_max_linear_sum_residual_dbfs": -180.62,
+      "phase71_harmonic_overlap_spans_processed": 7,
+      "phase71_harmonic_extracted_rms_db": -44.64,
+      "phase71_max_linear_sum_residual": 1.4901161193847656e-08,
+      "phase71_max_linear_sum_residual_dbfs": -156.54
+    },
+    "Sweet Trip - Dsco": {
+      "duration_s": 191.1333,
+      "event_count": 36,
+      "transferred_back_to_lead": 5,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 31,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 21,
+        "independent_backing_response": 8,
+        "lead_duplicate_bleed": 5,
+        "non_unison_harmony_swell": 2
+      },
+      "phase70_max_linear_sum_residual": 7.450580596923828e-09,
+      "phase70_max_linear_sum_residual_dbfs": -162.56,
+      "phase71_harmonic_overlap_spans_processed": 2,
+      "phase71_harmonic_extracted_rms_db": -43.92,
+      "phase71_max_linear_sum_residual": 2.8870999813079834e-08,
+      "phase71_max_linear_sum_residual_dbfs": -150.79
+    },
+    "Black Country, New Road - Salem Sisters": {
+      "duration_s": 190.9838,
+      "event_count": 29,
+      "transferred_back_to_lead": 0,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 29,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 17,
+        "non_unison_harmony_swell": 12
+      },
+      "phase70_max_linear_sum_residual": 0.0,
+      "phase70_max_linear_sum_residual_dbfs": -240.0,
+      "phase71_harmonic_overlap_spans_processed": 12,
+      "phase71_harmonic_extracted_rms_db": -46.44,
+      "phase71_max_linear_sum_residual": 2.9802322387695312e-08,
+      "phase71_max_linear_sum_residual_dbfs": -150.51
+    },
+    "LUCY (Cooper B. Handy) - Radiation": {
+      "duration_s": 95.1322,
+      "event_count": 27,
+      "transferred_back_to_lead": 10,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 17,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 4,
+        "lead_duplicate_bleed": 8,
+        "misplaced_primary_vocal": 2,
+        "non_unison_harmony_swell": 13
+      },
+      "phase70_max_linear_sum_residual": 1.862645149230957e-09,
+      "phase70_max_linear_sum_residual_dbfs": -174.6,
+      "phase71_harmonic_overlap_spans_processed": 13,
+      "phase71_harmonic_extracted_rms_db": -46.44,
+      "phase71_max_linear_sum_residual": 2.9802322387695312e-08,
+      "phase71_max_linear_sum_residual_dbfs": -150.51
+    },
+    "Standing on the Corner - Girl": {
+      "duration_s": 327.5517,
+      "event_count": 35,
+      "transferred_back_to_lead": 0,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 35,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 26,
+        "independent_backing_response": 9
+      },
+      "phase70_max_linear_sum_residual": 0.0,
+      "phase70_max_linear_sum_residual_dbfs": -240.0,
+      "phase71_harmonic_overlap_spans_processed": 0,
+      "phase71_harmonic_extracted_rms_db": -120.0,
+      "phase71_max_linear_sum_residual": 0.0,
+      "phase71_max_linear_sum_residual_dbfs": -240.0
+    },
+    "Fine - Losing Tennessee": {
+      "duration_s": 218.6855,
+      "event_count": 51,
+      "transferred_back_to_lead": 8,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 43,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 41,
+        "lead_duplicate_bleed": 8,
+        "non_unison_harmony_swell": 2
+      },
+      "phase70_max_linear_sum_residual": 4.656612873077393e-10,
+      "phase70_max_linear_sum_residual_dbfs": -186.64,
+      "phase71_harmonic_overlap_spans_processed": 2,
+      "phase71_harmonic_extracted_rms_db": -54.44,
+      "phase71_max_linear_sum_residual": 2.7939677238464355e-08,
+      "phase71_max_linear_sum_residual_dbfs": -151.08
+    },
+    "LCD Soundsystem - Christmas Will Break Your Heart": {
+      "duration_s": 266.5909,
+      "event_count": 42,
+      "transferred_back_to_lead": 3,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 39,
+      "review_flagged": 1,
+      "classification_counts": {
+        "ambiguous_overlap": 1,
+        "clean_solo_lead": 36,
+        "lead_duplicate_bleed": 2,
+        "misplaced_primary_vocal": 1,
+        "non_unison_harmony_swell": 2
+      },
+      "phase70_max_linear_sum_residual": 7.450580596923828e-09,
+      "phase70_max_linear_sum_residual_dbfs": -162.56,
+      "phase71_harmonic_overlap_spans_processed": 3,
+      "phase71_harmonic_extracted_rms_db": -46.6,
+      "phase71_max_linear_sum_residual": 2.9453076422214508e-08,
+      "phase71_max_linear_sum_residual_dbfs": -150.62
+    },
+    "Alvvays - Lottery Noises": {
+      "duration_s": 198.4357,
+      "event_count": 41,
+      "transferred_back_to_lead": 11,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 30,
+      "review_flagged": 1,
+      "classification_counts": {
+        "ambiguous_overlap": 1,
+        "clean_solo_lead": 15,
+        "independent_backing_response": 11,
+        "lead_duplicate_bleed": 11,
+        "non_unison_harmony_swell": 3
+      },
+      "phase70_max_linear_sum_residual": 1.4901161193847656e-08,
+      "phase70_max_linear_sum_residual_dbfs": -156.54,
+      "phase71_harmonic_overlap_spans_processed": 13,
+      "phase71_harmonic_extracted_rms_db": -43.41,
+      "phase71_max_linear_sum_residual": 2.9802322387695312e-08,
+      "phase71_max_linear_sum_residual_dbfs": -150.51
+    },
+    "james K - Play": {
+      "duration_s": 274.0088,
+      "event_count": 71,
+      "transferred_back_to_lead": 57,
+      "recovered_lead_to_back": 2,
+      "preserved_backing": 12,
+      "review_flagged": 0,
+      "classification_counts": {
+        "clean_solo_lead": 7,
+        "independent_backing_response": 3,
+        "lead_duplicate_bleed": 52,
+        "misplaced_backing_response": 2,
+        "misplaced_primary_vocal": 5,
+        "non_unison_harmony_swell": 2
+      },
+      "phase70_max_linear_sum_residual": 1.4901161193847656e-08,
+      "phase70_max_linear_sum_residual_dbfs": -156.54,
+      "phase71_harmonic_overlap_spans_processed": 5,
+      "phase71_harmonic_extracted_rms_db": -45.66,
+      "phase71_max_linear_sum_residual": 2.7939677238464355e-08,
+      "phase71_max_linear_sum_residual_dbfs": -151.08
+    },
+    "Belle & Sebastian - Sleep the Clock Around": {
+      "duration_s": 297.0297,
+      "event_count": 30,
+      "transferred_back_to_lead": 26,
+      "recovered_lead_to_back": 0,
+      "preserved_backing": 4,
+      "review_flagged": 0,
+      "classification_counts": {
+        "lead_duplicate_bleed": 26,
+        "non_unison_harmony_swell": 4
+      },
+      "phase70_max_linear_sum_residual": 3.725290298461914e-09,
+      "phase70_max_linear_sum_residual_dbfs": -168.58,
+      "phase71_harmonic_overlap_spans_processed": 4,
+      "phase71_harmonic_extracted_rms_db": -44.55,
+      "phase71_max_linear_sum_residual": 2.9802322387695312e-08,
+      "phase71_max_linear_sum_residual_dbfs": -150.51
+    }
+  }
+}
