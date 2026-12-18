@@ -19,12 +19,14 @@ In linear 32-bit float PCM prior to perceptual AAC encoding (and at equal stem g
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import struct
 import tempfile
 import wave
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -1134,6 +1136,7 @@ def build_complementary_gain_envelopes(
     sample_rate: int,
     *,
     crossfade_ms: float = 60.0,
+    protected_extra_spans: list[tuple[float, float]] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Synthesize sample-accurate `(alpha, beta)` float32 gain curves in `[0, 1]` via sine-kernel
     raised-cosine smoothing over signed transfer demand `gamma = alpha - beta in [-1, 1]`,
@@ -1160,6 +1163,8 @@ def build_complementary_gain_envelopes(
         (d.start_s, d.end_s)
         for d in decisions
         if d.action == "preserve_backing" and d.classification != "clean_solo_lead"
+    ] + [
+        (float(gs), float(ge)) for gs, ge in (protected_extra_spans or []) if float(ge) > float(gs)
     ]
     active_other_intervals = protected_intervals + [
         (d.start_s, d.end_s) for d in decisions if d.action == "recover_lead_to_back"
@@ -1574,6 +1579,7 @@ def route_song_karaoke_stems(
         n_samples,
         sr_l,
         crossfade_ms=crossfade_ms,
+        protected_extra_spans=uncovered_gaps,
     )
     routed_lead, routed_back, max_res = apply_complementary_linear_routing(
         lead_pcm,
@@ -1665,3 +1671,452 @@ def route_song_karaoke_stems(
     if write_outputs:
         report_path.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
     return report
+
+
+# ==============================================================================
+# 6. Reversible Versioned Routing Manifests, Non-Destructive Overrides & Rollback
+# ==============================================================================
+
+
+@dataclass(frozen=True)
+class StemRoutingVersionManifest:
+    """Immutable versioned manifest binding routed stems to exact input timing, role map,
+    overrides, audio SHA-256s, router code version, 3-mode verification metrics, and rollback pointer.
+    """
+
+    schema_version: str
+    manifest_id: str
+    created_at_utc: str
+    song_name: str
+    router_code_sha256: str
+    alignment_timings_sha256: str
+    role_map_sha256: str
+    audio_route_overrides_sha256: str
+    audio_route_overrides: tuple[dict[str, Any], ...]
+    response_map_complete: bool
+    known_role_words: int
+    unknown_role_words: int
+    uncovered_vocal_spans: tuple[tuple[float, float], ...]
+    raw_lead_path: str
+    raw_lead_sha256: str
+    raw_backing_path: str
+    raw_backing_sha256: str
+    routed_lead_path: str
+    routed_lead_sha256: str
+    routed_backing_path: str
+    routed_backing_sha256: str
+    previous_manifest_id: str | None
+    rollback_target: str
+    three_mode_verification: dict[str, float]
+    transferred_back_to_lead_count: int
+    recovered_lead_to_back_count: int
+    preserved_count: int
+    review_flagged_count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _canonical_json_sha256(obj: Any) -> str:
+    payload = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
+        "utf-8"
+    )
+    return hashlib.sha256(payload).hexdigest()
+
+
+def apply_manifest_route_overrides(
+    alignment: Alignment,
+    *,
+    line_overrides: dict[int, AudioRoute] | None = None,
+    word_overrides: dict[tuple[int, int], AudioRoute] | None = None,
+) -> Alignment:
+    """Apply explicit `sing | keep | auto` audio-route overrides in memory WITHOUT mutating
+    `alignment.json` on disk (preserving golden timing SHA-256s unchanged).
+    """
+    cp = alignment.model_copy(deep=True)
+    for li, rt in (line_overrides or {}).items():
+        if not (0 <= li < len(cp.lines)):
+            raise DeepcutsError(f"Line override index {li} out of range (0..{len(cp.lines) - 1})")
+        cp.lines[li].audio_route = None if rt == "auto" else rt
+    for (li, wi), rt in (word_overrides or {}).items():
+        if not (0 <= li < len(cp.lines)) or not (0 <= wi < len(cp.lines[li].words)):
+            raise DeepcutsError(f"Word override ({li}, {wi}) out of range")
+        cp.lines[li].words[wi].audio_route = None if rt == "auto" else rt
+    return cp
+
+
+def compute_alignment_routing_bindings(alignment: Alignment) -> dict[str, Any]:
+    """Compute orthogonal SHA-256 bindings for (1) timings + uncovered gaps, (2) editorial role map,
+    and (3) explicit `audio_route` overrides.
+    """
+    timing_rows = [
+        [
+            [
+                w.text,
+                round(float(w.start), 4) if w.start is not None else None,
+                round(float(w.end), 4) if w.end is not None else None,
+            ]
+            for w in ln.words
+        ]
+        for ln in alignment.lines
+    ]
+    gaps = [
+        [round(float(gs), 3), round(float(ge), 3)]
+        for gs, ge in (alignment.uncovered_vocal_spans or [])
+    ]
+    timings_sha = _canonical_json_sha256({"lines": timing_rows, "uncovered_vocal_spans": gaps})
+
+    role_rows = []
+    known_words = 0
+    unknown_words = 0
+    overrides_list: list[dict[str, Any]] = []
+    for li, ln in enumerate(alignment.lines):
+        w_roles = []
+        if ln.audio_route in ("sing", "keep"):
+            overrides_list.append(
+                {"line_index": li, "word_index": None, "audio_route": ln.audio_route}
+            )
+        for wi, w in enumerate(ln.words):
+            rs = _word_role_state(w, ln)
+            if rs == "unknown":
+                unknown_words += 1
+            else:
+                known_words += 1
+            w_roles.append(rs)
+            if w.audio_route in ("sing", "keep"):
+                overrides_list.append(
+                    {"line_index": li, "word_index": wi, "audio_route": w.audio_route}
+                )
+        role_rows.append([ln.role, w_roles])
+
+    role_sha = _canonical_json_sha256(role_rows)
+    overrides_sha = _canonical_json_sha256(overrides_list)
+    return {
+        "alignment_timings_sha256": timings_sha,
+        "role_map_sha256": role_sha,
+        "audio_route_overrides_sha256": overrides_sha,
+        "audio_route_overrides": overrides_list,
+        "known_role_words": known_words,
+        "unknown_role_words": unknown_words,
+        "response_map_complete": (unknown_words == 0 and (known_words > 0 or not alignment.lines)),
+    }
+
+
+def _rms_dbfs(arr: np.ndarray) -> float:
+    if arr.size == 0:
+        return -120.0
+    pwr = float(np.mean(arr.astype(np.float64) ** 2))
+    return round(10.0 * math.log10(max(1e-12, pwr)), 2)
+
+
+def measure_three_mode_karaoke_verification(
+    routed_lead: np.ndarray,
+    routed_back: np.ndarray,
+    raw_lead: np.ndarray,
+    raw_back: np.ndarray,
+    inst_pcm: np.ndarray | None = None,
+    *,
+    backing_gain: float = 0.85,
+) -> dict[str, float]:
+    """Verify decoded routed stems across the 3 listening modes required by Astra:
+    1. `lead_off_karaoke` (`instrumental * 1.0 + routed_backing * backing_gain`, lead muted)
+    2. `full_mix` (`instrumental * 1.0 + routed_lead * 1.0 + routed_backing * 1.0` vs raw sum)
+    3. `solo_backing` (`routed_backing` vs `raw_backing`)
+    """
+    rl64 = routed_lead.astype(np.float64)
+    rb64 = routed_back.astype(np.float64)
+    ql64 = raw_lead.astype(np.float64)
+    qb64 = raw_back.astype(np.float64)
+    inst64 = (
+        inst_pcm.astype(np.float64)
+        if (inst_pcm is not None and inst_pcm.shape == routed_back.shape)
+        else np.zeros_like(rb64)
+    )
+
+    lead_off_routed = inst64 + backing_gain * rb64
+    lead_off_raw = inst64 + backing_gain * qb64
+    full_routed = inst64 + rl64 + rb64
+    full_raw = inst64 + ql64 + qb64
+    full_res = float(np.max(np.abs(full_routed - full_raw))) if rb64.size else 0.0
+
+    return {
+        "lead_off_routed_dbfs": _rms_dbfs(lead_off_routed),
+        "lead_off_raw_dbfs": _rms_dbfs(lead_off_raw),
+        "solo_backing_routed_dbfs": _rms_dbfs(rb64),
+        "solo_backing_raw_dbfs": _rms_dbfs(qb64),
+        "routed_lead_dbfs": _rms_dbfs(rl64),
+        "raw_lead_dbfs": _rms_dbfs(ql64),
+        "full_mix_routed_dbfs": _rms_dbfs(full_routed),
+        "full_mix_vs_raw_max_residual": full_res,
+        "full_mix_vs_raw_residual_dbfs": round(20.0 * math.log10(max(1e-12, full_res)), 2),
+    }
+
+
+def route_song_karaoke_stems_versioned(
+    song_dir_root: Path,
+    *,
+    alignment: Alignment | None = None,
+    line_overrides: dict[int, AudioRoute] | None = None,
+    word_overrides: dict[tuple[int, int], AudioRoute] | None = None,
+    lead_profile: TrackAcousticProfile | None = None,
+    back_profile: TrackAcousticProfile | None = None,
+    cache: ContentAddressedProfileCache | None = None,
+    crossfade_ms: float = 60.0,
+    use_ctc_posteriors: bool = True,
+    harmonic_overlap_debleed: bool = False,
+    require_complete_response_map: bool = True,
+    confirm_incomplete_response_map_removals: bool = False,
+) -> tuple[StemRoutingVersionManifest, StemRoutingReport]:
+    """Generate a reversible, content-addressed versioned stem-routing bundle under
+    `stems/routing_versions/<manifest_id>/` and switch `stems/active_stem_routing_manifest.json`
+    while preserving the previous manifest ID (or `'raw'`) for instant atomic rollback.
+
+    Enforces Astra's incomplete-response-map guard: when `require_complete_response_map=True` and
+    the alignment has unannotated words (`unknown_role_words > 0`), any automatic backing removal
+    (`action == 'transfer_back_to_lead'` without explicit `audio_route == 'sing'`) requires
+    `confirm_incomplete_response_map_removals=True`.
+    """
+    sd = SongDir(song_dir_root)
+    stems_dir = sd.stems_dir
+    raw_lead_path = stems_dir / "lead.wav"
+    raw_back_path = stems_dir / "backing.wav"
+    inst_path = stems_dir / "instrumental.wav"
+
+    base_aln = alignment if alignment is not None else sd.load_alignment()
+    eff_aln = apply_manifest_route_overrides(
+        base_aln,
+        line_overrides=line_overrides,
+        word_overrides=word_overrides,
+    )
+    bindings = compute_alignment_routing_bindings(eff_aln)
+    router_sha = sha256_file(Path(__file__).resolve())
+
+    # Dry-run routing first (`write_outputs=False`) to enforce response-map confirmation gate
+    dry_report = route_song_karaoke_stems(
+        song_dir_root,
+        alignment=eff_aln,
+        lead_profile=lead_profile,
+        back_profile=back_profile,
+        cache=cache,
+        crossfade_ms=crossfade_ms,
+        use_ctc_posteriors=use_ctc_posteriors,
+        harmonic_overlap_debleed=harmonic_overlap_debleed,
+        write_outputs=False,
+    )
+
+    if (
+        require_complete_response_map
+        and not bindings["response_map_complete"]
+        and not confirm_incomplete_response_map_removals
+    ):
+        unconfirmed_mutes = [
+            d.event_id
+            for d in dry_report.decisions
+            if d.action == "transfer_back_to_lead" and d.classification != "explicit_sing_override"
+        ]
+        if unconfirmed_mutes:
+            raise DeepcutsError(
+                f"Incomplete response map ({bindings['unknown_role_words']} unknown-role words) has "
+                f"{len(unconfirmed_mutes)} unconfirmed backing removal(s) ({unconfirmed_mutes[:5]}); "
+                f"complete roles, supply explicit audio_route='sing' overrides, or pass "
+                f"confirm_incomplete_response_map_removals=True."
+            )
+
+    manifest_seed = _canonical_json_sha256(
+        {
+            "raw_lead_sha256": dry_report.raw_lead_sha256,
+            "raw_backing_sha256": dry_report.raw_backing_sha256,
+            "alignment_timings_sha256": bindings["alignment_timings_sha256"],
+            "role_map_sha256": bindings["role_map_sha256"],
+            "audio_route_overrides_sha256": bindings["audio_route_overrides_sha256"],
+            "router_code_sha256": router_sha,
+            "crossfade_ms": crossfade_ms,
+            "harmonic_overlap_debleed": harmonic_overlap_debleed,
+        }
+    )
+    manifest_id = f"v70_{manifest_seed[:16]}"
+    ver_dir = stems_dir / "routing_versions" / manifest_id
+    ver_dir.mkdir(parents=True, exist_ok=True)
+
+    # Execute and write verified WAVs, then copy/move into immutable versioned directory
+    report = route_song_karaoke_stems(
+        song_dir_root,
+        alignment=eff_aln,
+        lead_profile=lead_profile,
+        back_profile=back_profile,
+        cache=cache,
+        crossfade_ms=crossfade_ms,
+        use_ctc_posteriors=use_ctc_posteriors,
+        harmonic_overlap_debleed=harmonic_overlap_debleed,
+        write_outputs=True,
+    )
+
+    v_lead_path = ver_dir / "routed_lead.wav"
+    v_back_path = ver_dir / "routed_backing.wav"
+    dec_lead, sr_l = read_wav_float32(Path(report.routed_lead_path))
+    dec_back, _ = read_wav_float32(Path(report.routed_backing_path))
+    write_wav_float32(v_lead_path, dec_lead, sr_l)
+    write_wav_float32(v_back_path, dec_back, sr_l)
+    (ver_dir / "stem_routing_report.json").write_text(
+        json.dumps(report.to_dict(), indent=2), encoding="utf-8"
+    )
+
+    raw_lead_pcm, _ = read_wav_float32(raw_lead_path)
+    raw_back_pcm, _ = read_wav_float32(raw_back_path)
+    inst_pcm: np.ndarray | None = None
+    if inst_path.exists():
+        ic, sr_i = read_wav_float32(inst_path)
+        if sr_i == sr_l and ic.shape == dec_back.shape and np.isfinite(ic).all():
+            inst_pcm = ic
+
+    three_mode = measure_three_mode_karaoke_verification(
+        dec_lead, dec_back, raw_lead_pcm, raw_back_pcm, inst_pcm
+    )
+
+    active_ptr_path = stems_dir / "active_stem_routing_manifest.json"
+    prev_manifest_id: str | None = None
+    if active_ptr_path.exists():
+        try:
+            prev_doc = json.loads(active_ptr_path.read_text(encoding="utf-8"))
+            old_id = prev_doc.get("active_manifest_id")
+            if isinstance(old_id, str) and old_id != manifest_id:
+                prev_manifest_id = old_id
+            elif isinstance(prev_doc.get("previous_manifest_id"), str):
+                prev_manifest_id = prev_doc["previous_manifest_id"]
+        except Exception:
+            prev_manifest_id = None
+
+    manifest = StemRoutingVersionManifest(
+        schema_version="phase70_stem_routing_manifest.v1",
+        manifest_id=manifest_id,
+        created_at_utc=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        song_name=sd.name,
+        router_code_sha256=router_sha,
+        alignment_timings_sha256=bindings["alignment_timings_sha256"],
+        role_map_sha256=bindings["role_map_sha256"],
+        audio_route_overrides_sha256=bindings["audio_route_overrides_sha256"],
+        audio_route_overrides=tuple(bindings["audio_route_overrides"]),
+        response_map_complete=bool(bindings["response_map_complete"]),
+        known_role_words=int(bindings["known_role_words"]),
+        unknown_role_words=int(bindings["unknown_role_words"]),
+        uncovered_vocal_spans=tuple(eff_aln.uncovered_vocal_spans or []),
+        raw_lead_path=str(raw_lead_path),
+        raw_lead_sha256=report.raw_lead_sha256,
+        raw_backing_path=str(raw_back_path),
+        raw_backing_sha256=report.raw_backing_sha256,
+        routed_lead_path=str(v_lead_path),
+        routed_lead_sha256=sha256_file(v_lead_path),
+        routed_backing_path=str(v_back_path),
+        routed_backing_sha256=sha256_file(v_back_path),
+        previous_manifest_id=prev_manifest_id,
+        rollback_target=prev_manifest_id if prev_manifest_id else "raw",
+        three_mode_verification=three_mode,
+        transferred_back_to_lead_count=report.transferred_back_to_lead_count,
+        recovered_lead_to_back_count=report.recovered_lead_to_back_count,
+        preserved_count=report.preserved_count,
+        review_flagged_count=report.review_flagged_count,
+    )
+    (ver_dir / "manifest.json").write_text(
+        json.dumps(manifest.to_dict(), indent=2), encoding="utf-8"
+    )
+    active_ptr = {
+        "schema_version": "phase70_active_routing_pointer.v1",
+        "mode": "versioned",
+        "active_manifest_id": manifest_id,
+        "previous_manifest_id": prev_manifest_id,
+        "rollback_target": manifest.rollback_target,
+        "active_lead_path": str(v_lead_path),
+        "active_lead_sha256": manifest.routed_lead_sha256,
+        "active_backing_path": str(v_back_path),
+        "active_backing_sha256": manifest.routed_backing_sha256,
+        "raw_lead_path": str(raw_lead_path),
+        "raw_lead_sha256": manifest.raw_lead_sha256,
+        "raw_backing_path": str(raw_back_path),
+        "raw_backing_sha256": manifest.raw_backing_sha256,
+        "manifest_path": str(ver_dir / "manifest.json"),
+    }
+    active_ptr_path.write_text(json.dumps(active_ptr, indent=2), encoding="utf-8")
+    return manifest, report
+
+
+def rollback_song_stem_routing(
+    song_dir_root: Path,
+    *,
+    target: str | None = None,
+) -> dict[str, Any]:
+    """Atomically roll back `stems/active_stem_routing_manifest.json` to `target` (`'raw'` or a
+    previous `manifest_id`, defaulting to `active_ptr['rollback_target']`), verifying SHA-256
+    integrity of all referenced stems before switching.
+    """
+    sd = SongDir(song_dir_root)
+    stems_dir = sd.stems_dir
+    raw_lead_path = stems_dir / "lead.wav"
+    raw_back_path = stems_dir / "backing.wav"
+    active_ptr_path = stems_dir / "active_stem_routing_manifest.json"
+    if not raw_lead_path.exists() or not raw_back_path.exists():
+        raise DeepcutsError(f"Missing raw lead.wav or backing.wav in {stems_dir}")
+
+    cur_ptr: dict[str, Any] = {}
+    if active_ptr_path.exists():
+        cur_ptr = json.loads(active_ptr_path.read_text(encoding="utf-8"))
+
+    eff_target = target or str(cur_ptr.get("rollback_target") or "raw")
+    raw_l_sha = sha256_file(raw_lead_path)
+    raw_b_sha = sha256_file(raw_back_path)
+    if cur_ptr.get("raw_lead_sha256") and cur_ptr["raw_lead_sha256"] != raw_l_sha:
+        raise DeepcutsError("Raw lead.wav SHA-256 mismatch during rollback!")
+    if cur_ptr.get("raw_backing_sha256") and cur_ptr["raw_backing_sha256"] != raw_b_sha:
+        raise DeepcutsError("Raw backing.wav SHA-256 mismatch during rollback!")
+
+    if eff_target == "raw":
+        new_ptr = {
+            "schema_version": "phase70_active_routing_pointer.v1",
+            "mode": "raw",
+            "active_manifest_id": None,
+            "previous_manifest_id": cur_ptr.get("active_manifest_id"),
+            "rollback_target": "raw",
+            "active_lead_path": str(raw_lead_path),
+            "active_lead_sha256": raw_l_sha,
+            "active_backing_path": str(raw_back_path),
+            "active_backing_sha256": raw_b_sha,
+            "raw_lead_path": str(raw_lead_path),
+            "raw_lead_sha256": raw_l_sha,
+            "raw_backing_path": str(raw_back_path),
+            "raw_backing_sha256": raw_b_sha,
+            "manifest_path": None,
+        }
+        active_ptr_path.write_text(json.dumps(new_ptr, indent=2), encoding="utf-8")
+        return new_ptr
+
+    m_path = stems_dir / "routing_versions" / eff_target / "manifest.json"
+    if not m_path.exists():
+        raise DeepcutsError(f"Rollback target manifest does not exist: {m_path}")
+    m_doc = json.loads(m_path.read_text(encoding="utf-8"))
+    vl = Path(m_doc["routed_lead_path"])
+    vb = Path(m_doc["routed_backing_path"])
+    if not vl.exists() or not vb.exists():
+        raise DeepcutsError(f"Rollback target routed WAVs missing for {eff_target}")
+    if (
+        sha256_file(vl) != m_doc["routed_lead_sha256"]
+        or sha256_file(vb) != m_doc["routed_backing_sha256"]
+    ):
+        raise DeepcutsError(f"Rollback target routed WAV SHA-256 mismatch for {eff_target}")
+
+    new_ptr = {
+        "schema_version": "phase70_active_routing_pointer.v1",
+        "mode": "versioned",
+        "active_manifest_id": eff_target,
+        "previous_manifest_id": cur_ptr.get("active_manifest_id"),
+        "rollback_target": m_doc.get("previous_manifest_id") or "raw",
+        "active_lead_path": str(vl),
+        "active_lead_sha256": m_doc["routed_lead_sha256"],
+        "active_backing_path": str(vb),
+        "active_backing_sha256": m_doc["routed_backing_sha256"],
+        "raw_lead_path": str(raw_lead_path),
+        "raw_lead_sha256": raw_l_sha,
+        "raw_backing_path": str(raw_back_path),
+        "raw_backing_sha256": raw_b_sha,
+        "manifest_path": str(m_path),
+    }
+    active_ptr_path.write_text(json.dumps(new_ptr, indent=2), encoding="utf-8")
+    return new_ptr

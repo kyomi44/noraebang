@@ -789,6 +789,21 @@ def freeze_unseen_song(
         4,
     )
 
+    from deepcuts.evals import find_uncovered_vocal_windows
+
+    uncovered_wins = (
+        find_uncovered_vocal_windows(
+            stems.vocals,
+            p621c_unapplied.lines,
+            non_vocal_spans=anc_aln.non_vocal_spans or cold_aln.non_vocal_spans,
+            lead_wav=stems.lead if (stems.lead and stems.lead.exists()) else None,
+            backing_wav=stems.backing if (stems.backing and stems.backing.exists()) else None,
+        )
+        if stems.vocals.exists()
+        else []
+    )
+    uncovered_vocal_spans = [(round(w[0], 2), round(w[1], 2)) for w in uncovered_wins]
+
     freeze_core = {
         "schema_version": 2,
         "frozen_at_utc": datetime.now(UTC).isoformat(),
@@ -803,6 +818,7 @@ def freeze_unseen_song(
         "normalized_tokens_sha256": norm_tokens_sha256,
         "line_count": len(lyrics.lines),
         "word_count": sum(len(ln.words) for ln in lyrics.lines),
+        "uncovered_vocal_spans": [list(sp) for sp in uncovered_vocal_spans],
         "has_machine_anchors": has_mach_anc,
         "presentation_roles_supplied_to_timing": False,
         "historical_phase591_control_arm": "p59_production_review_only",
@@ -995,6 +1011,7 @@ def freeze_unseen_song(
         strategy="two_stage_k_selector",
         lrc_offset=anc_aln.lrc_offset,
         non_vocal_spans=anc_aln.non_vocal_spans or cold_aln.non_vocal_spans,
+        uncovered_vocal_spans=uncovered_vocal_spans,
         compute_backend="modal",
     )
     # Persist the exact review draft seen by the human reviewer separately from the selector snapshot,
@@ -1025,6 +1042,7 @@ def freeze_unseen_song(
             for r in p59_prod.solo_rescues
         ],
         "all_line_release_extensions_count": len(p59_prod.all_line_release_candidates),
+        "uncovered_vocal_spans": [list(sp) for sp in uncovered_vocal_spans],
         "lines": _lines_dump(p621c_unapplied.lines),
     }
     _write_text_exclusive(

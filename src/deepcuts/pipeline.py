@@ -1019,9 +1019,26 @@ class Pipeline:
                 f" + phase72[prom:{len(p72_res.promoted_phrase_alts)}, "
                 f"choir_raw:{len(p72_res.choir_suppressed_rescues)}]"
             )
+
+        uncovered_spans: list[tuple[float, float]] = list(aln.uncovered_vocal_spans or [])
+        if stems.vocals.exists():
+            from deepcuts.evals import find_uncovered_vocal_windows
+
+            uncovered_wins = find_uncovered_vocal_windows(
+                stems.vocals,
+                final_lines,
+                non_vocal_spans=aln.non_vocal_spans,
+                lead_wav=stems.lead if (stems.lead and stems.lead.exists()) else None,
+                backing_wav=stems.backing if (stems.backing and stems.backing.exists()) else None,
+            )
+            uncovered_spans = [(round(w[0], 2), round(w[1], 2)) for w in uncovered_wins]
+            if uncovered_spans:
+                note += f" + uncovered_vocals:{len(uncovered_spans)}"
+
         updated = aln.model_copy(
             update={
                 "lines": final_lines,
+                "uncovered_vocal_spans": uncovered_spans,
                 "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1{p621_tag}{p72_tag}",
             }
         )

@@ -149,6 +149,8 @@ class Alignment(BaseModel):
     """Actual compute backend that executed alignment (e.g. 'local', 'modal', 'worker', 'gcp')."""
     non_vocal_spans: list[tuple[float, float]] = Field(default_factory=list)
     """Verified non-vocal stem bleed spans (e.g. applause, harmonica bleed) in vocals.wav."""
+    uncovered_vocal_spans: list[tuple[float, float]] = Field(default_factory=list)
+    """Detected >=2.3s active singing spans uncovered by supplied lyrics; surfaced for Studio text check and pauses automatic stem mutes."""
     ear_verified: bool = False
     """True once a human has audited and locked this alignment version by ear."""
     ear_verified_at: str | None = None
