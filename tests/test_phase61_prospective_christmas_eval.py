@@ -28,17 +28,10 @@ EVAL_PATH = (
     / "christmas_will_break_your_heart_blind_evaluation.json"
 )
 GOLDEN_PATH = (
-    REPO_ROOT
-    / "evals"
-    / "post_phase43_golden"
-    / "christmas_will_break_your_heart_transcribed.json"
+    REPO_ROOT / "evals" / "post_phase43_golden" / "christmas_will_break_your_heart_transcribed.json"
 )
-EXPECTED_FREEZE_PAYLOAD_SHA256 = (
-    "677ce6bc1ab6760883f7c6f5378a76ca9ec71c398dd7741cc70f4f99efd5c912"
-)
-EXPECTED_SCORING_MASK_SHA256 = (
-    "bc0449fc330ef8eeb9a843ad0b937e5f7444a43f13956430cabd113b0037626d"
-)
+EXPECTED_FREEZE_PAYLOAD_SHA256 = "677ce6bc1ab6760883f7c6f5378a76ca9ec71c398dd7741cc70f4f99efd5c912"
+EXPECTED_SCORING_MASK_SHA256 = "bc0449fc330ef8eeb9a843ad0b937e5f7444a43f13956430cabd113b0037626d"
 
 
 def test_christmas_blind_freeze_payload_is_cryptographically_intact() -> None:
