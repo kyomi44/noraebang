@@ -179,6 +179,8 @@ class AlignConfig(BaseModel):
     """Phase 6.2.1B (opt-in experimental arm): Phonetic + pitch + next-ASR-token guarded sustained-vowel release extension across interior and final words."""
     use_phase621c_intraphrase_alt_queue: bool = False
     """Phase 6.2.1C (opt-in surgical preview): Attach surgical sub-span `INTRA-PHRASE ALT` proposals in Studio without overriding CTC-vetoed words or untouched word curves."""
+    use_phase621_production_recipe: bool = False
+    """Promoted Phase 6.2.1 production recipe (prospectively validated +50/-0 across 37 songs): executes canonical Phase 5.9.1 post-selector recipe + `6.2.1A` hardened onset fusion + `6.2.1C` surgical `INTRA-PHRASE ALT` Studio preview while keeping `6.2.1B` experimental."""
 
 
 class DiarizeConfig(BaseModel):

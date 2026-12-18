@@ -740,10 +740,10 @@ def freeze_unseen_song(
         "word_count": sum(len(ln.words) for ln in lyrics.lines),
         "has_machine_anchors": has_mach_anc,
         "presentation_roles_supplied_to_timing": False,
-        "active_production_control_arm": "p59_production_review_only",
-        "pre_registered_primary_challenger_arm": "p621a_hardened_onsets",
+        "historical_phase591_control_arm": "p59_production_review_only",
+        "active_production_control_arm": "p621c_surgical_alt_proposals",
+        "promoted_onset_fusion_arm": "p621a_hardened_onsets",
         "pre_registered_experimental_release_arm": "p621ab_experimental_releases",
-        "pre_registered_unapplied_studio_alt_arm": "p621c_surgical_alt_proposals",
         "phase621_challenger_telemetry": {
             "budget_window_ids": p621_budget_win_ids,
             "p621_selected_window_ids": p621a.selected_window_ids,
@@ -913,10 +913,10 @@ def freeze_unseen_song(
     )
     draft_aligner_id = (
         f"{cold_aln.aligner}+two_stage_selector+cohere_phrase_repair_selective_p2"
-        f"{dl_suffix}+phase59_review_v1"
+        f"{dl_suffix}+phase59_review_v1+phase621_ac"
     )
     studio_draft_aln = Alignment(
-        lines=p59_prod.lines,
+        lines=p621c_unapplied.lines,
         aligner=draft_aligner_id,
         stem=cold_aln.stem,
         strategy="two_stage_k_selector",
@@ -925,18 +925,20 @@ def freeze_unseen_song(
         compute_backend="modal",
     )
     # Persist the exact review draft seen by the human reviewer separately from the selector snapshot,
-    # preserving all attempted repairs and queued Studio `NANO PHRASE ALT` alternatives.
+    # preserving all attempted repairs and queued Studio `NANO PHRASE ALT` + `INTRA-PHRASE ALT` alternatives.
     review_draft_doc = {
         "schema_version": 1,
         "frozen_at_utc": freeze_core["frozen_at_utc"],
         "freeze_payload_sha256": freeze_sha,
         "song": song.name,
         "artist": meta.artist,
-        "exported_arm": "p59_production_review_only",
+        "exported_arm": "p621c_surgical_alt_proposals",
         "aligner": draft_aligner_id,
         "opening_repaired_line_indices": p59_prod.opening_repaired_indices,
         "blocked_melisma_line_indices": p59_prod.blocked_melisma_indices,
         "queued_phrase_alt_line_indices": p59_prod.queued_phrase_alt_indices,
+        "phase621a_onset_edits_count": len(p621a.onset_edits),
+        "phase621c_surgical_intraphrase_alt_indices": p621c_unapplied.queued_intraphrase_alt_indices,
         "solo_rescues": [
             {
                 "line_idx": r.line_idx,
@@ -950,7 +952,7 @@ def freeze_unseen_song(
             for r in p59_prod.solo_rescues
         ],
         "all_line_release_extensions_count": len(p59_prod.all_line_release_candidates),
-        "lines": _lines_dump(p59_prod.lines),
+        "lines": _lines_dump(p621c_unapplied.lines),
     }
     _write_text_exclusive(
         song.root / "alignment.review_draft_snapshot.json",

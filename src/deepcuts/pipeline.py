@@ -387,6 +387,7 @@ class Pipeline:
             repair_note = ""
             if (
                 self.cfg.align.use_phase59_recipe
+                or self.cfg.align.use_phase621_production_recipe
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -872,7 +873,8 @@ class Pipeline:
                     win_cache_by_bind[str(w_spec["cache_binding_sha256"])] = enriched
             return out_w
 
-        full_59 = bool(acfg.use_phase59_recipe)
+        full_621 = bool(acfg.use_phase621_production_recipe)
+        full_59 = bool(acfg.use_phase59_recipe or full_621)
         res = run_canonical_phase59_post_selector_recipe(
             aln.lines,
             full_nano_lines,
@@ -893,11 +895,10 @@ class Pipeline:
         )
 
         p621_res = None
-        if (
-            acfg.use_phase621a_intraphrase_onsets
-            or acfg.use_phase621b_sustained_releases
-            or acfg.use_phase621c_intraphrase_alt_queue
-        ):
+        eff_62a = bool(full_621 or acfg.use_phase621a_intraphrase_onsets)
+        eff_62b = bool(acfg.use_phase621b_sustained_releases)
+        eff_62c = bool(full_621 or acfg.use_phase621c_intraphrase_alt_queue)
+        if eff_62a or eff_62b or eff_62c:
             from deepcuts.intra_phrase_fusion import run_phase62_intraphrase_fusion
 
             p621_res = run_phase62_intraphrase_fusion(
@@ -908,9 +909,9 @@ class Pipeline:
                 prof,
                 candidate_windows=cand_wins,
                 window_runner=_run_needed_windows,
-                enable_62a_onsets=bool(acfg.use_phase621a_intraphrase_onsets),
-                enable_62b_releases=bool(acfg.use_phase621b_sustained_releases),
-                enable_62c_review_queue=bool(acfg.use_phase621c_intraphrase_alt_queue),
+                enable_62a_onsets=eff_62a,
+                enable_62b_releases=eff_62b,
+                enable_62c_review_queue=eff_62c,
             )
 
         cache_payload = {
@@ -934,11 +935,11 @@ class Pipeline:
         if p621_res is not None:
             final_lines = p621_res.lines
             parts_621 = []
-            if acfg.use_phase621a_intraphrase_onsets:
+            if eff_62a:
                 parts_621.append("a")
-            if acfg.use_phase621b_sustained_releases:
+            if eff_62b:
                 parts_621.append("b")
-            if acfg.use_phase621c_intraphrase_alt_queue:
+            if eff_62c:
                 parts_621.append("c")
             p621_tag = f"+phase621_{''.join(parts_621)}"
         note = (
