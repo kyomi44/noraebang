@@ -132,12 +132,12 @@ def test_phase61_pooled_3song_prospective_batch_ledger() -> None:
     prod = batch_doc["pooled_arm_results"]["p59_production_review_only"]["authoritative_703w"]
     p60 = batch_doc["pooled_arm_results"]["phase60_plus_p59_production"]["authoritative_703w"]
     cold = batch_doc["pooled_arm_results"]["cold"]["authoritative_703w"]
-    assert cold["onsets_100ms_hits"] == 596
-    assert prod["onsets_100ms_hits"] == 649
-    assert prod["both_100ms_hits"] == 613
-    assert prod["complete_lines_both_100ms"] == 99
+    assert cold["onsets_100ms_hits"] == 595
+    assert prod["onsets_100ms_hits"] == 648
+    assert prod["both_100ms_hits"] == 611
+    assert prod["complete_lines_both_100ms"] == 98
     assert prod["onset_errors_gt_1s"] == 6
-    assert p60["onsets_100ms_hits"] == 645
+    assert p60["onsets_100ms_hits"] == 644
     assert p60["onset_errors_gt_1s"] == 7
     assert (
         batch_doc["prospective_promotion_decision"]["holding_phase60_validated_prospectively"]

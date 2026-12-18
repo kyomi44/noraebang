@@ -119,14 +119,14 @@ def test_girl_prospective_28_arm_evaluation_matches_committed_ledger() -> None:
     p60 = eval_doc["arm_results"]["phase60_plus_p59_production"]["authoritative_216w"]
     nano = eval_doc["arm_results"]["cohere_nano_10ms_raw"]["authoritative_216w"]
 
-    assert cold["onsets_100ms_hits"] == 179
-    assert p54["onsets_100ms_hits"] == 181
-    assert prod["onsets_100ms_hits"] == 193
-    assert prod["both_100ms_hits"] == 180
+    assert cold["onsets_100ms_hits"] == 178
+    assert p54["onsets_100ms_hits"] == 180
+    assert prod["onsets_100ms_hits"] == 192
+    assert prod["both_100ms_hits"] == 178
     assert prod["onset_errors_gt_1s"] == 1
-    assert p60["onsets_100ms_hits"] == 191
+    assert p60["onsets_100ms_hits"] == 190
     assert p60["onset_errors_gt_1s"] == 3
-    assert nano["both_100ms_hits"] == 144
+    assert nano["both_100ms_hits"] == 147
     assert (
         eval_doc["prospective_decision_validation"]["holding_phase60_validated_prospectively"]
         is True

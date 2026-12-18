@@ -18,7 +18,7 @@
     "backing.roformer_raw.wav": "2cf8978540f3aefdff0cb079884c07608afc29024a15fbcf663d66ee8edb175d",
     "instrumental.roformer_raw.wav": "5dec9ebb3831f4f40064cd1240524400b9ea9c26d55b29158bc352bfb60c4287"
   },
-  "alignment_sha256": "fbf0a6113b6b356f32eea615b42ad24ac3e91264a997d880f7f21b4ef7d24bb4",
+  "alignment_sha256": "e4ceadcb104e0a74af1329d1d6153b5163f64cc5516a45cf9047197744f38dcf",
   "dual_lane_polyphonic": false,
   "editorial_role_counts_preserved_in_room": {
     "lead_words": 184,
@@ -142,28 +142,28 @@
         ],
         [
           "sorry",
-          63.39,
-          64.11
+          63.42,
+          64.04
         ],
         [
           "if",
-          64.11,
-          64.2
+          64.06,
+          64.14
         ],
         [
           "you're",
           64.2,
-          64.91
+          64.34
         ],
         [
           "feeling",
-          64.91,
-          64.99
+          64.46,
+          64.92
         ],
         [
           "low",
-          64.99,
-          65.23
+          64.96,
+          65.24
         ]
       ]
     },
@@ -1323,6 +1323,13 @@
           310.14
         ]
       ]
+    }
+  ],
+  "errata_history": [
+    {
+      "date": "2026-12-18",
+      "line": 3,
+      "note": "Post-lock ear erratum on P03 ('you're feeling low'): trimmed 'you're' 64.91s->64.34s at -52 dB rest and moved 'feeling' 64.91s->64.46s onto /f/ P('f')=0.95 + 191.8 Hz attack."
     }
   ]
 }
