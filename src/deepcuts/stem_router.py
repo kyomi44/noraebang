@@ -611,13 +611,18 @@ def _compute_safe_hangover_end_s(
     lead_profile: TrackAcousticProfile,
     back_profile: TrackAcousticProfile,
     *,
-    max_hangover_s: float = 0.34,
+    max_hangover_s: float = 2.20,
 ) -> float:
-    """Extend a `transfer_back_to_lead` window up to `340 ms` past `event.end_s` to absorb
-    `120-260 ms` slapback/reverb echoes of the lead's final syllable, stopping early if:
-    1. A subsequent event begins (`next_protected_start_s - 0.05s`), OR
-    2. `backing` launches an independent atmospheric vocal pad (energy rises `> 2.5 dB` or sustained
-       pitch diverges `> 1.3 st` from the lead's final voiced pitch).
+    """Extend a `transfer_back_to_lead` window up to `2.2s` past `event.end_s` to absorb:
+    - sustained final vocal holds / ad-lib tails extending slightly past `event.end_s` (e.g. Play
+      P12 `65.94..66.54s`, P47 `196.74..198.45s`), and
+    - `120-1100 ms` same-pitch slapback/reverb decay tails (e.g. Play P43 `182.36..183.42s`),
+    stopping early if:
+    1. A subsequent event begins (`next_protected_start_s - 0.05s`),
+    2. Both stems decay into floor silence (`< -50 dB` for `>= 80 ms`), OR
+    3. Across wider (`>= 0.95s`) interlude gaps, `lead` falls silent while `backing` launches an
+       independent atmospheric vocal pad (energy surges `> min_seen_db + 3.5 dB` or pitch diverges
+       `> 1.35 st` from the released note, e.g. Play P33 `75.0 -> 63.5` MIDI at `133.04s`).
     """
     hard_cap_s = min(
         lead_profile.duration,
@@ -627,11 +632,9 @@ def _compute_safe_hangover_end_s(
     if hard_cap_s <= event.end_s + 0.02:
         return round(event.end_s, 4)
 
-    # Inside tight (<0.85s) verse breath gaps, any energy in the 0..340ms window is slapback/reverb
-    # decay of the phrase that just ended (e.g. Play P49's 220ms delayed slapback peak at +200ms).
-    # Only scan for an independent atmospheric pad entrance in wider (>=0.85s) interlude gaps
-    # (e.g. Play P33 -> bridge vocal pad [133.12-137.98s] across a 5.36s gap).
-    if next_protected_start_s - event.end_s < 0.85:
+    # Inside tight (<0.95s) verse breath gaps, bridge cleanly up to `hard_cap_s` so delayed
+    # slapback/reverb tails never pop out between consecutive lines.
+    if next_protected_start_s - event.end_s < 0.95:
         return round(hard_cap_s, 4)
 
     frame_s = max(0.005, float(back_profile.frame_s))
@@ -639,29 +642,65 @@ def _compute_safe_hangover_end_s(
     f_end = max(0, min(n_f - 1, int(round(event.end_s / frame_s))))
     f_cap = max(f_end, min(n_f, int(round(hard_cap_s / frame_s))))
 
-    # Estimate final voiced lead pitch in the last 240 ms of `event`
+    # Reference pitches in the last 280 ms of `event` on both `lead` and `backing`
     last_lead_midis = [
         float(lead_profile.f0_midi[f])
-        for f in range(max(0, f_end - 12), min(n_f, f_end + 1))
+        for f in range(max(0, f_end - 14), min(n_f, f_end + 1))
         if lead_profile.f0_voiced[f]
     ]
-    ref_midi = last_lead_midis[-1] if last_lead_midis else None
-    ref_back_db = float(back_profile.levels_db[f_end])
+    last_back_midis = [
+        float(back_profile.f0_midi[f])
+        for f in range(max(0, f_end - 14), min(n_f, f_end + 1))
+        if back_profile.f0_voiced[f]
+    ]
+    ref_lead_midi = last_lead_midis[-1] if last_lead_midis else None
+    ref_back_midi = last_back_midis[-1] if last_back_midis else ref_lead_midi
+    min_seen_back_db = float(back_profile.levels_db[f_end])
 
     stop_f = f_cap
     diverged_run = 0
+    silent_run = 0
     for f in range(f_end + 1, f_cap):
-        cur_db = float(back_profile.levels_db[f])
-        # New pad entrance surging louder after word release
-        if f >= f_end + 3 and cur_db > max(-38.0, ref_back_db + 3.0):
+        cur_b_db = float(back_profile.levels_db[f])
+        cur_l_db = float(lead_profile.levels_db[f])
+        min_seen_back_db = min(min_seen_back_db, cur_b_db)
+
+        if cur_b_db < -50.0 and cur_l_db < -50.0:
+            silent_run += 1
+            if silent_run >= 4 and f >= f_end + 8:
+                stop_f = f
+                break
+        else:
+            silent_run = 0
+
+        lead_still_holding = cur_l_db >= -34.0 and (
+            ref_lead_midi is None
+            or not lead_profile.f0_voiced[f]
+            or abs(float(lead_profile.f0_midi[f]) - ref_lead_midi) <= 1.5
+        )
+        if lead_still_holding:
+            diverged_run = 0
+            continue
+
+        # New independent backing pad surging >=6 dB out of a quiet (< -38 dB) post-release valley
+        if (
+            f >= f_end + 5
+            and min_seen_back_db < -38.0
+            and cur_b_db > max(-35.0, min_seen_back_db + 6.0)
+        ):
             stop_f = f - 1
             break
-        if ref_midi is not None and back_profile.f0_voiced[f] and cur_db > -44.0:
-            d_st = abs(float(back_profile.f0_midi[f]) - ref_midi)
-            if d_st > 1.35 and abs(d_st - 12.0) > 1.35:
+        if ref_back_midi is not None and back_profile.f0_voiced[f] and cur_b_db > -44.0:
+            d_back = abs(float(back_profile.f0_midi[f]) - ref_back_midi)
+            d_lead = (
+                abs(float(back_profile.f0_midi[f]) - ref_lead_midi)
+                if ref_lead_midi is not None
+                else d_back
+            )
+            if min(d_back, d_lead) > 1.35:
                 diverged_run += 1
-                if diverged_run >= 3:
-                    stop_f = f - 2
+                if diverged_run >= 4:
+                    stop_f = f - 3
                     break
             else:
                 diverged_run = 0
@@ -1053,7 +1092,7 @@ def build_complementary_gain_envelopes(
             crosses_protected = any(
                 min(s, q_e) - max(pe, q_s) > -0.01 for (q_s, q_e) in protected_intervals
             )
-            if s - pe <= 0.45 and not crosses_protected and abs(w - pw) <= 1e-4:
+            if s - pe <= 0.95 and not crosses_protected and abs(w - pw) <= 1e-4:
                 bridged_beta[-1] = (ps, max(pe, e), max(pw, w))
                 continue
         bridged_beta.append((s, e, w))
@@ -1262,7 +1301,8 @@ def plan_bidirectional_stem_routing(
         prev_end = events[idx - 1].end_s if idx > 0 else 0.0
         next_start = events[idx + 1].start_s if idx + 1 < len(events) else lead_profile.duration
 
-        pre_pad = min(0.05, max(0.0, (ev.start_s - prev_end) * 0.5))
+        max_pre = 0.16 if ev.event_kind == "solo_lead" else 0.05
+        pre_pad = min(max_pre, max(0.0, (ev.start_s - prev_end) * 0.5))
         env_start = round(max(0.0, ev.start_s - pre_pad), 4)
         if ev.event_kind == "solo_lead":
             env_end = _compute_safe_hangover_end_s(ev, next_start, lead_profile, back_profile)
