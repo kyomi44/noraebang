@@ -388,6 +388,10 @@ class Pipeline:
             if (
                 self.cfg.align.use_phase59_recipe
                 or self.cfg.align.use_phase621_production_recipe
+                or self.cfg.align.use_phase72a_guarded_phrase_alts
+                or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
+                or self.cfg.align.use_phase82a_corroborated_seam_snap
+                or self.cfg.align.use_phase82b_phoneme_melisma_releases
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -411,6 +415,11 @@ class Pipeline:
         repair_note = ""
         if (
             self.cfg.align.use_phase59_recipe
+            or self.cfg.align.use_phase621_production_recipe
+            or self.cfg.align.use_phase72a_guarded_phrase_alts
+            or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
+            or self.cfg.align.use_phase82a_corroborated_seam_snap
+            or self.cfg.align.use_phase82b_phoneme_melisma_releases
             or self.cfg.align.use_all_line_sustained_release_repair
             or self.cfg.align.use_ungated_solo_rescue
             or self.cfg.align.use_phase59_opening_repair
@@ -1002,6 +1011,41 @@ class Pipeline:
                 parts_72.append("b")
             p72_tag = f"+phase72_{''.join(parts_72)}"
 
+        p82_tag = ""
+        p82_res = None
+        eff_82a = bool(acfg.use_phase82a_corroborated_seam_snap)
+        eff_82b = bool(acfg.use_phase82b_phoneme_melisma_releases)
+        if eff_82a or eff_82b:
+            from deepcuts.phase82_micro_seams import run_phase82_micro_seam_refinement
+
+            p82_budget_ids = (
+                set(res.p57_bundle.selected_window_ids)
+                | set(res.phase59_selected_window_ids)
+                | set(p621_res.selected_window_ids if p621_res is not None else [])
+            )
+            p82_sel_wins = [
+                w
+                for w in win_cache_by_bind.values()
+                if str(w.get("window_id", "")) in p82_budget_ids
+            ]
+            p82_res = run_phase82_micro_seam_refinement(
+                final_lines,
+                full_nano_lines,
+                asr_doc,
+                p82_sel_wins,
+                prof,
+                candidate_windows=cand_wins,
+                enable_82a_seams=eff_82a,
+                enable_82b_releases=eff_82b,
+            )
+            final_lines = p82_res.lines
+            parts_82 = []
+            if eff_82a:
+                parts_82.append("a")
+            if eff_82b:
+                parts_82.append("b")
+            p82_tag = f"+phase82_{''.join(parts_82)}"
+
         note = (
             f" + phase59_recipe[sel_p2+dl:{len(res.dual_lane_realigned_backing_lines)}/{len(res.dual_lane_extended_lead_hold_lines)}, "
             f"rel:{len(res.all_line_release_candidates)}, solo:{len(res.solo_rescues)}, "
@@ -1018,6 +1062,11 @@ class Pipeline:
             note += (
                 f" + phase72[prom:{len(p72_res.promoted_phrase_alts)}, "
                 f"choir_raw:{len(p72_res.choir_suppressed_rescues)}]"
+            )
+        if p82_res is not None:
+            note += (
+                f" + phase82[seam:{len(p82_res.seam_and_entrance_edits)}, "
+                f"rel:{len(p82_res.melisma_release_extensions)}]"
             )
 
         uncovered_spans: list[tuple[float, float]] = list(aln.uncovered_vocal_spans or [])
@@ -1039,7 +1088,7 @@ class Pipeline:
             update={
                 "lines": final_lines,
                 "uncovered_vocal_spans": uncovered_spans,
-                "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1{p621_tag}{p72_tag}",
+                "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1{p621_tag}{p72_tag}{p82_tag}",
             }
         )
         return (updated, note)

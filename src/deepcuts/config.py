@@ -185,6 +185,10 @@ class AlignConfig(BaseModel):
     """Phase 7.2A (opt-in challenger for prospective batch #18-#20; +37/-1, 0 new severe errors across 37 songs): Promote CTC-verified pre-existing `NANO PHRASE ALT` proposals and clear stale curves."""
     use_phase72b_raw_vocal_choir_rescue: bool = False
     """Phase 7.2B (opt-in challenger for prospective batch #18-#20; +3/-0, 0 new severe errors across 37 songs): Recover multi-word phrases displaced when `choir_gated` crushes raw `vocals.wav` by >=18 dB."""
+    use_phase82a_corroborated_seam_snap: bool = False
+    """Phase 8.2A (opt-in challenger for prospective batch #18-#20): Cross-encoder ASR + Nano + Wav2Vec2 CTC corroborated intra-phrase word-seam and line-entrance snap."""
+    use_phase82b_phoneme_melisma_releases: bool = False
+    """Phase 8.2B (opt-in challenger for prospective batch #18-#20): Phoneme-guarded melisma- and vibrato-aware sustained vowel release extension."""
 
 
 class DiarizeConfig(BaseModel):

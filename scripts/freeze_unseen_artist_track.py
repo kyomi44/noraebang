@@ -699,6 +699,43 @@ def freeze_unseen_song(
         enable_72b_choir_raw_vocal_rescue=True,
     )
 
+    from deepcuts.phase82_micro_seams import run_phase82_micro_seam_refinement
+
+    p621_sel_wins = [
+        w for w in all_win_results if str(w.get("window_id", "")) in set(p621_budget_win_ids)
+    ]
+    p82a_arm = run_phase82_micro_seam_refinement(
+        p72ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        p621_sel_wins,
+        prof,
+        candidate_windows=cand_wins,
+        enable_82a_seams=True,
+        enable_82b_releases=False,
+    )
+    p82b_arm = run_phase82_micro_seam_refinement(
+        p72ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        p621_sel_wins,
+        prof,
+        candidate_windows=cand_wins,
+        enable_82a_seams=False,
+        enable_82b_releases=True,
+    )
+    p72ab_plus_p82ab_arm = run_phase82_micro_seam_refinement(
+        p72ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        p621_sel_wins,
+        prof,
+        candidate_windows=cand_wins,
+        enable_82a_seams=True,
+        enable_82b_releases=True,
+    )
+    assert count_dual_lane_overlaps(p72ab_plus_p82ab_arm.lines) == (0, 0)
+
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
     p60_bundle, p60_bundle_sha = FrozenSelectorBundle.load(p60_path, verify_code_sha=True)
@@ -825,10 +862,20 @@ def freeze_unseen_song(
         "active_production_control_arm": "p621c_surgical_alt_proposals",
         "promoted_onset_fusion_arm": "p621a_hardened_onsets",
         "pre_registered_phase72_challenger_arm": "p72ab_combined_rescue",
+        "pre_registered_phase82_challenger_arm": "p72ab_plus_p82ab_combined",
         "pre_registered_experimental_release_arm": "p621ab_experimental_releases",
         "phase72_challenger_telemetry": {
             "promoted_phrase_alts_count": len(p72ab_arm.promoted_phrase_alts),
             "choir_suppressed_rescues_count": len(p72ab_arm.choir_suppressed_rescues),
+        },
+        "phase82_challenger_telemetry": {
+            "seam_and_entrance_edits_count": len(p72ab_plus_p82ab_arm.seam_and_entrance_edits),
+            "trimmed_preceding_releases_count": len(
+                p72ab_plus_p82ab_arm.trimmed_preceding_releases
+            ),
+            "melisma_release_extensions_count": len(
+                p72ab_plus_p82ab_arm.melisma_release_extensions
+            ),
         },
         "phase621_challenger_telemetry": {
             "budget_window_ids": p621_budget_win_ids,
@@ -919,6 +966,9 @@ def freeze_unseen_song(
             "p72a_guarded_phrase_alts": _lines_dump(p72a_arm.lines),
             "p72b_choir_raw_vocal_rescue": _lines_dump(p72b_arm.lines),
             "p72ab_combined_rescue": _lines_dump(p72ab_arm.lines),
+            "p72ab_plus_p82a_seams": _lines_dump(p82a_arm.lines),
+            "p72ab_plus_p82b_releases": _lines_dump(p82b_arm.lines),
+            "p72ab_plus_p82ab_combined": _lines_dump(p72ab_plus_p82ab_arm.lines),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
@@ -1064,7 +1114,7 @@ def freeze_unseen_song(
                 "status": "BLIND_FREEZE_SEALED",
                 "song": song.name,
                 "arms_sealed": len(freeze_core["frozen_arms"]),
-                "exported_studio_arm": "p59_production_review_only",
+                "exported_studio_arm": "p621c_surgical_alt_proposals",
                 "freeze_payload_sha256": freeze_sha,
                 "pcm_16k_sha256": psha,
                 "route_kind": rkind,
