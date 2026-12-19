@@ -579,7 +579,12 @@ def measure_event_stem_evidence(
             else:
                 folded = d_st % 12.0
                 if 1.6 <= folded <= 10.4:
-                    harmony_intervals.append(folded)
+                    ldb = float(lead_profile.levels_db[f])
+                    bdb = float(back_profile.levels_db[f])
+                    # Two-voice harmony requires both stems to be audibly active simultaneously;
+                    # ignore frames where SwiftF0 coasts on <-40 dBFS silence after one stem drops out.
+                    if ldb >= -40.0 and bdb >= -40.0 and abs(ldb - bdb) <= 19.0:
+                        harmony_intervals.append(folded)
 
     zero_lag_agree = round(match_0 / joint_0, 4) if joint_0 >= 2 else 0.0
     harmony_intervals.sort()
@@ -634,7 +639,7 @@ def measure_event_stem_evidence(
         allow_slapback_lags=(event.event_kind == "solo_lead"),
     )
 
-    active_back_floor = max(-48.0, float(back_profile.breath_floor_db) - 1.5)
+    active_back_floor = max(-48.0, min(-38.5, float(back_profile.breath_floor_db) - 1.5))
     active_back_cnt = sum(
         1 for f in range(fa, fb) if float(back_profile.levels_db[f]) >= active_back_floor
     )

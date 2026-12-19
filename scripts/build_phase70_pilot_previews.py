@@ -140,7 +140,10 @@ def main() -> None:
         eyes_root, stem_name="backing.wav", use_f0=True, use_ctc_posteriors=True
     )
     assert eyes_lp is not None and eyes_bp is not None
-    # Inspect Eyes On Me lines with explicit `role='lead'` in memory to identify non-harmony unison/misplaced lead lines
+    # Inspect Eyes On Me lines with explicit `role='lead'` in memory (Faye Wong is the sole lead
+    # vocalist across all 48 lines) so `plan_bidirectional_stem_routing` transfers all unison &
+    # misplaced solo-lead phrases (including P03, P09, P21, P24, P38, P41) while preserving all 5
+    # genuine parallel-3rd harmony swells (P05, P13, P14, P29, P30).
     eyes_lead_probe = eyes_aln.model_copy(deep=True)
     for ln in eyes_lead_probe.lines:
         for w in ln.words:
@@ -150,10 +153,6 @@ def main() -> None:
         d.line_index: "sing"
         for d in eyes_probe_decs
         if d.action == "transfer_back_to_lead"
-        and not (
-            d.evidence.joint_harmony_frames >= 15
-            and (d.evidence.joint_harmony_frames / max(1, d.evidence.joint_voiced_frames)) >= 0.15
-        )
     }
 
     pilot_specs: list[dict[str, Any]] = [
@@ -196,10 +195,8 @@ def main() -> None:
                 ("P05_harm", 49.52, 53.98),
                 ("P13_harm", 92.26, 96.22),
                 ("P14_harm", 97.16, 101.92),
-                ("P21_poly", 136.16, 140.60),
                 ("P29_harm", 207.00, 211.20),
                 ("P30_harm", 211.98, 216.74),
-                ("P38_poly", 256.38, 262.36),
             ],
         },
         {

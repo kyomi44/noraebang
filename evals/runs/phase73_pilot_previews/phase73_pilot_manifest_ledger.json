@@ -9,10 +9,10 @@
       "alignment_file_sha256_unchanged": "224ad6dd78de3623c876d2ef8afcb6873cc39b6fa06b816db02d7a6b27eae04b",
       "manifest": {
         "schema_version": "phase70_stem_routing_manifest.v1",
-        "manifest_id": "v70_265c918ff49f5d5c",
-        "created_at_utc": "2026-12-18T23:30:27Z",
+        "manifest_id": "v70_3123c86b24be5893",
+        "created_at_utc": "2026-12-19T00:21:08Z",
         "song_name": "james K - Play",
-        "router_code_sha256": "405c879ac96f48c6272741a6778a6fb91e12829a94ac7857132be13ff20f1be9",
+        "router_code_sha256": "7665ef2b2a0dad8a518ae4da6fbfef50b4d891a1efa09ff05e3e7d157c880b87",
         "alignment_timings_sha256": "711441cfb1265cb23c24c47ece460a0fbba0be5cc9e4b8dc3766516c7ca17c80",
         "role_map_sha256": "f80e9b62cbbf6747a4815eb8d415d1283693380566a291dd56f73726f6de8be4",
         "audio_route_overrides_sha256": "0498747114b96d25c83e709a2f529ae32ecd6fa5868c1123cfd7773aba6ab507",
@@ -36,12 +36,12 @@
         "raw_lead_sha256": "ae1eeefa83dfe311699410e6d39e3e95e4ee497ada2d3d577e1eb676e061b6c2",
         "raw_backing_path": "/Users/aseo/deepcuts/james K - Play/stems/backing.wav",
         "raw_backing_sha256": "fe0388e2c86cd43e63303db641f49e71712514abb4573ad932f6391d70192288",
-        "routed_lead_path": "/Users/aseo/deepcuts/james K - Play/stems/routing_versions/v70_265c918ff49f5d5c/routed_lead.wav",
+        "routed_lead_path": "/Users/aseo/deepcuts/james K - Play/stems/routing_versions/v70_3123c86b24be5893/routed_lead.wav",
         "routed_lead_sha256": "70cace2726b53fa289ec22797f7d3d54dd31038f337c66f92fdc0a6594224d2e",
-        "routed_backing_path": "/Users/aseo/deepcuts/james K - Play/stems/routing_versions/v70_265c918ff49f5d5c/routed_backing.wav",
+        "routed_backing_path": "/Users/aseo/deepcuts/james K - Play/stems/routing_versions/v70_3123c86b24be5893/routed_backing.wav",
         "routed_backing_sha256": "708fa2a805fd304ebf7cdc12b94990103b3f33a8cc64caf37635f8bedbdc31c6",
-        "previous_manifest_id": null,
-        "rollback_target": "raw",
+        "previous_manifest_id": "v70_265c918ff49f5d5c",
+        "rollback_target": "v70_265c918ff49f5d5c",
         "three_mode_verification": {
           "lead_off_routed_dbfs": -16.78,
           "lead_off_raw_dbfs": -16.57,
@@ -116,7 +116,7 @@
           "wav_minus_raw_db": 0.0
         }
       ],
-      "local_preview_media_dir": "/tmp/norae_local_preview_media/play"
+      "local_preview_media_dir": "/tmp/norae_local_preview_media/rooms/play"
     },
     {
       "slug": "lottery-noises",
@@ -124,10 +124,10 @@
       "alignment_file_sha256_unchanged": "34dfd5dcc9ae11f056cdfaa6601bcb453e8004f19ccb008a3c34246601c4f2ae",
       "manifest": {
         "schema_version": "phase70_stem_routing_manifest.v1",
-        "manifest_id": "v70_06a7c203f521339e",
-        "created_at_utc": "2026-12-18T23:30:50Z",
+        "manifest_id": "v70_b4d56980dea1e051",
+        "created_at_utc": "2026-12-19T00:21:27Z",
         "song_name": "Alvvays - Lottery Noises",
-        "router_code_sha256": "405c879ac96f48c6272741a6778a6fb91e12829a94ac7857132be13ff20f1be9",
+        "router_code_sha256": "7665ef2b2a0dad8a518ae4da6fbfef50b4d891a1efa09ff05e3e7d157c880b87",
         "alignment_timings_sha256": "c2fab73f0878b6fea15cd9a2d75fa24032e70daad8f4021db59e4910de511b8d",
         "role_map_sha256": "3a01d967d89a995ac50fa678de161479b82ebfea5602aa8053368ac02fd5a618",
         "audio_route_overrides_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -140,12 +140,12 @@
         "raw_lead_sha256": "ee8db083f1c2d7cba815d6bdc7b3f9a6c5193f5656cb69cf47d2684ef93cb9e6",
         "raw_backing_path": "/Users/aseo/deepcuts/Alvvays - Lottery Noises/stems/backing.wav",
         "raw_backing_sha256": "cf2f7478be28ccd92d5473d7dc950039feb75046eb4625ae3c06ac1c5d2e192f",
-        "routed_lead_path": "/Users/aseo/deepcuts/Alvvays - Lottery Noises/stems/routing_versions/v70_06a7c203f521339e/routed_lead.wav",
+        "routed_lead_path": "/Users/aseo/deepcuts/Alvvays - Lottery Noises/stems/routing_versions/v70_b4d56980dea1e051/routed_lead.wav",
         "routed_lead_sha256": "1723969a93ee00347e02c0edca8ddf3de8c400607397a1f374f902447a7aa805",
-        "routed_backing_path": "/Users/aseo/deepcuts/Alvvays - Lottery Noises/stems/routing_versions/v70_06a7c203f521339e/routed_backing.wav",
+        "routed_backing_path": "/Users/aseo/deepcuts/Alvvays - Lottery Noises/stems/routing_versions/v70_b4d56980dea1e051/routed_backing.wav",
         "routed_backing_sha256": "1c4f83cad2106b97d45b1cf4e19f45127d33f8071ebb958bdf6dfa175966e466",
-        "previous_manifest_id": null,
-        "rollback_target": "raw",
+        "previous_manifest_id": "v70_06a7c203f521339e",
+        "rollback_target": "v70_06a7c203f521339e",
         "three_mode_verification": {
           "lead_off_routed_dbfs": -14.36,
           "lead_off_raw_dbfs": -14.34,
@@ -229,7 +229,7 @@
           "wav_minus_raw_db": 0.0
         }
       ],
-      "local_preview_media_dir": "/tmp/norae_local_preview_media/lottery-noises"
+      "local_preview_media_dir": "/tmp/norae_local_preview_media/rooms/lottery-noises"
     },
     {
       "slug": "eyes-on-me",
@@ -237,13 +237,13 @@
       "alignment_file_sha256_unchanged": "697f0a13fbac7cfc90d82f8786868d671c443cb09154f869ed72261a3ffebf50",
       "manifest": {
         "schema_version": "phase70_stem_routing_manifest.v1",
-        "manifest_id": "v70_33f12448af272a4f",
-        "created_at_utc": "2026-12-18T23:31:19Z",
+        "manifest_id": "v70_48cdf13342166b6f",
+        "created_at_utc": "2026-12-19T00:21:57Z",
         "song_name": "Faye Wong - Eyes On Me",
-        "router_code_sha256": "405c879ac96f48c6272741a6778a6fb91e12829a94ac7857132be13ff20f1be9",
+        "router_code_sha256": "7665ef2b2a0dad8a518ae4da6fbfef50b4d891a1efa09ff05e3e7d157c880b87",
         "alignment_timings_sha256": "07803406ac4451bcbfcc680c3c5f0176b77012c26a205b8cc6bc9842634c4963",
         "role_map_sha256": "461db560ae1e3da4b0f2c420c3ff51f27a7776357c8770f498efe1b93798aaec",
-        "audio_route_overrides_sha256": "12462ef0cfc3fd92d64cf45e9e8d6deda6de1a7dda001789e7df2db105d2b5df",
+        "audio_route_overrides_sha256": "348f6bdbe111d766e95b4ebaa47c049a5f48eeb9579a48b3ad211e399c586596",
         "audio_route_overrides": [
           {
             "line_index": 0,
@@ -252,6 +252,11 @@
           },
           {
             "line_index": 1,
+            "word_index": null,
+            "audio_route": "sing"
+          },
+          {
+            "line_index": 2,
             "word_index": null,
             "audio_route": "sing"
           },
@@ -272,6 +277,11 @@
           },
           {
             "line_index": 7,
+            "word_index": null,
+            "audio_route": "sing"
+          },
+          {
+            "line_index": 8,
             "word_index": null,
             "audio_route": "sing"
           },
@@ -321,12 +331,22 @@
             "audio_route": "sing"
           },
           {
+            "line_index": 20,
+            "word_index": null,
+            "audio_route": "sing"
+          },
+          {
             "line_index": 21,
             "word_index": null,
             "audio_route": "sing"
           },
           {
             "line_index": 22,
+            "word_index": null,
+            "audio_route": "sing"
+          },
+          {
+            "line_index": 23,
             "word_index": null,
             "audio_route": "sing"
           },
@@ -386,12 +406,22 @@
             "audio_route": "sing"
           },
           {
+            "line_index": 37,
+            "word_index": null,
+            "audio_route": "sing"
+          },
+          {
             "line_index": 38,
             "word_index": null,
             "audio_route": "sing"
           },
           {
             "line_index": 39,
+            "word_index": null,
+            "audio_route": "sing"
+          },
+          {
+            "line_index": 40,
             "word_index": null,
             "audio_route": "sing"
           },
@@ -439,34 +469,34 @@
         "raw_lead_sha256": "1e9ad33ac4b9da7e80cb8009d5fbfbdc1de99c2e4dcf0bb9f23a4fd4e6454ccd",
         "raw_backing_path": "/Users/aseo/deepcuts/Faye Wong - Eyes On Me/stems/backing.wav",
         "raw_backing_sha256": "e1c3f00abc615d7d95318ca0a74d8741e6453f54f16f359e10f62127752a105c",
-        "routed_lead_path": "/Users/aseo/deepcuts/Faye Wong - Eyes On Me/stems/routing_versions/v70_33f12448af272a4f/routed_lead.wav",
-        "routed_lead_sha256": "63ff1da0e5e997acd4cba2626fbf47f49a1ff4bb6257fad649f03d8023181ca5",
-        "routed_backing_path": "/Users/aseo/deepcuts/Faye Wong - Eyes On Me/stems/routing_versions/v70_33f12448af272a4f/routed_backing.wav",
-        "routed_backing_sha256": "69845155a9e20cf8e1521840228cefbb275066e16e5befbea0e2bb8ae9d32e6b",
-        "previous_manifest_id": null,
-        "rollback_target": "raw",
+        "routed_lead_path": "/Users/aseo/deepcuts/Faye Wong - Eyes On Me/stems/routing_versions/v70_48cdf13342166b6f/routed_lead.wav",
+        "routed_lead_sha256": "e7923fad9983a9f550ec2d3d65f78b5df6c9ac78e7e6887623762b9a4f873693",
+        "routed_backing_path": "/Users/aseo/deepcuts/Faye Wong - Eyes On Me/stems/routing_versions/v70_48cdf13342166b6f/routed_backing.wav",
+        "routed_backing_sha256": "3f01066a56e4bad8c8d54c9adf83c3e51192be64e860dd54e175807f323234b9",
+        "previous_manifest_id": "v70_33f12448af272a4f",
+        "rollback_target": "v70_33f12448af272a4f",
         "three_mode_verification": {
-          "lead_off_routed_dbfs": -17.35,
+          "lead_off_routed_dbfs": -17.59,
           "lead_off_raw_dbfs": -16.47,
-          "solo_backing_routed_dbfs": -28.51,
+          "solo_backing_routed_dbfs": -39.89,
           "solo_backing_raw_dbfs": -21.81,
-          "routed_lead_dbfs": -19.95,
+          "routed_lead_dbfs": -19.36,
           "raw_lead_dbfs": -24.24,
           "full_mix_routed_dbfs": -15.26,
           "full_mix_vs_raw_max_residual": 2.7706846594810486e-08,
           "full_mix_vs_raw_residual_dbfs": -151.15
         },
-        "transferred_back_to_lead_count": 37,
+        "transferred_back_to_lead_count": 43,
         "recovered_lead_to_back_count": 0,
-        "preserved_count": 11,
-        "review_flagged_count": 6
+        "preserved_count": 5,
+        "review_flagged_count": 0
       },
       "post_aac_256k_three_mode_verification": {
-        "lead_off_routed_dbfs": -17.35,
+        "lead_off_routed_dbfs": -17.59,
         "lead_off_raw_dbfs": -16.47,
-        "solo_backing_routed_dbfs": -28.52,
+        "solo_backing_routed_dbfs": -39.9,
         "solo_backing_raw_dbfs": -21.81,
-        "routed_lead_dbfs": -19.97,
+        "routed_lead_dbfs": -19.38,
         "raw_lead_dbfs": -24.24,
         "full_mix_routed_dbfs": -15.27,
         "full_mix_vs_raw_max_residual": 0.27421508729457855,
@@ -501,15 +531,6 @@
           "wav_minus_raw_db": 0.0
         },
         {
-          "label": "P21_poly",
-          "start_s": 136.16,
-          "end_s": 140.6,
-          "raw_backing_dbfs": -16.24,
-          "routed_wav_backing_dbfs": -16.24,
-          "routed_aac_backing_dbfs": -16.25,
-          "wav_minus_raw_db": 0.0
-        },
-        {
           "label": "P29_harm",
           "start_s": 207.0,
           "end_s": 211.2,
@@ -526,18 +547,9 @@
           "routed_wav_backing_dbfs": -28.34,
           "routed_aac_backing_dbfs": -28.34,
           "wav_minus_raw_db": 0.0
-        },
-        {
-          "label": "P38_poly",
-          "start_s": 256.38,
-          "end_s": 262.36,
-          "raw_backing_dbfs": -17.2,
-          "routed_wav_backing_dbfs": -17.2,
-          "routed_aac_backing_dbfs": -17.21,
-          "wav_minus_raw_db": 0.0
         }
       ],
-      "local_preview_media_dir": "/tmp/norae_local_preview_media/eyes-on-me"
+      "local_preview_media_dir": "/tmp/norae_local_preview_media/rooms/eyes-on-me"
     },
     {
       "slug": "drinking-age",
@@ -545,10 +557,10 @@
       "alignment_file_sha256_unchanged": "6d3f4031c01655988486d82bcdc4d23a9774ff9697fbc0333c325641eb3a886d",
       "manifest": {
         "schema_version": "phase70_stem_routing_manifest.v1",
-        "manifest_id": "v70_e5db14e819e6fc89",
-        "created_at_utc": "2026-12-18T23:31:45Z",
+        "manifest_id": "v70_827313273c816238",
+        "created_at_utc": "2026-12-19T00:22:19Z",
         "song_name": "Cameron Winter - Drinking Age",
-        "router_code_sha256": "405c879ac96f48c6272741a6778a6fb91e12829a94ac7857132be13ff20f1be9",
+        "router_code_sha256": "7665ef2b2a0dad8a518ae4da6fbfef50b4d891a1efa09ff05e3e7d157c880b87",
         "alignment_timings_sha256": "7e0e486a61e4dbc3d695ec82503a29ec5cca0449de44e4464b084810666de4f2",
         "role_map_sha256": "b4a59645ac61259c295d2d9c73dff59a01fdb20dd619fb8634c08958f13e97d2",
         "audio_route_overrides_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -561,12 +573,12 @@
         "raw_lead_sha256": "7c7835666361324b6d4ef8687ed5348b13afd6045541253b5dfeeb963bf79cab",
         "raw_backing_path": "/Users/aseo/deepcuts/Cameron Winter - Drinking Age/stems/backing.wav",
         "raw_backing_sha256": "73a806cf65352147167cf1ec2bc0158e648049e843ebc87ad1b014ef3e354d94",
-        "routed_lead_path": "/Users/aseo/deepcuts/Cameron Winter - Drinking Age/stems/routing_versions/v70_e5db14e819e6fc89/routed_lead.wav",
+        "routed_lead_path": "/Users/aseo/deepcuts/Cameron Winter - Drinking Age/stems/routing_versions/v70_827313273c816238/routed_lead.wav",
         "routed_lead_sha256": "6da529e6f39e6139211d9f54b8db1545600903d475c343fcf3b5bd126dbba6cc",
-        "routed_backing_path": "/Users/aseo/deepcuts/Cameron Winter - Drinking Age/stems/routing_versions/v70_e5db14e819e6fc89/routed_backing.wav",
+        "routed_backing_path": "/Users/aseo/deepcuts/Cameron Winter - Drinking Age/stems/routing_versions/v70_827313273c816238/routed_backing.wav",
         "routed_backing_sha256": "2b7ad93e42d8bc9e3e824eb59c0855ed237033fd78dba5b49144381caf809de7",
-        "previous_manifest_id": null,
-        "rollback_target": "raw",
+        "previous_manifest_id": "v70_e5db14e819e6fc89",
+        "rollback_target": "v70_e5db14e819e6fc89",
         "three_mode_verification": {
           "lead_off_routed_dbfs": -16.45,
           "lead_off_raw_dbfs": -16.45,
@@ -595,7 +607,7 @@
         "full_mix_vs_raw_residual_dbfs": -17.53
       },
       "protected_response_and_harmony_checks": [],
-      "local_preview_media_dir": "/tmp/norae_local_preview_media/drinking-age"
+      "local_preview_media_dir": "/tmp/norae_local_preview_media/rooms/drinking-age"
     }
   ]
 }

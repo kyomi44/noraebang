@@ -259,3 +259,37 @@ def test_same_window_id_wrong_cache_binding_is_never_evidence() -> None:
 
     assert run([]) == (2.0, 1)
     assert run([stale]) == (2.0, 1)
+
+
+def test_silence_coasting_f0_and_inflated_breath_floor_do_not_block_unison_bleed_transfer() -> None:
+    """Eyes On Me P03 & P24 regression:
+    - P03: active unison vocal [1.0-3.2s] followed by lead stem dropping to -48 dBFS silence
+      [3.2-4.2s] while SwiftF0 coasts at 67.0 MIDI and backing sings 71.5 MIDI at -12 dBFS.
+      Phantom <-40 dBFS coasting frames must not count as two-voice polyphonic harmony.
+    - P24: loud misplaced lead elsewhere inflates `back_profile.breath_floor_db` to -32 dB;
+      a -35 dB unison bleed phrase must still retain valid `f0_coverage` and transfer cleanly.
+    """
+    lead_p = _make_synthetic_profile(9.0)
+    back_p = _make_synthetic_profile(9.0)
+    back_p.breath_floor_db = -32.0
+
+    # P03 archetype: unison at -18.5/-20.5 dB [1.0-3.5s], then lead drops to -48 dB while F0 coasts [3.5-4.2s]
+    _paint_voiced_span(lead_p, 1.0, 3.5, db=-18.5, midi=62.0, active_chars="wheneversaidmy")
+    _paint_voiced_span(back_p, 1.0, 3.5, db=-20.5, midi=62.0, active_chars="wheneversaidmy")
+    _paint_voiced_span(lead_p, 3.5, 4.2, db=-48.0, midi=67.0, active_chars="")
+    _paint_voiced_span(back_p, 3.5, 4.2, db=-15.5, midi=71.5, active_chars="words")
+
+    # P24 archetype: -16 dB lead + -35 dB unison backing bleed under inflated -32 dB breath floor
+    _paint_voiced_span(lead_p, 5.0, 7.5, db=-16.0, midi=64.0, active_chars="nodreamer")
+    _paint_voiced_span(back_p, 5.0, 7.5, db=-35.0, midi=64.0, active_chars="nodreamer")
+
+    lines = [
+        Line(words=[_word("Whenever said my words", 1.0, 4.2, role=None)]),
+        Line(words=[_word("no dreamer", 5.0, 7.5, role="lead")]),
+    ]
+    plan = r.plan_bidirectional_stem_routing(lines, lead_p, back_p)
+    assert plan[0].evidence.joint_harmony_frames == 0
+    assert plan[0].action == "transfer_back_to_lead"
+    assert plan[1].evidence.f0_coverage >= 0.90
+    assert plan[1].action == "transfer_back_to_lead"
+
