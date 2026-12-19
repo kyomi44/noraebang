@@ -292,4 +292,3 @@ def test_silence_coasting_f0_and_inflated_breath_floor_do_not_block_unison_bleed
     assert plan[0].action == "transfer_back_to_lead"
     assert plan[1].evidence.f0_coverage >= 0.90
     assert plan[1].action == "transfer_back_to_lead"
-

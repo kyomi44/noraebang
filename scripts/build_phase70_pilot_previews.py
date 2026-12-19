@@ -150,9 +150,7 @@ def main() -> None:
             w.role = "lead"
     eyes_probe_decs = plan_bidirectional_stem_routing(eyes_lead_probe.lines, eyes_lp, eyes_bp)
     eyes_overrides: dict[int, AudioRoute] = {
-        d.line_index: "sing"
-        for d in eyes_probe_decs
-        if d.action == "transfer_back_to_lead"
+        d.line_index: "sing" for d in eyes_probe_decs if d.action == "transfer_back_to_lead"
     }
 
     pilot_specs: list[dict[str, Any]] = [
