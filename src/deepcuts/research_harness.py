@@ -160,8 +160,191 @@ def compute_token_parity_mask_sha256(
 
 
 # ==============================================================================
-# 1. Single Authoritative Evaluation Scorer &Matched-Protocol Verifier
+# 1. Single Authoritative Evaluation Scorer & North Star Song-Level Scoreboard
 # ==============================================================================
+
+
+@dataclass(frozen=True)
+class SongZeroCorrectionGate:
+    """Criteria for a song requiring ZERO human timing or lyric corrections on first attempt (NS-1).
+
+    Calibrated on Norae ear-verify sign-off locks (#10-#17) per `AGENTS.md`:
+    - `max_onset_error_ms`: 160.0 ms (onset misses > 160 ms register as TOO_FAST / TOO_SLOW)
+    - `max_release_error_ms`: 240.0 ms (release misses > 240 ms register as SHORTER / LONGER)
+    - `require_full_lyric_coverage`: True (0 missing or mismatched reference words — NS-2)
+    - `require_zero_lane_overlaps`: True (0 intra-lane lead or backing collisions)
+    """
+
+    max_onset_error_ms: float = 160.0
+    max_release_error_ms: float = 240.0
+    require_full_lyric_coverage: bool = True
+    require_zero_lane_overlaps: bool = True
+
+
+def score_north_star_song_level_metrics(
+    preds_by_song: dict[str, list[Line]],
+    clips_by_song: dict[str, dict[str, Any]],
+    *,
+    gate: SongZeroCorrectionGate = SongZeroCorrectionGate(),
+    control_preds_by_song: dict[str, list[Line]] | None = None,
+) -> dict[str, Any]:
+    """Compute the 4 North Star song-level metrics (`AGENTS.md` §2) in priority order:
+    1. Songs requiring zero timing corrections on first attempt (`zero_correction_songs` -> 100%)
+    2. Missing or incorrectly transcribed lyrics (`missing_or_unmatched_words` -> 0)
+    3. Catastrophic timing errors >1s (`catastrophic_words_gt_1s` -> 0)
+    4. Correction workload driving human verification time (`total_words_requiring_correction` -> 0)
+    """
+
+    def _eval_one_song(
+        pred_lns: list[Line], ver_lns: list[Line]
+    ) -> tuple[dict[str, Any], list[bool]]:
+        lo, bo = count_dual_lane_overlaps(pred_lns)
+        ref_words = sum(len(vln.words) for vln in ver_lns)
+        matched_w = 0
+        unmatched_w = 0
+        onset_misses = 0
+        release_misses = 0
+        cat_words = 0
+        strict_100_fail_words = 0
+        corr_words = 0
+        corr_lines = 0
+        max_on_ms = 0.0
+        max_re_ms = 0.0
+        word_needs_corr_flags: list[bool] = []
+
+        for pln, vln in zip(pred_lns, ver_lns, strict=True):
+            if not lines_have_token_parity(pln, vln):
+                nw = len(vln.words)
+                unmatched_w += nw
+                corr_words += nw
+                if nw > 0:
+                    corr_lines += 1
+                word_needs_corr_flags.extend([True] * nw)
+                continue
+
+            line_bad = False
+            for pw, vw in zip(pln.words, vln.words, strict=True):
+                matched_w += 1
+                gs, ge = float(vw.start or 0.0), float(vw.end or 0.0)
+                eo = round(abs(float(pw.start) - gs) * 1000.0, 3) if pw.start is not None else 1e9
+                er = round(abs(float(pw.end) - ge) * 1000.0, 3) if pw.end is not None else 1e9
+                max_on_ms = max(max_on_ms, eo)
+                max_re_ms = max(max_re_ms, er)
+                bad_on = eo > gate.max_onset_error_ms
+                bad_re = er > gate.max_release_error_ms
+                if bad_on:
+                    onset_misses += 1
+                if bad_re:
+                    release_misses += 1
+                if eo > 1000.0 or er > 1000.0:
+                    cat_words += 1
+                if eo > 100.0 or er > 100.0:
+                    strict_100_fail_words += 1
+                needs_corr = bad_on or bad_re
+                word_needs_corr_flags.append(needs_corr)
+                if needs_corr:
+                    corr_words += 1
+                    line_bad = True
+            if line_bad:
+                corr_lines += 1
+
+        coverage_ok = (not gate.require_full_lyric_coverage) or (unmatched_w == 0)
+        overlaps_ok = (not gate.require_zero_lane_overlaps) or (lo == 0 and bo == 0)
+        is_lock = coverage_ok and overlaps_ok and corr_words == 0 and ref_words > 0
+        is_strict_100 = (
+            unmatched_w == 0
+            and lo == 0
+            and bo == 0
+            and strict_100_fail_words == 0
+            and ref_words > 0
+        )
+        is_near_lock_le2 = coverage_ok and overlaps_ok and corr_words <= 2 and cat_words == 0
+
+        return (
+            {
+                "zero_correction_lock": is_lock,
+                "strict_100ms_perfect_song": is_strict_100,
+                "near_lock_le2_corrections": is_near_lock_le2,
+                "zero_catastrophic_errors": cat_words == 0,
+                "reference_words": ref_words,
+                "matched_words": matched_w,
+                "missing_or_unmatched_words": unmatched_w,
+                "words_requiring_correction": corr_words,
+                "lines_requiring_correction": corr_lines,
+                "onset_misses_gt_gate": onset_misses,
+                "release_misses_gt_gate": release_misses,
+                "catastrophic_words_gt_1s": cat_words,
+                "max_onset_error_ms": round(max_on_ms, 2) if max_on_ms < 1e8 else None,
+                "max_release_error_ms": round(max_re_ms, 2) if max_re_ms < 1e8 else None,
+                "lead_lane_overlaps": lo,
+                "backing_lane_overlaps": bo,
+            },
+            word_needs_corr_flags,
+        )
+
+    ctrl = control_preds_by_song if control_preds_by_song is not None else preds_by_song
+    per_song_ns: dict[str, dict[str, Any]] = {}
+    zero_corr_songs = 0
+    strict_100_songs = 0
+    near_lock_songs = 0
+    zero_cat_songs = 0
+    total_ref_words = 0
+    total_unmatched = 0
+    total_cat_words = 0
+    total_corr_words = 0
+    total_corr_lines = 0
+    locks_gained = locks_lost = 0
+    corr_words_removed = corr_words_created = 0
+
+    for sname in sorted(clips_by_song):
+        if sname not in preds_by_song:
+            raise DeepcutsError(f"North Star scorer missing predictions for song {sname!r}")
+        ver_lns = _verified_lines_from_clip_doc(clips_by_song[sname])
+        a_doc, a_flags = _eval_one_song(preds_by_song[sname], ver_lns)
+        c_doc, c_flags = _eval_one_song(ctrl[sname], ver_lns)
+        per_song_ns[sname] = a_doc
+
+        zero_corr_songs += int(a_doc["zero_correction_lock"])
+        strict_100_songs += int(a_doc["strict_100ms_perfect_song"])
+        near_lock_songs += int(a_doc["near_lock_le2_corrections"])
+        zero_cat_songs += int(a_doc["zero_catastrophic_errors"])
+        total_ref_words += int(a_doc["reference_words"])
+        total_unmatched += int(a_doc["missing_or_unmatched_words"])
+        total_cat_words += int(a_doc["catastrophic_words_gt_1s"])
+        total_corr_words += int(a_doc["words_requiring_correction"])
+        total_corr_lines += int(a_doc["lines_requiring_correction"])
+
+        if a_doc["zero_correction_lock"] and not c_doc["zero_correction_lock"]:
+            locks_gained += 1
+        elif c_doc["zero_correction_lock"] and not a_doc["zero_correction_lock"]:
+            locks_lost += 1
+
+        for af, cf in zip(a_flags, c_flags, strict=True):
+            if cf and not af:
+                corr_words_removed += 1
+            elif af and not cf:
+                corr_words_created += 1
+
+    n_songs = len(clips_by_song)
+    return {
+        "gate": dataclasses.asdict(gate),
+        "song_count": n_songs,
+        "zero_correction_songs": zero_corr_songs,
+        "zero_correction_songs_pct": round(100.0 * zero_corr_songs / max(1, n_songs), 2),
+        "strict_100ms_perfect_songs": strict_100_songs,
+        "near_lock_le2_corrections_songs": near_lock_songs,
+        "songs_with_zero_catastrophic_errors": zero_cat_songs,
+        "reference_words_total": total_ref_words,
+        "missing_or_unmatched_words": total_unmatched,
+        "catastrophic_words_gt_1s": total_cat_words,
+        "total_words_requiring_correction": total_corr_words,
+        "total_lines_requiring_correction": total_corr_lines,
+        "zero_correction_songs_gained": locks_gained,
+        "zero_correction_songs_lost": locks_lost,
+        "correction_words_removed": corr_words_removed,
+        "correction_words_created": corr_words_created,
+        "per_song": per_song_ns,
+    }
 
 
 def score_authoritative_alignment_corpus(
@@ -234,8 +417,26 @@ def score_authoritative_alignment_corpus(
                 sev_rel_removed += int(a_re <= 1000.0 < c_re)
                 sev_rel_created += int(c_re <= 1000.0 < a_re)
 
+    ns = score_north_star_song_level_metrics(
+        preds_by_song,
+        clips_by_song,
+        control_preds_by_song=control_preds_by_song,
+    )
+
     return {
         "song_count": int(sc["song_count"]),
+        "zero_correction_songs": int(ns["zero_correction_songs"]),
+        "zero_correction_songs_pct": float(ns["zero_correction_songs_pct"]),
+        "strict_100ms_perfect_songs": int(ns["strict_100ms_perfect_songs"]),
+        "near_lock_le2_corrections_songs": int(ns["near_lock_le2_corrections_songs"]),
+        "zero_correction_songs_gained": int(ns["zero_correction_songs_gained"]),
+        "zero_correction_songs_lost": int(ns["zero_correction_songs_lost"]),
+        "missing_or_unmatched_words": int(ns["missing_or_unmatched_words"]),
+        "catastrophic_words_gt_1s": int(ns["catastrophic_words_gt_1s"]),
+        "total_words_requiring_correction": int(ns["total_words_requiring_correction"]),
+        "total_lines_requiring_correction": int(ns["total_lines_requiring_correction"]),
+        "correction_words_removed": int(ns["correction_words_removed"]),
+        "correction_words_created": int(ns["correction_words_created"]),
         "matched_words": int(sc["matched_words"]),
         "matched_lines": int(sc["matched_lines"]),
         "scoring_mask_sha256": mask_sha,
@@ -264,6 +465,7 @@ def score_authoritative_alignment_corpus(
         "severe_releases_created": sev_rel_created,
         "lead_lane_overlaps": lead_overlaps,
         "backing_lane_overlaps": back_overlaps,
+        "north_star": ns,
     }
 
 
