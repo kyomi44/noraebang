@@ -181,6 +181,33 @@ class SongZeroCorrectionGate:
     require_zero_lane_overlaps: bool = True
 
 
+SONG_PERFECTION_TIER_KEYS: tuple[str, ...] = (
+    "0_publishable_auto",
+    "1_2_nearly_autonomous",
+    "3_5_light_supervision",
+    "6_10_significant_intervention",
+    "11_plus_pipeline_failure",
+)
+
+
+def classify_song_perfection_tier(corrections_required: int) -> str:
+    """Classify song distance from autonomous perfection into Astra's 5 canonical tiers."""
+    n = max(0, int(corrections_required))
+    if n == 0:
+        return "0_publishable_auto"
+    if n <= 2:
+        return "1_2_nearly_autonomous"
+    if n <= 5:
+        return "3_5_light_supervision"
+    if n <= 10:
+        return "6_10_significant_intervention"
+    return "11_plus_pipeline_failure"
+
+
+def _empty_song_perfection_histogram() -> dict[str, int]:
+    return dict.fromkeys(SONG_PERFECTION_TIER_KEYS, 0)
+
+
 def score_north_star_song_level_metrics(
     preds_by_song: dict[str, list[Line]],
     clips_by_song: dict[str, dict[str, Any]],
@@ -207,10 +234,14 @@ def score_north_star_song_level_metrics(
         cat_words = 0
         strict_100_fail_words = 0
         corr_words = 0
+        matched_timing_corr_words = 0
         corr_lines = 0
+        timing_intervention_clusters = 0
+        transcript_intervention_clusters = 0
         max_on_ms = 0.0
         max_re_ms = 0.0
         word_needs_corr_flags: list[bool] = []
+        in_unmatched_line_run = False
 
         for pln, vln in zip(pred_lns, ver_lns, strict=True):
             if not lines_have_token_parity(pln, vln):
@@ -219,10 +250,15 @@ def score_north_star_song_level_metrics(
                 corr_words += nw
                 if nw > 0:
                     corr_lines += 1
+                    if not in_unmatched_line_run:
+                        transcript_intervention_clusters += 1
+                        in_unmatched_line_run = True
                 word_needs_corr_flags.extend([True] * nw)
                 continue
 
+            in_unmatched_line_run = False
             line_bad = False
+            in_line_cluster = False
             for pw, vw in zip(pln.words, vln.words, strict=True):
                 matched_w += 1
                 gs, ge = float(vw.start or 0.0), float(vw.end or 0.0)
@@ -244,13 +280,21 @@ def score_north_star_song_level_metrics(
                 word_needs_corr_flags.append(needs_corr)
                 if needs_corr:
                     corr_words += 1
+                    matched_timing_corr_words += 1
                     line_bad = True
+                    if not in_line_cluster:
+                        timing_intervention_clusters += 1
+                        in_line_cluster = True
+                else:
+                    in_line_cluster = False
             if line_bad:
                 corr_lines += 1
 
+        total_interventions = timing_intervention_clusters + transcript_intervention_clusters
         coverage_ok = (not gate.require_full_lyric_coverage) or (unmatched_w == 0)
         overlaps_ok = (not gate.require_zero_lane_overlaps) or (lo == 0 and bo == 0)
         is_lock = coverage_ok and overlaps_ok and corr_words == 0 and ref_words > 0
+        is_matched_timing_lock = overlaps_ok and matched_timing_corr_words == 0 and matched_w > 0
         is_strict_100 = (
             unmatched_w == 0
             and lo == 0
@@ -263,13 +307,25 @@ def score_north_star_song_level_metrics(
         return (
             {
                 "zero_correction_lock": is_lock,
+                "matched_zero_timing_correction_lock": is_matched_timing_lock,
                 "strict_100ms_perfect_song": is_strict_100,
                 "near_lock_le2_corrections": is_near_lock_le2,
                 "zero_catastrophic_errors": cat_words == 0,
+                "perfection_tier_by_words": classify_song_perfection_tier(corr_words),
+                "perfection_tier_by_timing_only_words": classify_song_perfection_tier(
+                    matched_timing_corr_words
+                ),
+                "perfection_tier_by_interventions": classify_song_perfection_tier(
+                    total_interventions
+                ),
                 "reference_words": ref_words,
                 "matched_words": matched_w,
                 "missing_or_unmatched_words": unmatched_w,
                 "words_requiring_correction": corr_words,
+                "matched_timing_only_correction_words": matched_timing_corr_words,
+                "intervention_clusters_requiring_correction": total_interventions,
+                "timing_intervention_clusters": timing_intervention_clusters,
+                "transcript_intervention_clusters": transcript_intervention_clusters,
                 "lines_requiring_correction": corr_lines,
                 "onset_misses_gt_gate": onset_misses,
                 "release_misses_gt_gate": release_misses,
@@ -285,6 +341,7 @@ def score_north_star_song_level_metrics(
     ctrl = control_preds_by_song if control_preds_by_song is not None else preds_by_song
     per_song_ns: dict[str, dict[str, Any]] = {}
     zero_corr_songs = 0
+    matched_zero_timing_songs = 0
     strict_100_songs = 0
     near_lock_songs = 0
     zero_cat_songs = 0
@@ -292,9 +349,14 @@ def score_north_star_song_level_metrics(
     total_unmatched = 0
     total_cat_words = 0
     total_corr_words = 0
+    total_matched_timing_corr_words = 0
+    total_interventions = 0
     total_corr_lines = 0
     locks_gained = locks_lost = 0
     corr_words_removed = corr_words_created = 0
+    tiers_by_words = _empty_song_perfection_histogram()
+    tiers_by_timing_words = _empty_song_perfection_histogram()
+    tiers_by_interventions = _empty_song_perfection_histogram()
 
     for sname in sorted(clips_by_song):
         if sname not in preds_by_song:
@@ -305,6 +367,7 @@ def score_north_star_song_level_metrics(
         per_song_ns[sname] = a_doc
 
         zero_corr_songs += int(a_doc["zero_correction_lock"])
+        matched_zero_timing_songs += int(a_doc["matched_zero_timing_correction_lock"])
         strict_100_songs += int(a_doc["strict_100ms_perfect_song"])
         near_lock_songs += int(a_doc["near_lock_le2_corrections"])
         zero_cat_songs += int(a_doc["zero_catastrophic_errors"])
@@ -312,7 +375,12 @@ def score_north_star_song_level_metrics(
         total_unmatched += int(a_doc["missing_or_unmatched_words"])
         total_cat_words += int(a_doc["catastrophic_words_gt_1s"])
         total_corr_words += int(a_doc["words_requiring_correction"])
+        total_matched_timing_corr_words += int(a_doc["matched_timing_only_correction_words"])
+        total_interventions += int(a_doc["intervention_clusters_requiring_correction"])
         total_corr_lines += int(a_doc["lines_requiring_correction"])
+        tiers_by_words[str(a_doc["perfection_tier_by_words"])] += 1
+        tiers_by_timing_words[str(a_doc["perfection_tier_by_timing_only_words"])] += 1
+        tiers_by_interventions[str(a_doc["perfection_tier_by_interventions"])] += 1
 
         if a_doc["zero_correction_lock"] and not c_doc["zero_correction_lock"]:
             locks_gained += 1
@@ -331,13 +399,19 @@ def score_north_star_song_level_metrics(
         "song_count": n_songs,
         "zero_correction_songs": zero_corr_songs,
         "zero_correction_songs_pct": round(100.0 * zero_corr_songs / max(1, n_songs), 2),
+        "matched_zero_timing_correction_songs": matched_zero_timing_songs,
         "strict_100ms_perfect_songs": strict_100_songs,
         "near_lock_le2_corrections_songs": near_lock_songs,
         "songs_with_zero_catastrophic_errors": zero_cat_songs,
+        "song_perfection_tiers_by_words": tiers_by_words,
+        "song_perfection_tiers_by_timing_only_words": tiers_by_timing_words,
+        "song_perfection_tiers_by_interventions": tiers_by_interventions,
         "reference_words_total": total_ref_words,
         "missing_or_unmatched_words": total_unmatched,
         "catastrophic_words_gt_1s": total_cat_words,
         "total_words_requiring_correction": total_corr_words,
+        "total_matched_timing_only_correction_words": total_matched_timing_corr_words,
+        "total_intervention_clusters_requiring_correction": total_interventions,
         "total_lines_requiring_correction": total_corr_lines,
         "zero_correction_songs_gained": locks_gained,
         "zero_correction_songs_lost": locks_lost,
@@ -427,13 +501,27 @@ def score_authoritative_alignment_corpus(
         "song_count": int(sc["song_count"]),
         "zero_correction_songs": int(ns["zero_correction_songs"]),
         "zero_correction_songs_pct": float(ns["zero_correction_songs_pct"]),
+        "matched_zero_timing_correction_songs": int(ns["matched_zero_timing_correction_songs"]),
         "strict_100ms_perfect_songs": int(ns["strict_100ms_perfect_songs"]),
         "near_lock_le2_corrections_songs": int(ns["near_lock_le2_corrections_songs"]),
+        "song_perfection_tiers_by_words": dict(ns["song_perfection_tiers_by_words"]),
+        "song_perfection_tiers_by_timing_only_words": dict(
+            ns["song_perfection_tiers_by_timing_only_words"]
+        ),
+        "song_perfection_tiers_by_interventions": dict(
+            ns["song_perfection_tiers_by_interventions"]
+        ),
         "zero_correction_songs_gained": int(ns["zero_correction_songs_gained"]),
         "zero_correction_songs_lost": int(ns["zero_correction_songs_lost"]),
         "missing_or_unmatched_words": int(ns["missing_or_unmatched_words"]),
         "catastrophic_words_gt_1s": int(ns["catastrophic_words_gt_1s"]),
         "total_words_requiring_correction": int(ns["total_words_requiring_correction"]),
+        "total_matched_timing_only_correction_words": int(
+            ns["total_matched_timing_only_correction_words"]
+        ),
+        "total_intervention_clusters_requiring_correction": int(
+            ns["total_intervention_clusters_requiring_correction"]
+        ),
         "total_lines_requiring_correction": int(ns["total_lines_requiring_correction"]),
         "correction_words_removed": int(ns["correction_words_removed"]),
         "correction_words_created": int(ns["correction_words_created"]),
