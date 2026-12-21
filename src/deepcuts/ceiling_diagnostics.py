@@ -28,6 +28,7 @@ import math
 from typing import Any
 
 from deepcuts.corrections import _verified_lines_from_clip_doc, lines_have_token_parity
+from deepcuts.dual_lane import infer_structural_parenthetical_mask
 from deepcuts.errors import DeepcutsError
 from deepcuts.models import Line
 from deepcuts.research_harness import (
@@ -35,6 +36,37 @@ from deepcuts.research_harness import (
     _empty_song_perfection_histogram,
     classify_song_perfection_tier,
 )
+
+
+def _best_monotone_lane_path_hits(
+    lane_items: list[tuple[tuple[float, float] | None, set[tuple[float, float]]]],
+    gate: SongZeroCorrectionGate,
+) -> int:
+    """Return maximum zero-edit word hits along a valid non-overlapping 1D lane path."""
+    paths: dict[float, int] = {0.0: 0}
+    for ref_bounds, opts in lane_items:
+        if not opts:
+            continue
+        next_paths: dict[float, int] = {}
+        for start, end in opts:
+            best_prev = max((v for t, v in paths.items() if t <= start + 1e-4), default=-1)
+            if best_prev < 0:
+                continue
+            hit = (
+                int(
+                    round(abs(start - ref_bounds[0]) * 1000.0, 3) <= gate.max_onset_error_ms
+                    and round(abs(end - ref_bounds[1]) * 1000.0, 3) <= gate.max_release_error_ms
+                )
+                if ref_bounds is not None
+                else 0
+            )
+            prev_best_at_end = next_paths.get(end, -1)
+            if best_prev + hit > prev_best_at_end:
+                next_paths[end] = best_prev + hit
+        if not next_paths:
+            return 0
+        paths = next_paths
+    return max(paths.values(), default=0)
 
 
 def compute_four_ceiling_diagnostic(
@@ -58,6 +90,9 @@ def compute_four_ceiling_diagnostic(
     oracle_on_100 = oracle_on_gate = 0
     oracle_rel_100 = oracle_rel_gate = 0
     oracle_zero_edit = 0
+    oracle_legal_recombined_dp = 0
+    oracle_legal_intact_dp = 0
+    oracle_legal_full_coverage_songs = 0
     oracle_cat_on = oracle_cat_rel = 0
 
     # Remaining error decomposition for `actual_preds_by_song`
@@ -94,25 +129,48 @@ def compute_four_ceiling_diagnostic(
         s_matched = 0
         s_oracle_unrecov_words = 0
         s_sel_recov_words = 0
+        lane_recombined: list[list[tuple[tuple[float, float] | None, set[tuple[float, float]]]]] = [
+            [],
+            [],
+        ]
+        lane_intact: list[list[tuple[tuple[float, float] | None, set[tuple[float, float]]]]] = [
+            [],
+            [],
+        ]
 
         for li, (aln, vln) in enumerate(zip(act_lns, ver_lns, strict=True)):
+            speak_mask = infer_structural_parenthetical_mask(aln)
+            if all(speak_mask):
+                speak_mask = [False] * len(speak_mask)
             if not lines_have_token_parity(aln, vln):
+                for wi_u, uw in enumerate(aln.words):
+                    uw_ok = (
+                        uw.start is not None
+                        and uw.end is not None
+                        and math.isfinite(float(uw.start))
+                        and math.isfinite(float(uw.end))
+                        and float(uw.end) > float(uw.start)
+                    )
+                    if uw_ok:
+                        pair_u = {(float(uw.start), float(uw.end))}  # type: ignore[arg-type]
+                        lane_idx = int(speak_mask[wi_u]) if wi_u < len(speak_mask) else 0
+                        lane_recombined[lane_idx].append((None, pair_u))
+                        lane_intact[lane_idx].append((None, pair_u))
                 continue
             s_matched += len(vln.words)
             matched_words += len(vln.words)
 
             for wi, (aw, vw) in enumerate(zip(aln.words, vln.words, strict=True)):
                 gs, ge = float(vw.start or 0.0), float(vw.end or 0.0)
-                a_on = (
-                    round(abs(float(aw.start) - gs) * 1000.0, 3)
-                    if (aw.start is not None and math.isfinite(float(aw.start)))
-                    else 1e9
+                aw_valid = (
+                    aw.start is not None
+                    and aw.end is not None
+                    and math.isfinite(float(aw.start))
+                    and math.isfinite(float(aw.end))
+                    and float(aw.end) > float(aw.start)
                 )
-                a_re = (
-                    round(abs(float(aw.end) - ge) * 1000.0, 3)
-                    if (aw.end is not None and math.isfinite(float(aw.end)))
-                    else 1e9
-                )
+                a_on = round(abs(float(aw.start) - gs) * 1000.0, 3) if aw_valid else 1e9  # type: ignore[arg-type]
+                a_re = round(abs(float(aw.end) - ge) * 1000.0, 3) if aw_valid else 1e9  # type: ignore[arg-type]
 
                 act_on100_ok = a_on <= 100.0
                 act_ongate_ok = a_on <= gate.max_onset_error_ms
@@ -130,33 +188,54 @@ def compute_four_ceiling_diagnostic(
                 best_on_src = "actual"
                 best_re_ms = a_re
                 best_re_src = "actual"
+                intact_pairs: set[tuple[float, float]] = set()
+                if aw_valid:
+                    intact_pairs.add((float(aw.start), float(aw.end)))  # type: ignore[arg-type]
 
                 for arm_name, arm_lns in sorted(arms_map.items()):
-                    if li >= len(arm_lns) or len(arm_lns[li].words) != len(vln.words):
+                    if li >= len(arm_lns) or not lines_have_token_parity(arm_lns[li], vln):
                         continue
                     cw = arm_lns[li].words[wi]
-                    if cw.start is not None and math.isfinite(float(cw.start)):
-                        err_s = round(abs(float(cw.start) - gs) * 1000.0, 3)
-                        if err_s < best_on_ms:
-                            best_on_ms = err_s
-                            best_on_src = arm_name
-                    if cw.end is not None and math.isfinite(float(cw.end)):
-                        err_e = round(abs(float(cw.end) - ge) * 1000.0, 3)
-                        if err_e < best_re_ms:
-                            best_re_ms = err_e
-                            best_re_src = arm_name
+                    cw_valid = (
+                        cw.start is not None
+                        and cw.end is not None
+                        and math.isfinite(float(cw.start))
+                        and math.isfinite(float(cw.end))
+                        and float(cw.end) > float(cw.start)
+                    )
+                    if not cw_valid:
+                        continue
+                    intact_pairs.add((float(cw.start), float(cw.end)))  # type: ignore[arg-type]
+                    err_s = round(abs(float(cw.start) - gs) * 1000.0, 3)  # type: ignore[arg-type]
+                    if err_s < best_on_ms:
+                        best_on_ms = err_s
+                        best_on_src = arm_name
+                    err_e = round(abs(float(cw.end) - ge) * 1000.0, 3)  # type: ignore[arg-type]
+                    if err_e < best_re_ms:
+                        best_re_ms = err_e
+                        best_re_src = arm_name
 
+                cand_starts = {s for s, _ in intact_pairs}
+                cand_ends = {e for _, e in intact_pairs}
                 if (
                     cues is not None
                     and li < len(cues)
                     and wi < len(cues[li])
                     and cues[li][wi] is not None
                     and math.isfinite(float(cues[li][wi]))  # type: ignore[arg-type]
+                    and float(cues[li][wi]) >= 0.0  # type: ignore[arg-type]
                 ):
-                    err_cue = round(abs(float(cues[li][wi]) - gs) * 1000.0, 3)  # type: ignore[arg-type]
+                    cue_v = float(cues[li][wi])  # type: ignore[arg-type]
+                    cand_starts.add(cue_v)
+                    err_cue = round(abs(cue_v - gs) * 1000.0, 3)
                     if err_cue < best_on_ms:
                         best_on_ms = err_cue
                         best_on_src = "verbatim_asr_cue"
+
+                recombined_pairs = {(s, e) for s in cand_starts for e in cand_ends if s < e}
+                lane_idx = int(speak_mask[wi]) if wi < len(speak_mask) else 0
+                lane_recombined[lane_idx].append(((gs, ge), recombined_pairs))
+                lane_intact[lane_idx].append(((gs, ge), intact_pairs))
 
                 onset_winner_counts[best_on_src] = onset_winner_counts.get(best_on_src, 0) + 1
                 release_winner_counts[best_re_src] = release_winner_counts.get(best_re_src, 0) + 1
@@ -200,9 +279,22 @@ def compute_four_ceiling_diagnostic(
                         else:
                             unrecov_both += 1
 
+        s_recomb_dp = sum(
+            _best_monotone_lane_path_hits(ln_items, gate) for ln_items in lane_recombined
+        )
+        s_intact_dp = sum(_best_monotone_lane_path_hits(ln_items, gate) for ln_items in lane_intact)
+        oracle_legal_recombined_dp += s_recomb_dp
+        oracle_legal_intact_dp += s_intact_dp
         if s_matched == s_ref and s_ref > 0:
             complete_transcript_songs += 1
-        or_tier = classify_song_perfection_tier(s_oracle_unrecov_words)
+            if s_recomb_dp == s_ref:
+                oracle_legal_full_coverage_songs += 1
+        eff_unrecov_for_tier = (
+            s_oracle_unrecov_words
+            if (s_matched == s_ref and s_ref > 0)
+            else max(1, s_oracle_unrecov_words + (s_ref - s_matched))
+        )
+        or_tier = classify_song_perfection_tier(eff_unrecov_for_tier)
         oracle_tiers_by_timing_words[or_tier] += 1
         per_song_oracle[sname] = {
             "reference_words": s_ref,
@@ -210,6 +302,8 @@ def compute_four_ceiling_diagnostic(
             "unmatched_words": s_ref - s_matched,
             "selection_recoverable_words": s_sel_recov_words,
             "generation_unrecoverable_words": s_oracle_unrecov_words,
+            "legal_recombined_dp_zero_edit_hits": s_recomb_dp,
+            "legal_intact_dp_zero_edit_hits": s_intact_dp,
             "oracle_timing_perfection_tier": or_tier,
         }
 
@@ -236,6 +330,13 @@ def compute_four_ceiling_diagnostic(
             "oracle_releases_gate_pct": round(100.0 * oracle_rel_gate / denom, 2),
             "oracle_zero_edit_word_hits": oracle_zero_edit,
             "oracle_zero_edit_word_pct": round(100.0 * oracle_zero_edit / denom, 2),
+            "legal_recombined_dp_zero_edit_hits": oracle_legal_recombined_dp,
+            "legal_recombined_dp_zero_edit_pct": round(
+                100.0 * oracle_legal_recombined_dp / denom, 2
+            ),
+            "legal_intact_dp_zero_edit_hits": oracle_legal_intact_dp,
+            "legal_intact_dp_zero_edit_pct": round(100.0 * oracle_legal_intact_dp / denom, 2),
+            "legal_full_coverage_zero_edit_songs": oracle_legal_full_coverage_songs,
             "oracle_catastrophic_onsets_gt_1s": oracle_cat_on,
             "oracle_catastrophic_releases_gt_1s": oracle_cat_rel,
             "oracle_song_perfection_tiers_by_timing_words": oracle_tiers_by_timing_words,

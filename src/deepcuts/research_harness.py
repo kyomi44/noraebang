@@ -32,6 +32,7 @@ import hashlib
 import hmac
 import json
 import marshal
+import math
 import os
 import subprocess
 import sys
@@ -262,8 +263,15 @@ def score_north_star_song_level_metrics(
             for pw, vw in zip(pln.words, vln.words, strict=True):
                 matched_w += 1
                 gs, ge = float(vw.start or 0.0), float(vw.end or 0.0)
-                eo = round(abs(float(pw.start) - gs) * 1000.0, 3) if pw.start is not None else 1e9
-                er = round(abs(float(pw.end) - ge) * 1000.0, 3) if pw.end is not None else 1e9
+                pw_valid = (
+                    pw.start is not None
+                    and pw.end is not None
+                    and math.isfinite(float(pw.start))
+                    and math.isfinite(float(pw.end))
+                    and float(pw.end) > float(pw.start)
+                )
+                eo = round(abs(float(pw.start) - gs) * 1000.0, 3) if pw_valid else 1e9  # type: ignore[arg-type]
+                er = round(abs(float(pw.end) - ge) * 1000.0, 3) if pw_valid else 1e9  # type: ignore[arg-type]
                 max_on_ms = max(max_on_ms, eo)
                 max_re_ms = max(max_re_ms, er)
                 bad_on = eo > gate.max_onset_error_ms
@@ -293,6 +301,12 @@ def score_north_star_song_level_metrics(
         total_interventions = timing_intervention_clusters + transcript_intervention_clusters
         coverage_ok = (not gate.require_full_lyric_coverage) or (unmatched_w == 0)
         overlaps_ok = (not gate.require_zero_lane_overlaps) or (lo == 0 and bo == 0)
+        if not overlaps_ok:
+            overlap_defects = lo + bo
+            corr_words = max(corr_words, overlap_defects)
+            matched_timing_corr_words = max(matched_timing_corr_words, overlap_defects)
+            total_interventions = max(total_interventions, 1)
+            timing_intervention_clusters = max(timing_intervention_clusters, 1)
         is_lock = coverage_ok and overlaps_ok and corr_words == 0 and ref_words > 0
         is_matched_timing_lock = overlaps_ok and matched_timing_corr_words == 0 and matched_w > 0
         is_strict_100 = (
@@ -303,6 +317,19 @@ def score_north_star_song_level_metrics(
             and ref_words > 0
         )
         is_near_lock_le2 = coverage_ok and overlaps_ok and corr_words <= 2 and cat_words == 0
+        eff_words_for_tier = (
+            corr_words if (coverage_ok and overlaps_ok and ref_words > 0) else max(1, corr_words)
+        )
+        eff_timing_for_tier = (
+            matched_timing_corr_words
+            if (overlaps_ok and matched_w > 0)
+            else max(1, matched_timing_corr_words)
+        )
+        eff_interv_for_tier = (
+            total_interventions
+            if (coverage_ok and overlaps_ok and ref_words > 0)
+            else max(1, total_interventions)
+        )
 
         return (
             {
@@ -311,12 +338,12 @@ def score_north_star_song_level_metrics(
                 "strict_100ms_perfect_song": is_strict_100,
                 "near_lock_le2_corrections": is_near_lock_le2,
                 "zero_catastrophic_errors": cat_words == 0,
-                "perfection_tier_by_words": classify_song_perfection_tier(corr_words),
+                "perfection_tier_by_words": classify_song_perfection_tier(eff_words_for_tier),
                 "perfection_tier_by_timing_only_words": classify_song_perfection_tier(
-                    matched_timing_corr_words
+                    eff_timing_for_tier
                 ),
                 "perfection_tier_by_interventions": classify_song_perfection_tier(
-                    total_interventions
+                    eff_interv_for_tier
                 ),
                 "reference_words": ref_words,
                 "matched_words": matched_w,

@@ -165,3 +165,30 @@ def test_singing_ctc_trellis_abstains_on_polyphonic_or_nan_lines() -> None:
     )
     assert generate_singing_ctc_viterbi_line(poly, prof) is None
     assert generate_singing_ctc_viterbi_line(bad_nan, prof) is None
+
+
+def test_singing_ctc_trellis_rejects_unrelated_voiced_pad_and_partial_posteriors() -> None:
+    import math
+
+    p = _make_singing_profile(7.0)
+    _paint_sung_word(p, "stay", 0.5, 0.8, 1.2)
+    _paint_sung_word(p, "x", 1.9, 2.1, 2.85)
+    assert p.ctc_char_log_posteriors is not None
+    c = p.ctc_char_log_posteriors
+    for arr in c.values():
+        arr[:] = [-12.0] * len(arr)
+    for i, ch in enumerate("stay"):
+        c[ch][round(0.5 / p.frame_s) + 3 * i] = -0.01
+    c["_"] = [math.log(1.0 - sum(math.exp(a[j]) for a in c.values())) for j in range(p.num_frames)]
+    p.onset_strength[95] = 0.13
+    line = Line(words=[Word(text="stay", start=0.5, end=1.2)])
+    cand = generate_singing_ctc_viterbi_line(line, p)
+    assert cand is None or (
+        abs(float(cand.words[0].start) - 0.50) <= 0.10
+        and abs(float(cand.words[0].end) - 1.20) <= 0.10
+    )
+
+    p_trunc = _make_singing_profile(5.0)
+    assert p_trunc.ctc_char_log_posteriors is not None
+    p_trunc.ctc_char_log_posteriors["s"] = p_trunc.ctc_char_log_posteriors["s"][:40]
+    assert generate_singing_ctc_viterbi_line(line, p_trunc) is None

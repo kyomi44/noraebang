@@ -115,6 +115,23 @@ def generate_singing_ctc_viterbi_line(
         return None
 
     bfloor = float(profile.breath_floor_db)
+    for req_arr in (
+        profile.eff_db,
+        profile.sbr_weights,
+        profile.f0_voiced,
+        profile.onset_strength,
+        profile.offset_release_score,
+        profile.articulatory_flux,
+        profile.word_changepoint_score,
+        profile.sibilant_ratio,
+        profile.note_step_st,
+    ):
+        if len(req_arr) < f_hi:
+            return None
+    for ch_arr in ctc_map.values():
+        if len(ch_arr) < f_hi:
+            return None
+
     eff_db = np.asarray(profile.eff_db[f_lo:f_hi], dtype=np.float64)
     sbr_w = np.asarray(profile.sbr_weights[f_lo:f_hi], dtype=np.float64)
     harm_raw = getattr(profile, "harmonicity", None)
@@ -373,6 +390,30 @@ def generate_singing_ctc_viterbi_line(
         out_line.words[k].end = we
         out_line.words[k].curve = None
         prev_end_t = we
+
+        # Reject unlexicalized voiced-pad drift: if an alphabetic word moves >250ms away from its
+        # baseline span onto an island with near-zero target CTC posterior (<0.05) while the
+        # baseline neighborhood carried real target character emissions (>=0.18), fail closed.
+        real_chars = [ch for ch in word_chars[k] if ch and ch in ctc_p_mat]
+        b_sk = float(base_line.words[k].start)  # type: ignore[arg-type]
+        b_ek = float(base_line.words[k].end)  # type: ignore[arg-type]
+        if real_chars and (abs(ws - b_sk) > 0.25 or abs(we - b_ek) > 0.35):
+            dec_lo = max(0, active_frames[0] - 1)
+            dec_hi = min(n_win, active_frames[-1] + 2)
+            base_lo = max(0, int(math.floor((b_sk - 0.12) / fs)) - f_lo)
+            base_hi = min(n_win, int(math.ceil((b_ek + 0.12) / fs)) - f_lo)
+            dec_peak = (
+                max(float(np.max(ctc_p_mat[ch][dec_lo:dec_hi])) for ch in real_chars)
+                if dec_hi > dec_lo
+                else 0.0
+            )
+            base_peak = (
+                max(float(np.max(ctc_p_mat[ch][base_lo:base_hi])) for ch in real_chars)
+                if base_hi > base_lo
+                else 0.0
+            )
+            if dec_peak < 0.05 and base_peak >= 0.18:
+                return None
 
     return out_line
 
