@@ -173,18 +173,24 @@ def run_benchmark(*, write_outputs: bool = True) -> dict[str, Any]:
                 elif "has_vad" in d:
                     all_cached_vfs.append((st.st_mtime, VocalFeatures(**d)))
 
-        def _recover_jamendo_from_marshal_cache(sd: Path):
+        def _recover_jamendo_from_marshal_cache(dur: float):
             _ensure_marshal_index_loaded()
-            dur = float(json.loads((sd / "meta.json").read_text("utf-8"))["duration"])
+            tol = 0.02
             mps = sorted(
-                [(mt, p) for mt, p in all_cached_profs if abs(float(p.duration) - dur) < 0.02],
+                [(mt, p) for mt, p in all_cached_profs if abs(float(p.duration) - dur) < tol],
                 key=lambda x: x[0],
             )
+            if not mps:
+                tol = 0.05
+                mps = sorted(
+                    [(mt, p) for mt, p in all_cached_profs if abs(float(p.duration) - dur) < tol],
+                    key=lambda x: x[0],
+                )
             mvfs = sorted(
                 [
                     (mt, v)
                     for mt, v in all_cached_vfs
-                    if abs(float(v.duration) - dur) < 0.02 and not v.has_vad and not v.has_f0
+                    if abs(float(v.duration) - dur) < tol and not v.has_vad and not v.has_f0
                 ],
                 key=lambda x: x[0],
             )
@@ -613,12 +619,23 @@ def run_benchmark(*, write_outputs: bool = True) -> dict[str, Any]:
         sel_54_jam: dict[str, list[Line]] = {}
         j_doc = json.loads(JAMENDO_PRED_PATH.read_text("utf-8"))
         j_lib = JAMENDO_CACHE_DIR / "library"
-        ann_cache = JAMENDO_CACHE_DIR / "eval_word_annotations_readonly"
+        ann_cache = REPO_ROOT / ".cache" / "jamendolyrics_en_word_annotations"
+        ann_cache.mkdir(parents=True, exist_ok=True)
+        for legacy_dir in (
+            JAMENDO_CACHE_DIR / "eval_word_annotations_readonly",
+            JAMENDO_CACHE_DIR / "raw_lyrics",
+        ):
+            if legacy_dir.exists():
+                for src_f in legacy_dir.iterdir():
+                    dst_f = ann_cache / src_f.name
+                    if src_f.is_file() and not dst_f.exists():
+                        dst_f.write_bytes(src_f.read_bytes())
         for stem_id, tr in sorted(j_doc["tracks"].items()):
             artist, title = str(tr["artist"]), str(tr["title"])
             sname = f"{artist} - {title}"
-            sd = _find_jamendo_song_dir(j_lib, artist, title)
-            assert sd is not None
+            sd = (_find_jamendo_song_dir(j_lib, artist, title) if j_lib.exists() else None) or (
+                j_lib / sname
+            )
             if (sd / "stems" / "vocals.wav").exists():
                 prof = p_cache.get_or_extract_label_free_profile(
                     sd, stem_name="vocals.wav", use_f0=True, use_ctc_posteriors=True
@@ -628,7 +645,7 @@ def run_benchmark(*, write_outputs: bool = True) -> dict[str, Any]:
                 afp = compute_song_audio_fingerprint(sd, use_raw_roformer=False)
             else:
                 prof, lp, bp_ctc, bp_no, u_prof, lf, bf, c_spans = (
-                    _recover_jamendo_from_marshal_cache(sd)
+                    _recover_jamendo_from_marshal_cache(float(tr["duration_s"]))
                 )
                 vf_by_path[str(sd / "stems" / "lead.wav")] = lf
                 vf_by_path[str(sd / "stems" / "backing.wav")] = bf

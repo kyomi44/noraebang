@@ -392,6 +392,7 @@ class Pipeline:
                 or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
                 or self.cfg.align.use_phase82a_corroborated_seam_snap
                 or self.cfg.align.use_phase82b_phoneme_melisma_releases
+                or self.cfg.align.use_phase91_learned_refiner
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -420,6 +421,7 @@ class Pipeline:
             or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
             or self.cfg.align.use_phase82a_corroborated_seam_snap
             or self.cfg.align.use_phase82b_phoneme_melisma_releases
+            or self.cfg.align.use_phase91_learned_refiner
             or self.cfg.align.use_all_line_sustained_release_repair
             or self.cfg.align.use_ungated_solo_rescue
             or self.cfg.align.use_phase59_opening_repair
@@ -1046,6 +1048,43 @@ class Pipeline:
                 parts_82.append("b")
             p82_tag = f"+phase82_{''.join(parts_82)}"
 
+        p91_tag = ""
+        p91_res = None
+        if bool(acfg.use_phase91_learned_refiner):
+            from pathlib import Path
+
+            from deepcuts.learned_refiner import (
+                FrozenLearnedRefinerBundle,
+                apply_learned_refiner_to_song,
+            )
+
+            repo_root = Path(__file__).resolve().parents[2]
+            ref_path = Path(acfg.learned_refiner_model)
+            if not ref_path.is_absolute():
+                ref_path = repo_root / ref_path
+            ref_bundle, _ = FrozenLearnedRefinerBundle.load(ref_path)
+            p91_budget_ids = (
+                set(res.p57_bundle.selected_window_ids)
+                | set(res.phase59_selected_window_ids)
+                | set(p621_res.selected_window_ids if p621_res is not None else [])
+            )
+            p91_sel_wins = [
+                w
+                for w in win_cache_by_bind.values()
+                if str(w.get("window_id", "")) in p91_budget_ids
+            ]
+            p91_res = apply_learned_refiner_to_song(
+                final_lines,
+                full_nano_lines,
+                asr_doc,
+                p91_sel_wins,
+                prof,
+                ref_bundle,
+                candidate_windows=cand_wins,
+            )
+            final_lines = p91_res.lines
+            p91_tag = "+phase91_learned"
+
         note = (
             f" + phase59_recipe[sel_p2+dl:{len(res.dual_lane_realigned_backing_lines)}/{len(res.dual_lane_extended_lead_hold_lines)}, "
             f"rel:{len(res.all_line_release_candidates)}, solo:{len(res.solo_rescues)}, "
@@ -1068,6 +1107,11 @@ class Pipeline:
                 f" + phase82[seam:{len(p82_res.seam_and_entrance_edits)}, "
                 f"rel:{len(p82_res.melisma_release_extensions)}]"
             )
+        if p91_res is not None:
+            note += (
+                f" + phase91[on:{len(p91_res.applied_onset_edits)}, "
+                f"rel:{len(p91_res.applied_release_edits)}]"
+            )
 
         uncovered_spans: list[tuple[float, float]] = list(aln.uncovered_vocal_spans or [])
         if stems.vocals.exists():
@@ -1088,7 +1132,7 @@ class Pipeline:
             update={
                 "lines": final_lines,
                 "uncovered_vocal_spans": uncovered_spans,
-                "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1{p621_tag}{p72_tag}{p82_tag}",
+                "aligner": f"{aln.aligner}+cohere_phrase_repair_selective_p2{dl_tag}+phase59_review_v1{p621_tag}{p72_tag}{p82_tag}{p91_tag}",
             }
         )
         return (updated, note)

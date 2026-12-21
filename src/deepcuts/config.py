@@ -189,6 +189,10 @@ class AlignConfig(BaseModel):
     """Phase 8.2A (opt-in challenger for prospective batch #18-#20): Cross-encoder ASR + Nano + Wav2Vec2 CTC corroborated intra-phrase word-seam and line-entrance snap."""
     use_phase82b_phoneme_melisma_releases: bool = False
     """Phase 8.2B (opt-in challenger for prospective batch #18-#20): Phoneme-guarded melisma- and vibrato-aware sustained vowel release extension."""
+    use_phase91_learned_refiner: bool = False
+    """Phase 9.1 (opt-in learned conformal challenger): LOAO-13 dual-head L2 logistic + inner-LOAO conformal boundary and singing-release refiner over Cohere Nano, Verbatim ASR, and Singing-CTC+Pitch Viterbi."""
+    learned_refiner_model: str = "evals/models/phase91_learned_refiner_frozen.json"
+    """Path to the SHA-256-verified FrozenLearnedRefinerBundle JSON used when `use_phase91_learned_refiner=True`."""
 
 
 class DiarizeConfig(BaseModel):
