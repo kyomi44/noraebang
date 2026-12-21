@@ -258,8 +258,40 @@ class Pipeline:
                 return existing
         meta = song.load_meta()
         stem = alignment_stem(stems, self.cfg.align)
-        params = {"align": self.cfg.align.model_dump(mode="json"), "language": meta.language}
-        fp = fingerprint([lyrics.path, stem], params)
+        params: dict[str, object] = {
+            "align": self.cfg.align.model_dump(mode="json"),
+            "language": meta.language,
+        }
+        fp_inputs: list[Path | None] = [lyrics.path, stem]
+        acfg_fp = self.cfg.align
+        if (
+            acfg_fp.use_selector
+            or acfg_fp.use_phrase_repair
+            or acfg_fp.use_dual_lane_alignment
+            or acfg_fp.use_phase59_recipe
+            or acfg_fp.use_phase621_production_recipe
+            or acfg_fp.use_phase91_learned_refiner
+            or acfg_fp.use_phase92_learned_refiner
+        ):
+            repo_root_fp = Path(__file__).resolve().parents[2]
+            if stems.lead and stems.lead.exists():
+                fp_inputs.append(stems.lead)
+            if stems.backing and stems.backing.exists():
+                fp_inputs.append(stems.backing)
+            if acfg_fp.use_selector:
+                sp = Path(acfg_fp.selector_model)
+                fp_inputs.append(sp if sp.is_absolute() else (repo_root_fp / sp))
+            if acfg_fp.use_phase91_learned_refiner:
+                rp91 = Path(acfg_fp.learned_refiner_model)
+                fp_inputs.append(rp91 if rp91.is_absolute() else (repo_root_fp / rp91))
+            if acfg_fp.use_phase92_learned_refiner:
+                rp92 = Path(acfg_fp.phase92_refiner_model)
+                fp_inputs.append(rp92 if rp92.is_absolute() else (repo_root_fp / rp92))
+            if acfg_fp.use_phase91_learned_refiner or acfg_fp.use_phase92_learned_refiner:
+                from deepcuts.learned_refiner import compute_learned_refiner_code_sha256
+
+                params["learned_refiner_code_sha256"] = compute_learned_refiner_code_sha256()
+        fp = fingerprint(fp_inputs, params)
         if not self.forced("align") and song.is_fresh("align", fp) and song.alignment_path.exists():
             aln = song.load_alignment()
             self._done("align", f"{aln.aligner}/{aln.strategy}", cached=True)
@@ -1013,6 +1045,18 @@ class Pipeline:
                 parts_72.append("b")
             p72_tag = f"+phase72_{''.join(parts_72)}"
 
+        if bool(acfg.use_phase92_learned_refiner) and (
+            bool(acfg.use_phase82a_corroborated_seam_snap)
+            or bool(acfg.use_phase82b_phoneme_melisma_releases)
+            or bool(acfg.use_phase91_learned_refiner)
+        ):
+            from deepcuts.errors import DeepcutsError
+
+            raise DeepcutsError(
+                "Phase 9.2 refiner replaces Phase 8.2 / 9.1 directly on top of 7.2A+B; "
+                "do not enable use_phase92_learned_refiner alongside Phase 8.2 or 9.1 flags."
+            )
+
         p82_tag = ""
         p82_res = None
         eff_82a = bool(acfg.use_phase82a_corroborated_seam_snap)
@@ -1085,6 +1129,42 @@ class Pipeline:
             final_lines = p91_res.lines
             p91_tag = "+phase91_learned"
 
+        p92_res = None
+        if bool(acfg.use_phase92_learned_refiner):
+            from pathlib import Path
+
+            from deepcuts.learned_refiner import (
+                FrozenLearnedRefinerBundle,
+                run_canonical_phase92_refinement,
+            )
+
+            repo_root = Path(__file__).resolve().parents[2]
+            ref92_path = Path(acfg.phase92_refiner_model)
+            if not ref92_path.is_absolute():
+                ref92_path = repo_root / ref92_path
+            ref92_bundle, _ = FrozenLearnedRefinerBundle.load(ref92_path)
+            p92_budget_ids = (
+                set(res.p57_bundle.selected_window_ids)
+                | set(res.phase59_selected_window_ids)
+                | set(p621_res.selected_window_ids if p621_res is not None else [])
+            )
+            p92_sel_wins = [
+                w
+                for w in win_cache_by_bind.values()
+                if str(w.get("window_id", "")) in p92_budget_ids
+            ]
+            p92_res = run_canonical_phase92_refinement(
+                final_lines,
+                full_nano_lines,
+                asr_doc,
+                p92_sel_wins,
+                prof,
+                ref92_bundle,
+                candidate_windows=cand_wins,
+            )
+            final_lines = p92_res.lines
+            p91_tag = "+phase92_full_edit_learned"
+
         note = (
             f" + phase59_recipe[sel_p2+dl:{len(res.dual_lane_realigned_backing_lines)}/{len(res.dual_lane_extended_lead_hold_lines)}, "
             f"rel:{len(res.all_line_release_candidates)}, solo:{len(res.solo_rescues)}, "
@@ -1111,6 +1191,12 @@ class Pipeline:
             note += (
                 f" + phase91[on:{len(p91_res.applied_onset_edits)}, "
                 f"rel:{len(p91_res.applied_release_edits)}]"
+            )
+        if p92_res is not None:
+            note += (
+                f" + phase92[on:{len(p92_res.applied_onset_edits)}, "
+                f"rel:{len(p92_res.applied_release_edits)}, "
+                f"sust82b:{p92_res.sustained_release_extensions_count}]"
             )
 
         uncovered_spans: list[tuple[float, float]] = list(aln.uncovered_vocal_spans or [])

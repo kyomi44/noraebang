@@ -1,25 +1,25 @@
-"""Phase 9.1B: Learned Multi-Family Conformal Boundary & Singing-Release Refiner.
+"""Phase 9.1B / 9.2: Empirical Risk-Calibrated Multi-Family Boundary & Singing-Release Refiner.
 
 Replaces hand-crafted scalar threshold cascades (`Phase 8.2`) with a compact, domain-decoupled,
-artist-held-out (`LOAO-13`) dual-head L2-regularized logistic referee + inner-LOAO conformal
-abstention gate (`FrozenLearnedRefinerBundle`):
+artist-held-out (`LOAO-13`) dual-head L2-regularized logistic referee + inner-LOAO empirical
+risk-calibrated abstention gate (`FrozenLearnedRefinerBundle`):
 
 1. **Multi-Family Proposal Pool (0 extra GPU calls):**
-   - **Onset / Sub-Span Proposals:** Full-song `Cohere Nano` sub-spans, selective-budget local
-     windowed `Cohere Nano` sub-spans, unambiguous `Cohere Verbatim ASR` word seams, and Phase 9.1A
-     `SingingCTCTrellis` (`20 ms` `Wav2Vec2 CTC` + `SwiftF0` pitch/harmonicity/breath Viterbi)
-     word seams.
+   - **Surgical & Sub-Span Onset Proposals:** Full-song `Cohere Nano`, selective-budget windowed
+     `Cohere Nano`, unambiguous `Cohere Verbatim ASR` word seams, and Phase 9.1A `SingingCTCTrellis`
+     (`20 ms` `Wav2Vec2 CTC` + `SwiftF0` pitch/harmonicity/breath Viterbi) word seams, with surgical
+     single-word decoupling, baseline release preservation, whole-edit displacement budget, and
+     continuous-silence-crossing protection.
    - **Release Proposals (Both Extensions & Trims):** Phase 9.1A `SingingCTCTrellis` `HOLD -> REST`
-     releases, phoneme-melisma sustained-vowel trajectories, `Cohere Nano` / windowed releases, and
-     acoustic breath-valley / `offset_release_score` trims.
+     releases, phoneme-melisma sustained-vowel trajectories, token-verified `Cohere Nano` releases,
+     and acoustic breath-valley / `offset_release_score` trims.
 
-2. **Dual-Head Conformal Risk Control (Pure NumPy Newton-IRLS):**
-   - Fits a standardized L2-regularized `win_head` (`P(gain)`) and `risk_head` (`P(loss)`) on
-     16 dimensionless, mix-normalized onset contrast features and 15 direction-aligned release
-     contrast features.
-   - Calibrates `(risk_beta, utility_tau, max_risk_cap)` via **inner Leave-One-Artist-Out CV**
-     inside the training folds so neither weights, feature scalers, nor abstention thresholds ever
-     see the held-out artist fold or external Jamendo benchmark.
+2. **Full-Edit Dual-Head Empirical Risk Calibration (Pure NumPy Newton-IRLS):**
+   - Scores every modified boundary in an edit (initiating onset, neighboring onsets, modified word
+     releases, and preceding release trims) during training and risk accounting.
+   - Tunes `(risk_beta, utility_tau, max_risk_cap)` via **inner Leave-One-Artist-Out CV** inside
+     the training folds (empirical out-of-fold risk tuning, not a finite-sample exchangeable
+     conformal bound), defaulting to strict complete abstention when no threshold qualifies.
 
 3. **Strict Domain Decoupling (`AGENTS.md` §4):**
    - All features depend solely on normalized alphabetic characters and acoustic/model trajectories;
@@ -83,6 +83,9 @@ ONSET_FEATURE_NAMES: tuple[str, ...] = (
     "base_breath_starvation",
     "valley_between_depth",
     "attack_flux_delta",
+    "max_any_boundary_shift_log",
+    "multi_word_span_frac",
+    "min_touched_onset_snr",
 )
 
 RELEASE_FEATURE_NAMES: tuple[str, ...] = (
@@ -155,7 +158,9 @@ class DualHeadConformalModel:
             return (empty, empty, empty)
         mu = np.asarray(self.scaler_mean, dtype=np.float64)
         sd = np.asarray(self.scaler_std, dtype=np.float64)
-        z = np.clip((feat_mat - mu) / np.maximum(sd, 1e-6), -6.0, 6.0)
+        d_model = len(mu)
+        x_in = feat_mat[:, :d_model] if feat_mat.shape[1] > d_model else feat_mat
+        z = np.clip((x_in - mu) / np.maximum(sd, 1e-6), -6.0, 6.0)
         w_win = np.asarray(self.win_weights, dtype=np.float64)
         w_risk = np.asarray(self.risk_weights, dtype=np.float64)
         logit_win = np.clip(z @ w_win + float(self.win_bias), -30.0, 30.0)
@@ -164,6 +169,20 @@ class DualHeadConformalModel:
         p_risk = 1.0 / (1.0 + np.exp(-logit_risk))
         utility = p_win - float(self.risk_beta) * p_risk
         return (p_win, p_risk, utility)
+
+
+DualHeadRiskModel = DualHeadConformalModel
+
+
+def compute_learned_refiner_code_sha256() -> str:
+    """Hash `learned_refiner.py`, `singing_ctc_trellis.py`, and `phase82_micro_seams.py`."""
+    pkg = Path(__file__).resolve().parent
+    h = hashlib.sha256()
+    for rel in ("learned_refiner.py", "singing_ctc_trellis.py", "phase82_micro_seams.py"):
+        h.update(f"=== {rel} ===\n".encode())
+        h.update((pkg / rel).read_bytes())
+        h.update(b"\n")
+    return h.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -319,6 +338,105 @@ def _clip(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
+def _max_quiet_run_s(
+    profile: Any,
+    t0: float,
+    t1: float,
+    quiet_thresh_db: float,
+) -> float:
+    """Return longest contiguous run (seconds) with `eff_db <= quiet_thresh_db` inside `[t0, t1]`."""
+    n_f = int(profile.num_frames)
+    fs = float(profile.frame_s)
+    fa = max(0, min(n_f - 1, int(profile.frame_at(min(t0, t1)))))
+    fb = max(fa, min(n_f - 1, int(profile.frame_at(max(t0, t1)))))
+    best_run = cur_run = 0
+    for f in range(fa, fb + 1):
+        if float(profile.eff_db[f]) <= quiet_thresh_db:
+            cur_run += 1
+            if cur_run > best_run:
+                best_run = cur_run
+        else:
+            cur_run = 0
+    return round(best_run * fs, 4)
+
+
+def _within_edit_budget(
+    prop: OnsetSubspanProposal,
+    line: Line,
+    limit_ms: float,
+) -> bool:
+    """Reject the entire proposal when any modified start, end, or prior trim moves > `limit_ms`."""
+
+    def _safe(old: float | None, new: float) -> bool:
+        return (
+            old is not None
+            and math.isfinite(old)
+            and math.isfinite(new)
+            and round(abs(new - old) * 1000.0, 3) <= limit_ms
+        )
+
+    if prop.trim_prev_end_s is not None:
+        i = prop.span_start_idx - 1
+        if i < 0 or not _safe(line.words[i].end, prop.trim_prev_end_s):
+            return False
+    return all(
+        _safe(line.words[k].start, s) and _safe(line.words[k].end, e)
+        for k, s, e in prop.proposed_spans
+    )
+
+
+def _build_surgical_single_word_span(
+    bln: Line,
+    src_ln: Line,
+    wi: int,
+    *,
+    left_line_bound: float,
+    right_line_bound: float,
+) -> tuple[int, int, tuple[tuple[int, float, float], ...], float | None] | None:
+    """Fallback single-word onset adjustment `[wi..wi]` when multi-word expansion causes collateral shift."""
+    m_words = len(bln.words)
+    if len(src_ln.words) != m_words:
+        return None
+    cs_wi = round(float(src_ln.words[wi].start), 3)  # type: ignore[arg-type]
+    left_corridor = (
+        round(float(bln.words[wi - 1].start) + 0.08, 3)  # type: ignore[arg-type]
+        if wi > 0
+        else left_line_bound
+    )
+    eff_line_right = max(right_line_bound, round(float(bln.words[-1].end), 3))  # type: ignore[arg-type]
+    right_corridor = (
+        round(float(bln.words[wi + 1].start) - 0.02, 3)  # type: ignore[arg-type]
+        if (wi + 1 < m_words)
+        else eff_line_right
+    )
+    if cs_wi < left_corridor - 1e-6 or cs_wi + 0.08 > right_corridor + 1e-6:
+        return None
+
+    b_wi_s = round(float(bln.words[wi].start), 3)  # type: ignore[arg-type]
+    b_wi_e = round(float(bln.words[wi].end), 3)  # type: ignore[arg-type]
+    b_dur = max(0.08, round(b_wi_e - b_wi_s, 3))
+    src_wi_e = round(float(src_ln.words[wi].end), 3)  # type: ignore[arg-type]
+    if cs_wi >= b_wi_s - 0.08 and cs_wi + 0.06 <= b_wi_e <= right_corridor + 1e-6:
+        ke_wi = b_wi_e
+    else:
+        ke_wi = round(
+            min(right_corridor, max(cs_wi + 0.08, min(src_wi_e, cs_wi + b_dur + 0.25))),
+            3,
+        )
+    if round(ke_wi - cs_wi, 4) < 0.05:
+        return None
+
+    trim_p_single: float | None = None
+    if wi > 0:
+        prev_orig_e = round(float(bln.words[wi - 1].end), 3)  # type: ignore[arg-type]
+        if prev_orig_e > cs_wi - 0.01 + 1e-6:
+            trimmed_e = round(cs_wi - 0.02, 3)
+            if round(trimmed_e - float(bln.words[wi - 1].start), 4) < 0.05:  # type: ignore[arg-type]
+                return None
+            trim_p_single = trimmed_e
+    return (wi, wi, ((wi, cs_wi, ke_wi),), trim_p_single)
+
+
 def _build_subspan_from_source_line(
     bln: Line,
     src_ln: Line,
@@ -327,10 +445,14 @@ def _build_subspan_from_source_line(
     left_line_bound: float,
     right_line_bound: float,
 ) -> tuple[int, int, tuple[tuple[int, float, float], ...], float | None] | None:
-    """Construct a valid, non-overlapping sub-span `[wa..wb]` from `src_ln` around word `wi`."""
+    """Construct a phrase-coherent sub-span `[wa..wb]` from `src_ln` around word `wi`,
+    preserving held baseline endings (`ke = max(ke, b_k_e)` when `src_ln` truncated early)
+    without allowing `> 1.0s` uncorroborated single-word end stretches.
+    """
     m_words = len(bln.words)
     if len(src_ln.words) != m_words:
         return None
+
     wa = wb = wi
     while (
         wb + 1 < m_words
@@ -342,6 +464,7 @@ def _build_subspan_from_source_line(
     ):
         wa -= 1
 
+    eff_line_right = max(right_line_bound, round(float(bln.words[-1].end), 3))  # type: ignore[arg-type]
     left_bound = (
         (float(bln.words[wa - 1].start) + 0.06)  # type: ignore[arg-type]
         if wa > 0
@@ -350,7 +473,7 @@ def _build_subspan_from_source_line(
     right_bound = (
         (float(bln.words[wb + 1].start) - 0.02)  # type: ignore[arg-type]
         if (wb + 1 < m_words)
-        else right_line_bound
+        else eff_line_right
     )
 
     prop: list[tuple[int, float, float]] = []
@@ -362,10 +485,13 @@ def _build_subspan_from_source_line(
         next_ks_cap = (
             round(float(src_ln.words[k + 1].start) - 0.02, 3)  # type: ignore[arg-type]
             if k < wb
-            else round(right_line_bound if k == m_words - 1 else right_bound, 3)
+            else round(right_bound, 3)
         )
         if b_k_e >= ks + 0.08 and b_k_e <= next_ks_cap + 1e-6:
-            ke = max(ke, b_k_e)
+            # Preserve baseline hold if src_ln truncated early (`ke < b_k_e`), while rejecting
+            # wild >0.95s raw speech-aligner end stretches over an already-valid baseline ending
+            if ke < b_k_e or ke > b_k_e + 0.95:
+                ke = b_k_e
         elif k == wb and ke > right_bound and ks + 0.08 <= right_bound + 1e-6:
             ke = round(right_bound, 3)
         if ks < prev_t - 1e-6 or ke > right_bound + 1e-6 or round(ke - ks, 4) < 0.05:
@@ -395,8 +521,9 @@ def extract_song_onset_proposals(
     candidate_windows: list[dict[str, Any]] | None = None,
     precomputed_viterbi_base: list[Line] | None = None,
     precomputed_viterbi_nano: list[Line] | None = None,
+    max_boundary_shift_ms: float | None = 1000.0,
 ) -> list[OnsetSubspanProposal]:
-    """Extract candidate onset / sub-span proposals with 16 domain-invariant features."""
+    """Extract candidate onset / sub-span proposals with 19 domain-invariant whole-edit features."""
     if not base_lines or len(base_lines) != len(full_nano_lines) or profile is None:
         return []
     dur_total = float(profile.duration)
@@ -522,6 +649,16 @@ def extract_song_onset_proposals(
                 )
                 if built is not None:
                     raw_cands.append((src_nm, built[0], built[1], built[2], built[3], cs_val))
+                    if built[0] != wi or built[1] != wi:
+                        surg = _build_surgical_single_word_span(
+                            bln,
+                            src_ln,
+                            wi,
+                            left_line_bound=left_line_bound,
+                            right_line_bound=right_line_bound,
+                        )
+                        if surg is not None:
+                            raw_cands.append((src_nm, surg[0], surg[1], surg[2], surg[3], cs_val))
 
             # Single-seam cue proposal
             if cue is not None and 0.11 <= abs(cue - bs) <= 1.25:
@@ -589,18 +726,75 @@ def extract_song_onset_proposals(
                                 round(vs, 3),
                             )
                         )
+                        if built_v[0] != wi or built_v[1] != wi:
+                            surg_v = _build_surgical_single_word_span(
+                                bln,
+                                vln_best,
+                                wi,
+                                left_line_bound=left_line_bound,
+                                right_line_bound=right_line_bound,
+                            )
+                            if surg_v is not None:
+                                raw_cands.append(
+                                    (
+                                        "singing_viterbi",
+                                        surg_v[0],
+                                        surg_v[1],
+                                        surg_v[2],
+                                        surg_v[3],
+                                        round(vs, 3),
+                                    )
+                                )
 
-            seen_starts: list[float] = []
+            seen_sigs: set[tuple[tuple[int, float, float], ...]] = set()
             for src_nm, wa, wb, prop, trim_p, cs in raw_cands:
-                if any(abs(cs - prev_cs) <= 0.025 for prev_cs in seen_starts):
+                span_sig = tuple((k, round(ks, 2), round(ke, 2)) for k, ks, ke in prop)
+                if span_sig in seen_sigs:
                     continue
-                seen_starts.append(cs)
+                seen_sigs.add(span_sig)
 
                 fb = min(n_f - 1, max(0, int(profile.frame_at(bs))))
                 fc = min(n_f - 1, max(0, int(profile.frame_at(cs))))
                 db_b = max(profile.eff_db[max(0, fb - 1) : min(n_f, fb + 2)])
                 db_c = max(profile.eff_db[max(0, fc - 1) : min(n_f, fc + 2)])
                 if db_c < bfloor + 3.5:
+                    continue
+
+                # Whole-edit neighbor acoustic floor, silence-crossing, and displacement checks
+                all_shifts_s: list[float] = []
+                min_touched_snr = 2.0
+                unsafe_neighbor = False
+                for k_idx, ks_val, ke_val in prop:
+                    old_ks = float(bln.words[k_idx].start)  # type: ignore[arg-type]
+                    old_ke = float(bln.words[k_idx].end)  # type: ignore[arg-type]
+                    d_ks = abs(ks_val - old_ks)
+                    d_ke = abs(ke_val - old_ke)
+                    all_shifts_s.extend([d_ks, d_ke])
+                    fk_c = min(n_f - 1, max(0, int(profile.frame_at(ks_val))))
+                    db_kc = max(profile.eff_db[max(0, fk_c - 1) : min(n_f, fk_c + 2)])
+                    if db_kc < bfloor + 3.5:
+                        unsafe_neighbor = True
+                        break
+                    min_touched_snr = min(
+                        min_touched_snr,
+                        _clip((db_kc - (bfloor + 3.5)) / 8.0, -1.0, 2.0),
+                    )
+                    if (
+                        k_idx != wi
+                        and d_ks > 0.12
+                        and _max_quiet_run_s(profile, old_ks, ks_val, bfloor + 3.5) >= 0.30
+                    ):
+                        unsafe_neighbor = True
+                        break
+                if trim_p is not None and wa > 0:
+                    all_shifts_s.append(abs(trim_p - float(bln.words[wa - 1].end)))  # type: ignore[arg-type]
+                max_any_shift_s = max(all_shifts_s, default=abs(cs - bs))
+                if unsafe_neighbor:
+                    continue
+                if (
+                    max_boundary_shift_ms is not None
+                    and round(max_any_shift_s * 1000.0, 3) > max_boundary_shift_ms
+                ):
                     continue
 
                 f_lo, f_hi = min(fb, fc), max(fb, fc)
@@ -687,6 +881,9 @@ def extract_song_onset_proposals(
                     round(_clip(((bfloor + 6.0) - db_b) / 8.0, -1.0, 1.5), 5),
                     round(_clip(((bfloor + 4.0) - min_btw) / 8.0, -1.0, 1.5), 5),
                     round(0.65 * (ons_c - ons_b) + 0.35 * (flux_c - flux_b), 5),
+                    round(math.log1p(max_any_shift_s * 4.0), 5),
+                    round((wb - wa) / max(1, m_words - 1), 5),
+                    round(min_touched_snr, 5),
                 )
                 proposals.append(
                     OnsetSubspanProposal(
@@ -713,6 +910,7 @@ def extract_song_release_proposals(
     profile: Any | None,
     *,
     precomputed_viterbi_lines: list[Line] | None = None,
+    max_release_shift_s: float = 1.00,
 ) -> list[ReleaseBoundaryProposal]:
     """Extract candidate release extensions & trims with 15 direction-aligned acoustic features."""
     if not lines or profile is None:
@@ -755,7 +953,14 @@ def extract_song_release_proposals(
         if not ln.words or _is_polyphonic_line(ln):
             continue
         m_words = len(ln.words)
-        nln = full_nano_lines[li] if li < len(full_nano_lines) else None
+        nln = (
+            full_nano_lines[li]
+            if (
+                li < len(full_nano_lines)
+                and _lines_have_valid_matching_words(ln, full_nano_lines[li], dur_total)
+            )
+            else None
+        )
         mln = mel_lines[li]
         vln = vit_lines[li]
 
@@ -768,7 +973,7 @@ def extract_song_release_proposals(
                 lines, li, wi, dur_total, fallback_on_corrupt_neighbor=be
             )
             min_allowed_e = round(s0 + 0.06, 3)
-            max_allowed_e = round(min(dur_total, next_w_s - 0.02, be + 2.50), 3)
+            max_allowed_e = round(min(dur_total, next_w_s - 0.02), 3)
             if max_allowed_e <= min_allowed_e + 0.02:
                 continue
 
@@ -795,15 +1000,16 @@ def extract_song_release_proposals(
 
             cand_ends: list[tuple[str, float]] = []
             if mel_e > be + 0.14:
-                cand_ends.append(("melisma_traj", round(min(max_allowed_e, mel_e), 3)))
-            if vit_e is not None and 0.14 <= abs(vit_e - be) <= 2.40:
+                me_c = round(min(max_allowed_e, mel_e), 3)
+                if 0.14 <= round(abs(me_c - be), 3) <= max_release_shift_s:
+                    cand_ends.append(("melisma_traj", me_c))
+            if vit_e is not None:
                 ve_clamped = round(_clip(vit_e, min_allowed_e, max_allowed_e), 3)
-                # Pre-filter Viterbi release proposals to acoustically meaningful candidates
-                if abs(ve_clamped - be) >= 0.14:
+                if 0.14 <= round(abs(ve_clamped - be), 3) <= max_release_shift_s:
                     cand_ends.append(("singing_viterbi", ve_clamped))
-            if nano_e is not None and 0.14 <= abs(nano_e - be) <= 2.20:
+            if nano_e is not None:
                 ne_clamped = round(_clip(nano_e, min_allowed_e, max_allowed_e), 3)
-                if abs(ne_clamped - be) >= 0.14:
+                if 0.14 <= round(abs(ne_clamped - be), 3) <= max_release_shift_s:
                     cand_ends.append(("full_nano", ne_clamped))
 
             if not cand_ends:
@@ -934,6 +1140,7 @@ def apply_learned_refiner_to_song(
     bundle: FrozenLearnedRefinerBundle | tuple[DualHeadConformalModel, DualHeadConformalModel],
     *,
     candidate_windows: list[dict[str, Any]] | None = None,
+    onset_span_limit_ms: float | None = 1000.0,
 ) -> Phase91RefinementResult:
     """Apply `onset_model` (greedy highest-utility non-overlapping sub-spans) then `release_model`."""
     if isinstance(bundle, FrozenLearnedRefinerBundle):
@@ -977,7 +1184,12 @@ def apply_learned_refiner_to_song(
         candidate_windows=candidate_windows,
         precomputed_viterbi_base=vit_b,
         precomputed_viterbi_nano=vit_n,
+        max_boundary_shift_ms=onset_span_limit_ms,
     )
+    if onset_span_limit_ms is not None:
+        on_props = [
+            p for p in on_props if _within_edit_budget(p, cur[p.line_idx], onset_span_limit_ms)
+        ]
     applied_onsets: list[dict[str, Any]] = []
     if on_props:
         x_on = np.asarray([p.features for p in on_props], dtype=np.float64)
@@ -1030,6 +1242,15 @@ def apply_learned_refiner_to_song(
                         "source": prop.source,
                         "old_start_s": prop.old_trigger_start_s,
                         "new_start_s": prop.new_trigger_start_s,
+                        "changed_spans": [
+                            {
+                                "word_idx": k_idx,
+                                "new_start_s": ks_val,
+                                "new_end_s": ke_val,
+                            }
+                            for k_idx, ks_val, ke_val in prop.proposed_spans
+                        ],
+                        "trim_prev_end_s": prop.trim_prev_end_s,
                         "p_win": round(p_win, 4),
                         "p_risk": round(p_risk, 4),
                         "utility": round(util, 4),
@@ -1161,8 +1382,8 @@ def fit_conformal_dual_head_model(
             risk_weights=tuple([0.0] * n_dim),
             risk_bias=0.0,
             risk_beta=2.0,
-            utility_tau=0.99,
-            max_risk_cap=0.10,
+            utility_tau=1.05,
+            max_risk_cap=-1.0,
             l2_reg=l2_reg,
         )
 
@@ -1204,8 +1425,9 @@ def fit_conformal_dual_head_model(
         by_group.setdefault(ex["group_id"], []).append(idx)
 
     best_obj = 0.0
-    # Default safe abstention if no threshold achieves positive risk-adjusted out-of-fold gain
-    best_cfg = (2.0, 0.99, 0.12)
+    # Default strict complete abstention (`utility <= 1.0 < 1.05`, `p_risk >= 0.0 > -1.0`)
+    # when no threshold configuration passes inner-LOAO qualification
+    best_cfg = (2.0, 1.05, -1.0)
 
     for beta in (1.2, 1.6, 2.0, 2.5, 3.0):
         u_oof = oof_p_win - beta * oof_p_risk
@@ -1256,6 +1478,66 @@ def fit_conformal_dual_head_model(
         utility_tau=best_cfg[1],
         max_risk_cap=best_cfg[2],
         l2_reg=l2_reg,
+    )
+
+
+fit_empirical_dual_head_model = fit_conformal_dual_head_model
+
+
+@dataclass
+class Phase92CanonicalResult:
+    """Unified Phase 9.2 output shared identically across benchmark, freeze, and production."""
+
+    lines: list[Line]
+    applied_onset_edits: list[dict[str, Any]]
+    applied_release_edits: list[dict[str, Any]]
+    sustained_release_extensions_count: int
+
+
+def run_canonical_phase92_refinement(
+    base_lines: list[Line],
+    full_nano_lines: list[Line],
+    asr_doc: dict[str, Any] | None,
+    window_results: list[dict[str, Any]] | None,
+    profile: Any | None,
+    bundle: FrozenLearnedRefinerBundle | tuple[DualHeadConformalModel, DualHeadConformalModel],
+    *,
+    candidate_windows: list[dict[str, Any]] | None = None,
+    onset_span_limit_ms: float | None = 1000.0,
+    restore_sustained_releases: bool = True,
+) -> Phase92CanonicalResult:
+    """Canonical Phase 9.2 post-`7.2A+B` execution path:
+    1. Apply full-edit risk-calibrated refiner (`onset_span_limit_ms = 1000.0`).
+    2. Re-apply phoneme-melisma sustained-vowel release extension (`8.2B`) so long vocal holds
+       exceeding the 1s single-step learned refiner budget remain intact.
+    """
+    ref_res = apply_learned_refiner_to_song(
+        base_lines,
+        full_nano_lines,
+        asr_doc,
+        window_results,
+        profile,
+        bundle,
+        candidate_windows=candidate_windows,
+        onset_span_limit_ms=onset_span_limit_ms,
+    )
+    if restore_sustained_releases and profile is not None and ref_res.lines:
+        sust_lines, sust_exts = apply_phase82b_phoneme_melisma_sustained_releases(
+            ref_res.lines,
+            asr_doc,
+            profile,
+        )
+        return Phase92CanonicalResult(
+            lines=sust_lines,
+            applied_onset_edits=ref_res.applied_onset_edits,
+            applied_release_edits=ref_res.applied_release_edits,
+            sustained_release_extensions_count=len(sust_exts),
+        )
+    return Phase92CanonicalResult(
+        lines=ref_res.lines,
+        applied_onset_edits=ref_res.applied_onset_edits,
+        applied_release_edits=ref_res.applied_release_edits,
+        sustained_release_extensions_count=0,
     )
 
 
@@ -1310,33 +1592,80 @@ def build_supervised_refiner_examples_for_song(
         if len(vln.words) != len(bln.words):
             continue
 
-        # Evaluate NET sub-span effect across all words touched by `prop.proposed_spans`
-        g100 = l100 = g_gate = l_gate = sev_c = sev_r = 0
-        delta_err_sum_ms = 0.0
-        for k_idx, ks_val, _ke_val in prop.proposed_spans:
+        # Evaluate FULL before/after edit across EVERY modified start, end, and preceding trim
+        on_g100 = on_l100 = on_g_gate = on_l_gate = on_sev_c = on_sev_r = 0
+        re_g100 = re_l100 = re_g_gate = re_l_gate = re_sev_c = re_sev_r = 0
+        delta_on_sum_ms = 0.0
+        delta_re_sum_ms = 0.0
+        max_worsening_ms = 0.0
+        for k_idx, ks_val, ke_val in prop.proposed_spans:
             gs = float(vln.words[k_idx].start or 0.0)
-            b_err = abs(float(bln.words[k_idx].start or 0.0) - gs) * 1000.0
-            c_err = abs(ks_val - gs) * 1000.0
-            g100 += int(c_err <= 100.0 < b_err)
-            l100 += int(b_err <= 100.0 < c_err)
-            g_gate += int(c_err <= 160.0 < b_err)
-            l_gate += int(b_err <= 160.0 < c_err)
-            sev_c += int(b_err <= 1000.0 < c_err)
-            sev_r += int(c_err <= 1000.0 < b_err)
-            delta_err_sum_ms += c_err - b_err
+            ge = float(vln.words[k_idx].end or 0.0)
+            old_ks = float(bln.words[k_idx].start or 0.0)
+            old_ke = float(bln.words[k_idx].end or 0.0)
 
-        # Also account for preceding word release trim if triggered
-        if prop.trim_prev_end_s is not None and prop.span_start_idx > 0:
-            pw_i = prop.span_start_idx - 1
+            b_err = round(abs(old_ks - gs) * 1000.0, 3)
+            c_err = round(abs(ks_val - gs) * 1000.0, 3)
+            on_g100 += int(c_err <= 100.0 < b_err)
+            on_l100 += int(b_err <= 100.0 < c_err)
+            on_g_gate += int(c_err <= 160.0 < b_err)
+            on_l_gate += int(b_err <= 160.0 < c_err)
+            on_sev_c += int(b_err <= 1000.0 < c_err)
+            on_sev_r += int(c_err <= 1000.0 < b_err)
+            delta_on_sum_ms += c_err - b_err
+            max_worsening_ms = max(max_worsening_ms, c_err - b_err)
+
+            be_err = round(abs(old_ke - ge) * 1000.0, 3)
+            ce_err = round(abs(ke_val - ge) * 1000.0, 3)
+            if abs(ke_val - old_ke) > 1e-4 or ce_err > 1000.0:
+                re_g100 += int(ce_err <= 100.0 < be_err)
+                re_l100 += int(be_err <= 100.0 < ce_err)
+                re_g_gate += int(ce_err <= 240.0 < be_err)
+                re_l_gate += int(be_err <= 240.0 < ce_err)
+                re_sev_c += int(be_err <= 1000.0 < ce_err)
+                re_sev_r += int(ce_err <= 1000.0 < be_err)
+                delta_re_sum_ms += ce_err - be_err
+                max_worsening_ms = max(max_worsening_ms, ce_err - be_err)
+
+        span_a = int(getattr(prop, "span_start_idx", prop.proposed_spans[0][0]))
+        if prop.trim_prev_end_s is not None and span_a > 0:
+            pw_i = span_a - 1
             ge_p = float(vln.words[pw_i].end or 0.0)
-            be_err = abs(float(bln.words[pw_i].end or 0.0) - ge_p) * 1000.0
-            ce_err = abs(prop.trim_prev_end_s - ge_p) * 1000.0
-            sev_c += int(be_err <= 1000.0 < ce_err)
+            be_err = round(abs(float(bln.words[pw_i].end or 0.0) - ge_p) * 1000.0, 3)
+            ce_err = round(abs(prop.trim_prev_end_s - ge_p) * 1000.0, 3)
+            re_g100 += int(ce_err <= 100.0 < be_err)
+            re_l100 += int(be_err <= 100.0 < ce_err)
+            re_g_gate += int(ce_err <= 240.0 < be_err)
+            re_l_gate += int(be_err <= 240.0 < ce_err)
+            re_sev_c += int(be_err <= 1000.0 < ce_err)
+            re_sev_r += int(ce_err <= 1000.0 < be_err)
+            delta_re_sum_ms += ce_err - be_err
+            max_worsening_ms = max(max_worsening_ms, ce_err - be_err)
 
-        is_win = (g100 > l100 and sev_c == 0) or (
-            g100 == l100 and l100 == 0 and delta_err_sum_ms <= -120.0 and sev_c == 0
+        sev_c = on_sev_c + re_sev_c
+        sev_r = on_sev_r + re_sev_r
+        tot_g100 = on_g100 + re_g100
+        tot_l100 = on_l100 + re_l100
+        tot_g_gate = on_g_gate + re_g_gate
+        tot_l_gate = on_l_gate + re_l_gate
+        tot_delta_ms = delta_on_sum_ms + 0.5 * delta_re_sum_ms
+
+        is_risk = (
+            (sev_c > 0)
+            or (on_l100 > 0)
+            or (tot_l100 > tot_g100)
+            or (tot_l_gate > tot_g_gate and re_l_gate >= 2)
+            or (max_worsening_ms >= 350.0)
+            or (tot_delta_ms >= 110.0)
         )
-        is_risk = (l100 > 0) or (sev_c > 0) or (delta_err_sum_ms >= 90.0)
+        is_win = (
+            not is_risk
+            and sev_c == 0
+            and (
+                (on_g100 > on_l100 and tot_g100 >= tot_l100)
+                or (on_g100 == on_l100 and on_l100 == 0 and delta_on_sum_ms <= -120.0)
+            )
+        )
         onset_exs.append(
             {
                 "song": song_name,
@@ -1345,15 +1674,16 @@ def build_supervised_refiner_examples_for_song(
                 "features": prop.features,
                 "y_win": 1.0 if is_win else 0.0,
                 "y_risk": 1.0 if is_risk else 0.0,
-                "gain_100": g100,
-                "loss_100": l100,
-                "gain_gate": g_gate,
-                "loss_gate": l_gate,
+                "gain_100": on_g100,
+                "loss_100": on_l100 + int(re_sev_c > 0),
+                "gain_gate": tot_g_gate,
+                "loss_gate": tot_l_gate,
                 "severe_created": sev_c,
                 "severe_removed": sev_r,
             }
         )
 
+    # Extract release examples on post-onset lines? Note release examples are scored with exact ms rounding
     rel_props = extract_song_release_proposals(base_lines, full_nano_lines, asr_doc, profile)
     rel_exs: list[dict[str, Any]] = []
     for rprop in rel_props:
@@ -1364,8 +1694,8 @@ def build_supervised_refiner_examples_for_song(
         if len(vln.words) != len(bln.words):
             continue
         ge = float(vln.words[rprop.word_idx].end or 0.0)
-        b_err = abs(rprop.old_end_s - ge) * 1000.0
-        c_err = abs(rprop.new_end_s - ge) * 1000.0
+        b_err = round(abs(rprop.old_end_s - ge) * 1000.0, 3)
+        c_err = round(abs(rprop.new_end_s - ge) * 1000.0, 3)
         g100 = int(c_err <= 100.0 < b_err)
         l100 = int(b_err <= 100.0 < c_err)
         g_gate = int(c_err <= 240.0 < b_err)

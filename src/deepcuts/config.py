@@ -190,9 +190,13 @@ class AlignConfig(BaseModel):
     use_phase82b_phoneme_melisma_releases: bool = False
     """Phase 8.2B (opt-in challenger for prospective batch #18-#20): Phoneme-guarded melisma- and vibrato-aware sustained vowel release extension."""
     use_phase91_learned_refiner: bool = False
-    """Phase 9.1 (opt-in learned conformal challenger): LOAO-13 dual-head L2 logistic + inner-LOAO conformal boundary and singing-release refiner over Cohere Nano, Verbatim ASR, and Singing-CTC+Pitch Viterbi."""
+    """Phase 9.1 (historical challenger): LOAO-13 dual-head L2 logistic + inner-LOAO empirical risk-calibrated boundary and release refiner."""
     learned_refiner_model: str = "evals/models/phase91_learned_refiner_frozen.json"
     """Path to the SHA-256-verified FrozenLearnedRefinerBundle JSON used when `use_phase91_learned_refiner=True`."""
+    use_phase92_learned_refiner: bool = False
+    """Phase 9.2 (opt-in full-edit risk-calibrated challenger): Full-edit onset+release+trim objective, surgical single-word decoupling, whole-edit 1000ms displacement & 300ms silence-crossing guards, plus sustained-note release restoration directly on top of `7.2A+B`."""
+    phase92_refiner_model: str = "evals/models/phase92_learned_refiner_frozen.json"
+    """Path to the SHA-256-verified FrozenLearnedRefinerBundle JSON used when `use_phase92_learned_refiner=True`."""
 
 
 class DiarizeConfig(BaseModel):

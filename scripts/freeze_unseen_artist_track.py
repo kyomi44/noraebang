@@ -736,6 +736,30 @@ def freeze_unseen_song(
     )
     assert count_dual_lane_overlaps(p72ab_plus_p82ab_arm.lines) == (0, 0)
 
+    from deepcuts.learned_refiner import (
+        FrozenLearnedRefinerBundle,
+        compute_learned_refiner_code_sha256,
+        run_canonical_phase92_refinement,
+    )
+
+    p92_frozen_path = REPO_ROOT / "evals" / "models" / "phase92_learned_refiner_frozen.json"
+    p92_bundle_sha: str | None = None
+    p92_code_sha = compute_learned_refiner_code_sha256()
+    p72ab_plus_p92_lines: list | None = None
+    if p92_frozen_path.exists():
+        p92_bundle, p92_bundle_sha = FrozenLearnedRefinerBundle.load(p92_frozen_path)
+        p92_arm = run_canonical_phase92_refinement(
+            p72ab_arm.lines,
+            full_nano_lines,
+            asr_doc,
+            p621_sel_wins,
+            prof,
+            p92_bundle,
+            candidate_windows=cand_wins,
+        )
+        assert count_dual_lane_overlaps(p92_arm.lines) == (0, 0)
+        p72ab_plus_p92_lines = p92_arm.lines
+
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
     p60_bundle, p60_bundle_sha = FrozenSelectorBundle.load(p60_path, verify_code_sha=True)
@@ -903,6 +927,8 @@ def freeze_unseen_song(
             "chosen_sources": list(sel_res.chosen_sources),
             "phase60_bundle_sha256": p60_bundle_sha,
             "phase60_total_candidates": p60_graph.total_candidates,
+            "phase92_refiner_bundle_sha256": p92_bundle_sha,
+            "learned_refiner_code_sha256": p92_code_sha,
         },
         "cohere_compute_and_windowing": {
             "cohere_model_id": cohere_model_id,
@@ -969,6 +995,11 @@ def freeze_unseen_song(
             "p72ab_plus_p82a_seams": _lines_dump(p82a_arm.lines),
             "p72ab_plus_p82b_releases": _lines_dump(p82b_arm.lines),
             "p72ab_plus_p82ab_combined": _lines_dump(p72ab_plus_p82ab_arm.lines),
+            **(
+                {"p72ab_plus_p92_learned": _lines_dump(p72ab_plus_p92_lines)}
+                if p72ab_plus_p92_lines is not None
+                else {}
+            ),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
