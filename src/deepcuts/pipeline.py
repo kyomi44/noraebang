@@ -264,7 +264,25 @@ class Pipeline:
         }
         fp_inputs: list[Path | None] = [lyrics.path, stem]
         acfg_fp = self.cfg.align
-        if acfg_fp.use_phase92_learned_refiner:
+        if acfg_fp.use_phase93_sequence_selector:
+            from deepcuts.acoustic_signals import compute_song_stem_sha256s
+            from deepcuts.phase92_contract import load_phase92_bundle
+            from deepcuts.phase93_contract import load_phase93_bundle, validate_phase93_config
+
+            validate_phase93_config(acfg_fp)
+            repo_root_93 = Path(__file__).resolve().parents[2]
+            ref92_fp = Path(acfg_fp.phase92_refiner_model)
+            if not ref92_fp.is_absolute():
+                ref92_fp = repo_root_93 / ref92_fp
+            load_phase92_bundle(ref92_fp)
+            ref93_fp = Path(acfg_fp.phase93_selector_model)
+            if not ref93_fp.is_absolute():
+                ref93_fp = repo_root_93 / ref93_fp
+            load_phase93_bundle(ref93_fp)
+            params["phase93_stem_sha256s"] = compute_song_stem_sha256s(
+                song.root, lead_wav_override=stems.lead, backing_wav_override=stems.backing
+            )
+        elif acfg_fp.use_phase92_learned_refiner:
             from deepcuts.acoustic_signals import compute_song_stem_sha256s
             from deepcuts.phase92_contract import load_phase92_bundle, validate_phase92_config
 
@@ -284,6 +302,7 @@ class Pipeline:
             or acfg_fp.use_phase621_production_recipe
             or acfg_fp.use_phase91_learned_refiner
             or acfg_fp.use_phase92_learned_refiner
+            or acfg_fp.use_phase93_sequence_selector
         ):
             repo_root_fp = Path(__file__).resolve().parents[2]
             if stems.lead and stems.lead.exists():
@@ -300,10 +319,20 @@ class Pipeline:
             if acfg_fp.use_phase91_learned_refiner:
                 rp91 = Path(acfg_fp.learned_refiner_model)
                 fp_inputs.append(rp91 if rp91.is_absolute() else (repo_root_fp / rp91))
-            if acfg_fp.use_phase92_learned_refiner:
+            if acfg_fp.use_phase92_learned_refiner or acfg_fp.use_phase93_sequence_selector:
                 rp92 = Path(acfg_fp.phase92_refiner_model)
                 fp_inputs.append(rp92 if rp92.is_absolute() else (repo_root_fp / rp92))
-            if acfg_fp.use_phase91_learned_refiner or acfg_fp.use_phase92_learned_refiner:
+            if acfg_fp.use_phase93_sequence_selector:
+                rp93 = Path(acfg_fp.phase93_selector_model)
+                fp_inputs.append(rp93 if rp93.is_absolute() else (repo_root_fp / rp93))
+                from deepcuts.sequence_selector import compute_sequence_selector_code_sha256
+
+                params["sequence_selector_code_sha256"] = compute_sequence_selector_code_sha256()
+            if (
+                acfg_fp.use_phase91_learned_refiner
+                or acfg_fp.use_phase92_learned_refiner
+                or acfg_fp.use_phase93_sequence_selector
+            ):
                 from deepcuts.learned_refiner import compute_learned_refiner_code_sha256
 
                 params["learned_refiner_code_sha256"] = compute_learned_refiner_code_sha256()
@@ -442,6 +471,7 @@ class Pipeline:
                 or self.cfg.align.use_phase82b_phoneme_melisma_releases
                 or self.cfg.align.use_phase91_learned_refiner
                 or self.cfg.align.use_phase92_learned_refiner
+                or self.cfg.align.use_phase93_sequence_selector
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -1147,7 +1177,7 @@ class Pipeline:
             p91_tag = "+phase91_learned"
 
         p92_res = None
-        if bool(acfg.use_phase92_learned_refiner):
+        if bool(acfg.use_phase92_learned_refiner) or bool(acfg.use_phase93_sequence_selector):
             from deepcuts.learned_refiner import run_canonical_phase92_refinement
             from deepcuts.phase92_contract import load_phase92_bundle
 
@@ -1177,6 +1207,38 @@ class Pipeline:
             )
             final_lines = p92_res.lines
             p91_tag = "+phase92_full_edit_learned"
+
+        p93_res = None
+        if bool(acfg.use_phase93_sequence_selector):
+            from deepcuts.phase93_contract import load_phase93_bundle
+            from deepcuts.sequence_selector import run_canonical_phase93_sequence_selection
+
+            repo_root = Path(__file__).resolve().parents[2]
+            ref93_path = Path(acfg.phase93_selector_model)
+            if not ref93_path.is_absolute():
+                ref93_path = repo_root / ref93_path
+            ref93_bundle, _, _ = load_phase93_bundle(ref93_path)
+            p93_budget_ids = (
+                set(res.p57_bundle.selected_window_ids)
+                | set(res.phase59_selected_window_ids)
+                | set(p621_res.selected_window_ids if p621_res is not None else [])
+            )
+            p93_sel_wins = [
+                w
+                for w in win_cache_by_bind.values()
+                if str(w.get("window_id", "")) in p93_budget_ids
+            ]
+            p93_res = run_canonical_phase93_sequence_selection(
+                final_lines,
+                full_nano_lines,
+                asr_doc,
+                p93_sel_wins,
+                prof,
+                ref93_bundle,
+                candidate_windows=cand_wins,
+            )
+            final_lines = p93_res.lines
+            p91_tag = "+phase93a_nano_viterbi"
 
         note = (
             f" + phase59_recipe[sel_p2+dl:{len(res.dual_lane_realigned_backing_lines)}/{len(res.dual_lane_extended_lead_hold_lines)}, "
@@ -1211,6 +1273,8 @@ class Pipeline:
                 f"rel:{len(p92_res.applied_release_edits)}, "
                 f"sust82b:{p92_res.sustained_release_extensions_count}]"
             )
+        if p93_res is not None:
+            note += f" + phase93[edits:{len(p93_res.selected_word_edits)}]"
 
         uncovered_spans: list[tuple[float, float]] = list(aln.uncovered_vocal_spans or [])
         if stems.vocals.exists():

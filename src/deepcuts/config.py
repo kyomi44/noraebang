@@ -197,6 +197,10 @@ class AlignConfig(BaseModel):
     """Phase 9.2 (opt-in full-edit risk-calibrated challenger): Full-edit onset+release+trim objective, surgical single-word decoupling, whole-edit 1000ms displacement & 300ms silence-crossing guards, plus sustained-note release restoration directly on top of `7.2A+B`."""
     phase92_refiner_model: str = "evals/models/phase92_learned_refiner_frozen.json"
     """Path to the SHA-256-verified FrozenLearnedRefinerBundle JSON used when `use_phase92_learned_refiner=True`."""
+    use_phase93_sequence_selector: bool = False
+    """Phase 9.3A-nano (opt-in global Viterbi sequence selector challenger; `False` retains 6.2.1A production default): Globally consistent per-lane Viterbi sequence selection over `Phase 9.2` and `Cohere Nano` with 31-feature multi-family protection shields."""
+    phase93_selector_model: str = "evals/models/phase93_sequence_selector_frozen.json"
+    """Path to the SHA-256-verified FrozenSequenceSelectorBundle JSON used when `use_phase93_sequence_selector=True`."""
 
 
 class DiarizeConfig(BaseModel):

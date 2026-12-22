@@ -28,7 +28,7 @@ import math
 from typing import Any
 
 from deepcuts.corrections import _verified_lines_from_clip_doc, lines_have_token_parity
-from deepcuts.dual_lane import resolve_evaluation_acoustic_lanes
+from deepcuts.dual_lane import resolve_evaluation_acoustic_lanes_for_song
 from deepcuts.errors import DeepcutsError
 from deepcuts.models import Line
 from deepcuts.research_harness import (
@@ -140,8 +140,9 @@ def compute_four_ceiling_diagnostic(
             [],
         ]
 
+        song_lanes = resolve_evaluation_acoustic_lanes_for_song(act_lns, ver_lns)
         for li, (aln, vln) in enumerate(zip(act_lns, ver_lns, strict=True)):
-            lane_assignments = resolve_evaluation_acoustic_lanes(aln, vln)
+            lane_assignments = song_lanes[li]
             if not lines_have_token_parity(aln, vln):
                 if len(vln.words) > 0 or len(aln.words) > 0:
                     s_has_unmatched_line = True

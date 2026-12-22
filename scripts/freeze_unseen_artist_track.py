@@ -129,9 +129,13 @@ def freeze_unseen_song(
 
     from deepcuts.errors import DeepcutsError
     from deepcuts.phase92_contract import load_phase92_bundle
+    from deepcuts.phase93_contract import load_phase93_bundle
 
     p92_bundle, p92_bundle_sha, p92_code_sha = load_phase92_bundle(
         REPO_ROOT / "evals" / "models" / "phase92_learned_refiner_frozen.json"
+    )
+    p93_bundle, p93_bundle_sha, p93_code_sha = load_phase93_bundle(
+        REPO_ROOT / "evals" / "models" / "phase93_sequence_selector_frozen.json"
     )
 
     from deepcuts.acoustic_signals import (
@@ -757,6 +761,20 @@ def freeze_unseen_song(
     if count_dual_lane_overlaps(p92_arm.lines) != (0, 0):
         raise DeepcutsError("Invalid Phase 9.2 arm with overlapping timings.")
 
+    from deepcuts.sequence_selector import run_canonical_phase93_sequence_selection
+
+    p93_arm = run_canonical_phase93_sequence_selection(
+        p92_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        p621_sel_wins,
+        prof,
+        p93_bundle,
+        candidate_windows=cand_wins,
+    )
+    if count_dual_lane_overlaps(p93_arm.lines) != (0, 0):
+        raise DeepcutsError("Invalid Phase 9.3 arm with overlapping timings.")
+
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
     p60_bundle, p60_bundle_sha = FrozenSelectorBundle.load(p60_path, verify_code_sha=True)
@@ -884,6 +902,7 @@ def freeze_unseen_song(
         "promoted_onset_fusion_arm": "p621a_hardened_onsets",
         "pre_registered_phase72_challenger_arm": "p72ab_combined_rescue",
         "pre_registered_phase92_challenger_arm": "p72ab_plus_p92_learned",
+        "pre_registered_phase93_challenger_arm": "p72ab_plus_p93_sequence",
         "pre_registered_phase82_challenger_arm": "p72ab_plus_p82ab_combined",
         "pre_registered_experimental_release_arm": "p621ab_experimental_releases",
         "phase72_challenger_telemetry": {
@@ -927,6 +946,8 @@ def freeze_unseen_song(
             "phase60_total_candidates": p60_graph.total_candidates,
             "phase92_refiner_bundle_sha256": p92_bundle_sha,
             "learned_refiner_code_sha256": p92_code_sha,
+            "phase93_selector_bundle_sha256": p93_bundle_sha,
+            "sequence_selector_code_sha256": p93_code_sha,
         },
         "cohere_compute_and_windowing": {
             "cohere_model_id": cohere_model_id,
@@ -994,6 +1015,7 @@ def freeze_unseen_song(
             "p72ab_plus_p82b_releases": _lines_dump(p82b_arm.lines),
             "p72ab_plus_p82ab_combined": _lines_dump(p72ab_plus_p82ab_arm.lines),
             "p72ab_plus_p92_learned": _lines_dump(p92_arm.lines),
+            "p72ab_plus_p93_sequence": _lines_dump(p93_arm.lines),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
@@ -1020,6 +1042,7 @@ def freeze_unseen_song(
         "p72ab_combined_rescue",
         "p72ab_plus_p82ab_combined",
         "p72ab_plus_p92_learned",
+        "p72ab_plus_p93_sequence",
     )
     for name in required:
         arm = freeze_core["frozen_arms"].get(name)

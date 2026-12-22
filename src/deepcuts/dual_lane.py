@@ -128,6 +128,64 @@ def resolve_evaluation_acoustic_lanes(
     return [0] * n_w
 
 
+def resolve_evaluation_acoustic_lanes_for_song(
+    pred_lines: list[Line],
+    ref_lines: list[Line] | None = None,
+) -> list[list[int]]:
+    """Return per-line, per-word lane indices (`0` or `1`) WITHOUT inspecting `Word.text`.
+
+    Uses explicit `Word.acoustic_lane` when set by acoustic stem separation, or physical temporal
+    overlap (intra-line or inter-line) in the verified reference recording `ref_lines`,
+    guaranteeing strict invariance to editorial parentheses and punctuation.
+    """
+    out: list[list[int]] = []
+    prev_lane0_ref_end = -1.0
+    for li, pln in enumerate(pred_lines):
+        rln = ref_lines[li] if (ref_lines is not None and li < len(ref_lines)) else None
+        n_w = len(pln.words)
+        if any(w.acoustic_lane in (0, 1) for w in pln.words):
+            lanes = [int(w.acoustic_lane or 0) for w in pln.words]
+            if rln is not None and len(rln.words) == n_w:
+                for wi, rw in enumerate(rln.words):
+                    if lanes[wi] == 0 and rw.end is not None and rw.end == rw.end:
+                        prev_lane0_ref_end = max(prev_lane0_ref_end, float(rw.end))
+            out.append(lanes)
+            continue
+
+        if rln is not None and len(rln.words) == n_w and n_w >= 2:
+            split_idx: int | None = None
+            for idx in range(n_w - 1):
+                rw_a = rln.words[idx]
+                rw_b = rln.words[idx + 1]
+                if (
+                    rw_a.end is not None
+                    and rw_b.start is not None
+                    and float(rw_a.end) > float(rw_b.start) + 1e-4
+                ):
+                    split_idx = idx
+                    break
+            if split_idx is not None:
+                lanes = [0 if k <= split_idx else 1 for k in range(n_w)]
+                for wi, rw in enumerate(rln.words):
+                    if lanes[wi] == 0 and rw.end is not None and rw.end == rw.end:
+                        prev_lane0_ref_end = max(prev_lane0_ref_end, float(rw.end))
+                out.append(lanes)
+                continue
+
+        if rln is not None and rln.words:
+            r_starts = [
+                float(rw.start) for rw in rln.words if rw.start is not None and rw.start == rw.start
+            ]
+            r_ends = [float(rw.end) for rw in rln.words if rw.end is not None and rw.end == rw.end]
+            if r_starts and prev_lane0_ref_end > 0.0 and min(r_starts) < prev_lane0_ref_end - 1e-4:
+                out.append([1] * n_w)
+                continue
+            if r_ends:
+                prev_lane0_ref_end = max(prev_lane0_ref_end, max(r_ends))
+        out.append([0] * n_w)
+    return out
+
+
 def count_evaluation_lane_overlaps(
     pred_lines: list[Line],
     ref_lines: list[Line] | None = None,
@@ -140,10 +198,10 @@ def count_evaluation_lane_overlaps(
     prev_lead_end: float | None = None
     prev_back_end: float | None = None
     word_flags: list[list[bool]] = []
+    lanes_by_line = resolve_evaluation_acoustic_lanes_for_song(pred_lines, ref_lines)
 
     for li, ln in enumerate(pred_lines):
-        rln = ref_lines[li] if (ref_lines is not None and li < len(ref_lines)) else None
-        lanes = resolve_evaluation_acoustic_lanes(ln, rln)
+        lanes = lanes_by_line[li]
         ln_flags = [False] * len(ln.words)
         for wi, w in enumerate(ln.words):
             if w.start is None or w.end is None:
