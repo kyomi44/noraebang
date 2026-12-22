@@ -1434,6 +1434,155 @@ def doctor(config: ConfigOpt = None) -> None:
 
 
 @app.command()
+def preflight(
+    song: Annotated[
+        str | None,
+        typer.Argument(help="Song folder / substring (or omit when passing --all)."),
+    ] = None,
+    all_songs: Annotated[
+        bool,
+        typer.Option("--all", "-A", help="Audit all non-sealed aligned tracks in library."),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Print structured JSON preflight report."),
+    ] = False,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Write JSON preflight report to this path."),
+    ] = None,
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict/--no-strict",
+            help="Exit non-zero when any blocking FAIL issue (shift/overlap/unaligned) is detected.",
+        ),
+    ] = True,
+    min_gap: Annotated[
+        float,
+        typer.Option("--min-gap", help="Minimum uncovered vocal duration (seconds) to inspect."),
+    ] = 2.3,
+    include_sealed: Annotated[
+        bool,
+        typer.Option(
+            "--include-sealed",
+            help="Unlock sealed blind holdout / prospective freeze tracks (off by default).",
+        ),
+    ] = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Pre-publish timing-shift, uncovered-singing, and structural sanity check."""
+    import json as _json
+
+    from deepcuts.preflight import run_library_preflight, run_song_preflight
+
+    if song is None and not all_songs:
+        raise DeepcutsError("Pass a song name/substring or --all.")
+    cfg = _cfg(config)
+
+    if all_songs:
+        payload = run_library_preflight(
+            cfg.library_path,
+            include_sealed=include_sealed,
+            min_uncovered_gap_s=min_gap,
+        )
+        if output is not None:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(_json.dumps(payload, indent=2, ensure_ascii=False) + "\n", "utf-8")
+        if as_json:
+            out.print_json(_json.dumps(payload))
+        else:
+            summ = payload["summary"]
+            cats = payload["uncovered_stretches_by_category"]
+            table = Table(
+                title=(
+                    f"Preflight Audit — {summ['evaluated']} evaluated "
+                    f"([green]{summ['pass']} pass[/], [yellow]{summ['warn']} warn[/], "
+                    f"[red]{summ['fail']} fail[/], [dim]{summ['skipped_sealed']} sealed skipped[/])"
+                ),
+                show_edge=False,
+                header_style="bold",
+            )
+            table.add_column("Status")
+            table.add_column("Song")
+            table.add_column("P01 / LRC", justify="right")
+            table.add_column("Shift", justify="right")
+            table.add_column("Findings")
+            for row in payload["songs"]:
+                st = row["status"]
+                if st in ("skipped_sealed", "skipped_unaligned"):
+                    continue
+                badge = (
+                    "[red]FAIL[/]"
+                    if st == "fail"
+                    else ("[yellow]WARN[/]" if st == "warn" else "[green]PASS[/]")
+                )
+                p01 = (
+                    f"{row['first_line_start_s']:.1f}s"
+                    if row["first_line_start_s"] is not None
+                    else "-"
+                )
+                if row["first_lrc_anchor_s"] is not None:
+                    p01 += f" / {row['first_lrc_anchor_s']:.1f}s"
+                sh = (
+                    f"{row['median_anchor_shift_s']:+.2f}s"
+                    if row["median_anchor_shift_s"] is not None
+                    else "-"
+                )
+                notable = [
+                    iss["detail"]
+                    for iss in row["issues"]
+                    if iss["severity"] in ("fail", "warn") or st != "pass"
+                ]
+                if not notable and row["uncovered_stretches"]:
+                    notable = [
+                        f"{len(row['uncovered_stretches'])} info span(s) (backing pad / crowd)"
+                    ]
+                table.add_row(
+                    badge,
+                    escape(row["song"]),
+                    p01,
+                    sh,
+                    escape("; ".join(notable[:2]) or "clean"),
+                )
+            out.print(table)
+            out.print(
+                f"[dim]Uncovered stretches: {cats['likely_untranscribed_singing']} likely missing lyrics, "
+                f"{cats['wordless_vocal_or_backing_pad']} wordless/backing pad, "
+                f"{cats['crowd_or_nonvocal_bleed']} crowd/bleed.[/]"
+            )
+        if strict and payload["summary"]["fail"] > 0:
+            raise typer.Exit(code=1)
+        return
+
+    assert song is not None
+    sd = _song(song, cfg)
+    rep = run_song_preflight(
+        sd,
+        include_sealed=include_sealed,
+        min_uncovered_gap_s=min_gap,
+    )
+    if as_json:
+        out.print_json(_json.dumps(rep.to_dict()))
+    else:
+        badge = (
+            "[red]FAIL[/]"
+            if rep.status == "fail"
+            else ("[yellow]WARN[/]" if rep.status == "warn" else "[green]PASS[/]")
+        )
+        out.print(
+            f"{badge} [bold]{escape(rep.song)}[/] ({rep.line_count} lines, {rep.word_count} words)"
+        )
+        for iss in rep.issues:
+            c = "red" if iss.severity == "fail" else ("yellow" if iss.severity == "warn" else "dim")
+            out.print(
+                f"  [{c}]{iss.severity.upper():<4}[/] [{escape(iss.code)}] {escape(iss.detail)}"
+            )
+    if strict and rep.fail_count > 0:
+        raise typer.Exit(code=1)
+
+
+@app.command()
 def singers(
     song: Annotated[
         str | None,
