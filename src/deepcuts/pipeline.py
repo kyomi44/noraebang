@@ -14,7 +14,7 @@ from pathlib import Path
 from rich.console import Console
 
 from deepcuts.audio import require
-from deepcuts.config import Config
+from deepcuts.config import Config, expand
 from deepcuts.errors import LyricsNotFound
 from deepcuts.models import Alignment, Lyrics, StemSet
 from deepcuts.stages import ingest as ingest_stage
@@ -23,7 +23,7 @@ from deepcuts.stages.align.postprocess import low_confidence
 from deepcuts.stages.lyrics import fetch_lyrics, load_lyrics_file
 from deepcuts.workspace import SongDir, fingerprint
 
-STAGES = ("ingest", "lyrics", "separate", "align", "diarize", "render")
+STAGES = ("ingest", "lyrics", "separate", "align", "singers", "diarize", "render")
 
 
 @dataclass
@@ -340,6 +340,8 @@ class Pipeline:
         if not self.forced("align") and song.is_fresh("align", fp) and song.alignment_path.exists():
             aln = song.load_alignment()
             self._done("align", f"{aln.aligner}/{aln.strategy}", cached=True)
+            if self.cfg.singer_attribution.enabled and not song.singer_attribution_path.exists():
+                self.attribute_singers(song, stems, aln)
             return aln
         if self.cfg.align.use_selector:
             from deepcuts.acoustic_signals import (
@@ -518,6 +520,8 @@ class Pipeline:
         if aln.lrc_offset:
             detail += f", LRC was {aln.lrc_offset:+.2f}s off your audio (corrected)"
         self._done("align", detail)
+        if self.cfg.singer_attribution.enabled:
+            self.attribute_singers(song, stems, aln)
         return aln
 
     def _apply_optional_phrase_repair(
@@ -1300,6 +1304,148 @@ class Pipeline:
         )
         return (updated, note)
 
+    def attribute_singers(
+        self,
+        song: SongDir,
+        stems: StemSet | None = None,
+        aln: Alignment | None = None,
+    ) -> Path | None:
+        """Write background UI-decoupled `singer_attribution.json` sidecar without mutating alignment."""
+        scfg = self.cfg.singer_attribution
+        if not scfg.enabled:
+            return None
+        try:
+            from deepcuts.singer_attribution import (
+                compute_singer_attribution_code_sha256,
+                compute_song_singer_attribution,
+                get_encoder_thresholds,
+                load_artist_roster_and_anchors,
+                load_existing_references,
+            )
+
+            stems = stems or (song.load_stems() if song.stems_path.exists() else None)
+            aln = aln or (song.load_alignment() if song.alignment_path.exists() else None)
+            if stems is None or aln is None or not stems.vocals.exists():
+                return None
+
+            meta = song.load_meta()
+            repo_root = Path(__file__).resolve().parents[2]
+            rosters_p = expand(scfg.rosters_path)
+            if not rosters_p.is_absolute():
+                rosters_p = repo_root / rosters_p
+            roster, anchors_by_song = load_artist_roster_and_anchors(
+                meta.artist, rosters_p if rosters_p.exists() else None
+            )
+            anchor_lines = anchors_by_song.get(song.name)
+            sibling_anchor_lines = {
+                s_name: amap for s_name, amap in anchors_by_song.items() if s_name != song.name
+            }
+
+            siblings_by_name: dict[str, tuple[str, Alignment, StemSet]] = {}
+            # Always load confirmed anchor songs for this artist so per-song runs receive anchors
+            if sibling_anchor_lines and self.cfg.library_path.exists():
+                for anc_song_name in sibling_anchor_lines:
+                    anc_dir = self.cfg.library_path / anc_song_name
+                    anc_sd = SongDir(anc_dir)
+                    if (
+                        anc_sd.meta_path.exists()
+                        and anc_sd.alignment_path.exists()
+                        and anc_sd.stems_path.exists()
+                    ):
+                        try:
+                            anc_stems = anc_sd.load_stems()
+                            if anc_stems.vocals.exists():
+                                siblings_by_name[anc_sd.name] = (
+                                    anc_sd.name,
+                                    anc_sd.load_alignment(),
+                                    anc_stems,
+                                )
+                        except Exception:
+                            continue
+
+            if scfg.catalog_link and self.cfg.library_path.exists():
+                artist_norm = meta.artist.strip().lower()
+                for cand_dir in sorted(self.cfg.library_path.glob("*/")):
+                    if len(siblings_by_name) >= scfg.max_catalog_siblings:
+                        break
+                    if cand_dir.resolve() == song.root.resolve():
+                        continue
+                    sib = SongDir(cand_dir)
+                    if sib.name in siblings_by_name or not (
+                        sib.meta_path.exists()
+                        and sib.alignment_path.exists()
+                        and sib.stems_path.exists()
+                    ):
+                        continue
+                    try:
+                        sib_meta = sib.load_meta()
+                        if sib_meta.artist.strip().lower() != artist_norm:
+                            continue
+                        sib_stems = sib.load_stems()
+                        if not sib_stems.vocals.exists():
+                            continue
+                        siblings_by_name[sib.name] = (sib.name, sib.load_alignment(), sib_stems)
+                    except Exception:
+                        continue
+
+            siblings = list(siblings_by_name.values())
+            tspec = get_encoder_thresholds(scfg.backend)
+
+            fp_inputs: list[Path | None] = [
+                stems.vocals,
+                stems.lead,
+                stems.backing,
+                song.alignment_path,
+                rosters_p if rosters_p.exists() else None,
+            ]
+            params = {
+                "cfg": scfg.model_dump(mode="json"),
+                "thresholds": tspec.model_dump(mode="json"),
+                "code_sha256": compute_singer_attribution_code_sha256(),
+                "siblings": [s[0] for s in siblings],
+            }
+            fp = fingerprint(fp_inputs, params)
+            if (
+                not self.forced("singers")
+                and song.is_fresh("singers", fp)
+                and song.singer_attribution_path.exists()
+            ):
+                self._done("singers", "sidecar", cached=True)
+                return song.singer_attribution_path
+
+            existing_refs = load_existing_references(song.singer_attribution_path)
+            with self._step("Attributing singers (background sidecar)"):
+                attr = compute_song_singer_attribution(
+                    song_name=song.name,
+                    meta=meta,
+                    alignment=aln.model_copy(deep=True),
+                    stems=stems,
+                    backend_id=scfg.backend,
+                    sibling_songs=siblings,
+                    roster=roster or None,
+                    anchor_lines=anchor_lines,
+                    sibling_anchor_lines=sibling_anchor_lines or None,
+                    existing_references=existing_refs,
+                    stickiness=scfg.stickiness,
+                )
+            song.save_singer_attribution(attr)
+            song.mark("singers", fp)
+            mode_lbl = (
+                f"{attr.diagnosis.estimated_singer_count} voices"
+                if attr.diagnosis.is_likely_multi_singer
+                else "solo voice"
+            )
+            self._done(
+                "singers",
+                f"{mode_lbl}, sep={attr.diagnosis.vocal_tract_separation:.2f} -> {song.singer_attribution_path.name}",
+            )
+            return song.singer_attribution_path
+        except Exception as exc:
+            if not scfg.non_blocking:
+                raise
+            self.console.print(f"[yellow]![/] singers   background sidecar skipped: {exc}")
+            return None
+
     def diarize(self, song: SongDir, stems: StemSet) -> None:
         if not self.cfg.diarize.enabled:
             return
@@ -1433,6 +1579,7 @@ class Pipeline:
                 if updated_lyr is not None:
                     lyrics = updated_lyr
                     aln = self.align(song, lyrics, stems)
+        self.attribute_singers(song, stems, aln)
         self.diarize(song, stems)
         outputs = self.render(song, stems)
         flagged = low_confidence(

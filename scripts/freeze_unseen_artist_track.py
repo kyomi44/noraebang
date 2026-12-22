@@ -1164,6 +1164,13 @@ def freeze_unseen_song(
     (song.out_dir / "studio_room.json").write_text(
         json.dumps(room_json, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+    # Non-blocking background singer-attribution sidecar (strictly decoupled from frozen arms & UI)
+    try:
+        from deepcuts.pipeline import Pipeline
+
+        Pipeline(cfg).attribute_singers(song, stems, studio_draft_aln)
+    except Exception:
+        pass
 
     cw = freeze_core["cohere_compute_and_windowing"]
     print(

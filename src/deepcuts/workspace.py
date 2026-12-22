@@ -8,6 +8,7 @@
         alignment.json         word timings straight from the aligner (+ post-processing)
         overrides.json         your hand corrections (editor / `deepcuts nudge`)
         diarization.json       singer turns, when diarization is enabled
+        singer_attribution.json background UI-decoupled line-level singer attribution sidecar
         out/                   lyrics.ass, lyrics.lrc, timing.json, "<name> (karaoke).mp4"
         manifest.json          fingerprints so unchanged stages are skipped
 
@@ -65,6 +66,7 @@ class SongDir:
     alignment_path = property(lambda self: self.root / "alignment.json")
     overrides_path = property(lambda self: self.root / "overrides.json")
     diarization_path = property(lambda self: self.root / "diarization.json")
+    singer_attribution_path = property(lambda self: self.root / "singer_attribution.json")
     out_dir = property(lambda self: self.root / "out")
     manifest_path = property(lambda self: self.root / "manifest.json")
 
@@ -120,6 +122,19 @@ class SongDir:
 
     def save_overrides(self, overrides: Overrides) -> None:
         self.overrides_path.write_text(overrides.model_dump_json(indent=2))
+
+    def load_singer_attribution(self):
+        from deepcuts.singer_attribution import SongSingerAttribution
+
+        return SongSingerAttribution.model_validate_json(
+            self.singer_attribution_path.read_text(encoding="utf-8")
+        )
+
+    def save_singer_attribution(self, attribution) -> None:
+        self.singer_attribution_path.write_text(
+            attribution.model_dump_json(indent=2) + "\n",
+            encoding="utf-8",
+        )
 
     def save_stems(self, stems: StemSet) -> None:
         data = stems.model_dump(mode="json")

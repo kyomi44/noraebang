@@ -1433,6 +1433,181 @@ def doctor(config: ConfigOpt = None) -> None:
     out.print(table)
 
 
+@app.command()
+def singers(
+    song: Annotated[
+        str | None,
+        typer.Argument(help="Song folder / substring (or omit when passing --artist)."),
+    ] = None,
+    artist: Annotated[
+        str | None,
+        typer.Option(
+            "--artist", "-a", help="Batch-attribute and inspect all library songs by artist."
+        ),
+    ] = None,
+    refresh: Annotated[
+        bool,
+        typer.Option(
+            "--refresh", "-r", help="Force recomputing singer_attribution.json sidecar(s)."
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Print raw singer_attribution.json payload."),
+    ] = False,
+    backend: Annotated[
+        str | None,
+        typer.Option("--backend", help="Override singer_attribution.backend encoder ID."),
+    ] = None,
+    catalog_link: Annotated[
+        bool | None,
+        typer.Option(
+            "--catalog-link/--no-catalog-link",
+            help="Pool voiceprints across sibling artist tracks (per-song by default).",
+        ),
+    ] = None,
+    benchmark: Annotated[
+        bool,
+        typer.Option(
+            "--benchmark",
+            help="Evaluate per-song sidecars against provisional corpus, baselines, and solo controls.",
+        ),
+    ] = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Inspect or refresh the background UI-decoupled `singer_attribution.json` sidecar."""
+    if song is None and artist is None and not benchmark:
+        raise DeepcutsError("Pass a song name/substring, --artist <NAME>, or --benchmark.")
+    cfg = _cfg(
+        config,
+        **{
+            "singer_attribution.enabled": True,
+            "singer_attribution.backend": backend,
+            "singer_attribution.non_blocking": False,
+            "singer_attribution.catalog_link": catalog_link,
+        },
+    )
+    pipe = Pipeline(cfg, force=("singers",) if refresh else ())
+
+    if benchmark:
+        import json as _json
+
+        from deepcuts.singer_attribution import (
+            compute_song_singer_attribution,
+            evaluate_against_provisional_corpus,
+        )
+
+        corpus_p = (
+            Path(__file__).resolve().parents[2]
+            / "evals"
+            / "corpus"
+            / "singer_attribution_ear_provisional_v1.json"
+        )
+        cdoc = _json.loads(corpus_p.read_text(encoding="utf-8"))
+        sidecars = {}
+        for s_name in sorted(cdoc["songs"]):
+            sd = _song(s_name, cfg)
+            if refresh or not sd.singer_attribution_path.exists():
+                pipe.attribute_singers(sd)
+            sidecars[s_name] = sd.load_singer_attribution()
+        solo_sc = {}
+        for ctrl_name in cdoc.get("solo_negative_controls", []):
+            sd_c = _song(ctrl_name, cfg)
+            solo_sc[ctrl_name] = compute_song_singer_attribution(
+                song_name=sd_c.name,
+                meta=sd_c.load_meta(),
+                alignment=sd_c.load_alignment(),
+                stems=sd_c.load_stems(),
+                backend_id=cfg.singer_attribution.backend,
+                stickiness=cfg.singer_attribution.stickiness,
+            )
+        report = evaluate_against_provisional_corpus(corpus_p, sidecars, solo_sc)
+        out.print_json(_json.dumps(report))
+        return
+
+    targets: list[SongDir] = []
+    if artist is not None:
+        needle = artist.strip().lower()
+        for d in sorted(cfg.library_path.glob("*/")):
+            sd = SongDir(d)
+            if (
+                sd.meta_path.exists()
+                and sd.alignment_path.exists()
+                and sd.stems_path.exists()
+                and sd.load_meta().artist.strip().lower() == needle
+            ):
+                targets.append(sd)
+        if not targets:
+            raise DeepcutsError(
+                f"No aligned songs found for artist {artist!r} in {cfg.library_path}"
+            )
+    else:
+        assert song is not None
+        targets.append(_song(song, cfg))
+
+    payloads = []
+    for sd in targets:
+        if refresh or not sd.singer_attribution_path.exists():
+            pipe.attribute_singers(sd)
+        if not sd.singer_attribution_path.exists():
+            raise DeepcutsError(f"No singer_attribution.json available for {sd.name!r}")
+        attr = sd.load_singer_attribution()
+        if as_json:
+            payloads.append(attr.model_dump(mode="json"))
+            continue
+        diag = attr.diagnosis
+        hdr = (
+            f"[bold]{escape(attr.artist)} — {escape(attr.title)}[/]  "
+            f"([cyan]{'multi-singer' if diag.is_likely_multi_singer else 'solo'}[/], "
+            f"sep={diag.vocal_tract_separation:.2f}, sil={diag.vocal_tract_silhouette:.2f}, "
+            f"linked={len(diag.catalog_linked_songs)}, backend={attr.backend_id})"
+        )
+        table = Table(title=hdr, show_edge=False, header_style="bold")
+        table.add_column("Line", justify="right")
+        table.add_column("Time", justify="right")
+        table.add_column("Pred")
+        table.add_column("Conf")
+        table.add_column("F0 Hz", justify="right")
+        table.add_column("Proj", justify="right")
+        table.add_column("Harm/Pedal", justify="right")
+        table.add_column("Ref")
+        table.add_column("Lyric")
+        for ln in attr.lines:
+            t_str = (
+                f"{ln.start_s:.1f}-{ln.end_s:.1f}s"
+                if ln.start_s is not None and ln.end_s is not None
+                else "-"
+            )
+            pred_str = ln.predicted_singer_name or ln.predicted_label
+            f0_str = f"{ln.evidence.f0_median_hz:.0f}" if ln.evidence.f0_median_hz else "-"
+            p_str = (
+                f"{ln.evidence.tract_axis_projection:+.2f}"
+                if ln.evidence.tract_axis_projection is not None
+                else "-"
+            )
+            hp_str = f"{ln.evidence.octave_harmony_ratio:.2f}/{ln.evidence.pedal_lock_score:.2f}"
+            ref_labels = [
+                f"{k.replace('gemini_blind_', '')}:{v.get('label')}"
+                for k, v in ln.reference_annotations.items()
+            ]
+            table.add_row(
+                ln.line_id,
+                t_str,
+                pred_str,
+                f"{ln.confidence} ({ln.posterior_prob:.0%})",
+                f0_str,
+                p_str,
+                hp_str,
+                ", ".join(ref_labels) or "-",
+                escape(ln.text[:44]),
+            )
+        out.print(table)
+    if as_json:
+        import json as _json
+
+        out.print_json(_json.dumps(payloads[0] if len(payloads) == 1 else payloads))
+
+
 @app.command("mvsep-algorithms")
 def mvsep_algorithms(
     query: Annotated[

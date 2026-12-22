@@ -212,6 +212,25 @@ class DiarizeConfig(BaseModel):
     """A line becomes "AB" when the 2nd singer covers at least this fraction of it."""
 
 
+class SingerAttributionConfig(BaseModel):
+    """Background, strictly UI-decoupled singer attribution sidecar (`singer_attribution.json`)."""
+
+    enabled: bool = False
+    """Opt-in background generation of `singer_attribution.json` after alignment (off by default)."""
+    non_blocking: bool = True
+    """Never fail `align`, `make`, or `freeze` if optional singer-attribution extraction errors."""
+    backend: str = "acoustic_spectral_viterbi_v1"
+    """Pluggable encoder ID (thresholds are configured per-encoder via EncoderThresholdSpec)."""
+    rosters_path: Path = Path("evals/singer_rosters.json")
+    """Human-confirmed artist singer rosters and anchor lines (relative to repo root or absolute)."""
+    catalog_link: bool = False
+    """Pool clean solo lines across sibling songs by the same artist in `library` (off by default)."""
+    max_catalog_siblings: int = 8
+    """Maximum sibling tracks by the same artist linked when `catalog_link=True`."""
+    stickiness: float = 0.38
+    """Sticky Viterbi line-transition self-continuity bonus (nats)."""
+
+
 class RenderConfig(BaseModel):
     video: bool = True
     width: int = 1920
@@ -277,6 +296,7 @@ class Config(BaseModel):
     lyrics: LyricsConfig = Field(default_factory=LyricsConfig)
     align: AlignConfig = Field(default_factory=AlignConfig)
     diarize: DiarizeConfig = Field(default_factory=DiarizeConfig)
+    singer_attribution: SingerAttributionConfig = Field(default_factory=SingerAttributionConfig)
     render: RenderConfig = Field(default_factory=RenderConfig)
 
     @property
