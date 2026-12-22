@@ -1,9 +1,16 @@
 """Pre-publish health, global-shift, and uncovered-singing preflight gate (`deepcuts preflight`).
 
-Catches whole-track / stanza timing shifts (such as stale negative `lrc_offset` alignments into
-wordless intro pads), uncovered singing stretches (`>= 2.3s`, acoustically triaged into
-`likely_untranscribed_singing`, `wordless_vocal_or_backing_pad`, and `crowd_or_nonvocal_bleed`),
-and structural publish-readiness defects before any track is pushed live.
+Audits BOTH local library `alignment.json` tracks AND published/staged Studio room JSON payloads
+(`registry/rooms/<slug>.json`, checking every version in `versions` as well as top-level `lines`).
+
+Catches:
+- Whole-track timing shifts (`>= 3.0s` `FAIL [global_timing_shift]`, `1.5–3.0s` `WARN [moderate_timing_shift]`)
+  and multi-line stanza shifts (`>= 2.0s` `WARN`, `>= 6.5s` `FAIL [stanza_timing_shift]`).
+- Uncovered singing stretches (`>= 2.3s`), including quiet (`-30..-40 dB`) backing-only vocal spans,
+  acoustically triaged into `likely_untranscribed_singing` (`WARN`),
+  `wordless_vocal_or_backing_pad` (`INFO`), and `crowd_or_nonvocal_bleed` (`INFO`).
+- Structural publish-readiness defects (`unaligned_words`, `invalid_word_interval`,
+  `out_of_bounds_timestamps`, `intra_lane_overlap`, `flat_fallback_lines`).
 
 Strict Guardrails:
 - Sealed holdouts (`evals/holdouts.json`) and unverified prospective blind-freeze tracks
@@ -33,7 +40,7 @@ from deepcuts.evals import (
     check_uncovered_vocals,
     load_holdout_songs,
 )
-from deepcuts.models import Alignment, Line
+from deepcuts.models import Alignment, Line, Word
 from deepcuts.stages.align.coarse import estimate_lrc_island_offset
 from deepcuts.stages.align.islands import (
     Island,
@@ -63,6 +70,7 @@ class PreflightIssue:
     line_index: int | None = None
     start_s: float | None = None
     end_s: float | None = None
+    version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +96,9 @@ class PreflightSongReport:
     song: str
     artist: str = ""
     title: str = ""
+    source_kind: str = "library"
+    source_path: str | None = None
+    checked_versions: list[str] = field(default_factory=list)
     status: PreflightStatus = "pass"
     ear_verified: bool = False
     sealed_reason: str | None = None
@@ -141,7 +152,6 @@ def discover_sealed_songs(
     if runs_dir.exists():
         for freeze_p in sorted(runs_dir.glob("*/*_blind_freeze.json")):
             try:
-                # Parse only top-level metadata keys; never inspect frozen arm timestamps.
                 raw = json.loads(freeze_p.read_text(encoding="utf-8"))
             except Exception:
                 continue
@@ -167,6 +177,124 @@ def discover_sealed_songs(
     return sealed
 
 
+def alignment_from_room_doc(
+    room_doc: dict[str, Any],
+    *,
+    version_key: str | None = None,
+    ear_verified_override: bool | None = None,
+) -> Alignment:
+    """Convert a Studio/live room JSON (`registry/rooms/<slug>.json`) into an `Alignment`."""
+    if not isinstance(room_doc, dict):
+        raise DeepcutsError("Room JSON payload must be a JSON object.")
+    meta = room_doc.get("meta") if isinstance(room_doc.get("meta"), dict) else {}
+    raw_lines: Any = None
+    if version_key is not None:
+        versions = room_doc.get("versions")
+        if not isinstance(versions, dict) or version_key not in versions:
+            raise DeepcutsError(f"Room JSON missing version {version_key!r}")
+        v_obj = versions[version_key]
+        raw_lines = v_obj.get("lines") if isinstance(v_obj, dict) else None
+    else:
+        raw_lines = room_doc.get("lines")
+        if raw_lines is None and isinstance(room_doc.get("versions"), dict):
+            def_ver = str(room_doc.get("default_lyrics_version") or "transcribed")
+            v_obj = room_doc["versions"].get(def_ver) or next(
+                iter(room_doc["versions"].values()), None
+            )
+            if isinstance(v_obj, dict):
+                raw_lines = v_obj.get("lines")
+
+    if not isinstance(raw_lines, list):
+        raise DeepcutsError("Room JSON contains no valid `lines` array.")
+
+    parsed_lines: list[Line] = []
+    for raw_ln in raw_lines:
+        if not isinstance(raw_ln, dict):
+            continue
+        words = [
+            Word(
+                text=str(rw.get("text", "")),
+                start=rw.get("start"),
+                end=rw.get("end"),
+                confidence=rw.get("confidence"),
+                role=rw.get("role") if rw.get("role") in ("lead", "backing") else None,
+                audio_route=(
+                    rw.get("audio_route")
+                    if rw.get("audio_route") in ("auto", "sing", "keep")
+                    else None
+                ),
+                acoustic_lane=rw.get("acoustic_lane"),
+                provenance=rw.get("provenance"),
+            )
+            for rw in (raw_ln.get("words") or [])
+            if isinstance(rw, dict)
+        ]
+        parsed_lines.append(
+            Line(
+                words=words,
+                anchor=raw_ln.get("anchor"),
+                anchor_end=raw_ln.get("anchor_end"),
+                stanza=int(raw_ln.get("stanza") or 0),
+                role=raw_ln.get("role") if raw_ln.get("role") in ("lead", "backing") else None,
+                audio_route=(
+                    raw_ln.get("audio_route")
+                    if raw_ln.get("audio_route") in ("auto", "sing", "keep")
+                    else None
+                ),
+                review_uncertain=raw_ln.get("review_uncertain"),
+                review_reason=raw_ln.get("review_reason"),
+                review_disagreement_ms=raw_ln.get("review_disagreement_ms"),
+            )
+        )
+
+    ev = (
+        ear_verified_override
+        if ear_verified_override is not None
+        else bool(meta.get("ear_verified"))
+    )
+    return Alignment(
+        lines=parsed_lines,
+        aligner=str(meta.get("aligner") or "room_json"),
+        stem=str(meta.get("stem") or "vocals.wav"),
+        strategy=str(meta.get("strategy") or "room_json"),
+        ear_verified=ev,
+        ear_verified_at=(str(meta["ear_verified_date"]) if meta.get("ear_verified_date") else None),
+    )
+
+
+def resolve_library_song_for_room(
+    room_doc: dict[str, Any],
+    library_root: Path | None,
+) -> SongDir | None:
+    if library_root is None or not library_root.exists():
+        return None
+    meta = room_doc.get("meta") if isinstance(room_doc.get("meta"), dict) else {}
+    artist = str(meta.get("artist") or "").strip()
+    title = str(meta.get("title") or "").strip()
+    if not artist or not title:
+        return None
+    exact = library_root / f"{artist} - {title}"
+    if exact.is_dir() and (exact / "meta.json").exists():
+        return SongDir(exact)
+    target = f"{artist} - {title}".lower()
+    for d in sorted(library_root.iterdir()):
+        if not d.is_dir() or not (d / "meta.json").exists():
+            continue
+        if d.name.lower() == target:
+            return SongDir(d)
+        try:
+            sd = SongDir(d)
+            sm = sd.load_meta()
+            if (
+                sm.artist.strip().lower() == artist.lower()
+                and sm.title.strip().lower() == title.lower()
+            ):
+                return sd
+        except Exception:
+            continue
+    return None
+
+
 def _mean_power_db_slice(levels_db: list[float], frame_s: float, s0: float, s1: float) -> float:
     if not levels_db or frame_s <= 0.0:
         return -100.0
@@ -177,18 +305,26 @@ def _mean_power_db_slice(levels_db: list[float], frame_s: float, s0: float, s1: 
     return round(10.0 * math.log10(max(1e-12, sum(lin) / len(lin))), 2)
 
 
-def _extract_raw_lrc_anchors(song: SongDir, lines: list[Line]) -> list[float | None]:
-    """Load raw unshifted LRC line anchors from `lyrics.lrc` when line counts match,
-    falling back to `line.anchor` on `Alignment`.
+def _extract_raw_lrc_anchors(song: SongDir | None, lines: list[Line]) -> list[float | None]:
+    """Load raw unshifted LRC line anchors from matching `.lrc` files in `song` when line counts
+    match (supporting both `transcribed` and `official` room versions), falling back to `line.anchor`.
     """
-    lyr_p = song.lyrics_file()
-    if lyr_p is not None and lyr_p.exists() and lyr_p.suffix.lower() == ".lrc":
-        try:
-            lyr = load_lyrics_file(lyr_p, song.lyrics_source())
-            if len(lyr.lines) == len(lines) and any(ln.anchor is not None for ln in lyr.lines):
-                return [float(ln.anchor) if ln.anchor is not None else None for ln in lyr.lines]
-        except Exception:
-            pass
+    if song is not None and song.root.exists():
+        candidates: list[Path] = []
+        primary = song.lyrics_file()
+        if primary is not None and primary.exists() and primary.suffix.lower() == ".lrc":
+            candidates.append(primary)
+        for extra_name in ("lyrics.lrc", "lyrics.official.lrc", "lyrics.gemini.lrc"):
+            ep = song.root / extra_name
+            if ep.exists() and ep not in candidates:
+                candidates.append(ep)
+        for cand_p in candidates:
+            try:
+                lyr = load_lyrics_file(cand_p, f"file:{cand_p.name}")
+                if len(lyr.lines) == len(lines) and any(ln.anchor is not None for ln in lyr.lines):
+                    return [float(ln.anchor) if ln.anchor is not None else None for ln in lyr.lines]
+            except Exception:
+                continue
     return [float(ln.anchor) if ln.anchor is not None else None for ln in lines]
 
 
@@ -210,6 +346,16 @@ def _check_structural_integrity(
     ear_verified: bool,
 ) -> list[PreflightIssue]:
     issues: list[PreflightIssue] = []
+    if not lines:
+        issues.append(
+            PreflightIssue(
+                code="empty_lyrics",
+                severity="fail",
+                detail="room/alignment contains zero lyric lines",
+            )
+        )
+        return issues
+
     unaligned_cnt = 0
     bad_order_cnt = 0
     oob_cnt = 0
@@ -262,7 +408,6 @@ def _check_structural_integrity(
             )
         )
 
-    # Strip editorial roles on a scratch copy so overlap checks depend purely on structural timing/lanes.
     scratch_lines: list[Line] = []
     for ln in lines:
         cp = ln.model_copy(deep=True)
@@ -321,9 +466,8 @@ def _check_global_and_stanza_shifts(
     float | None,
     float | None,
 ]:
-    """Detect whole-track or multi-line stanza timing shifts against LRC anchors and vocal islands.
-
-    Returns `(issues, estimated_lrc_offset_s, median_anchor_shift_s, in_vocal_line_share)`.
+    """Detect whole-track (`>= 3.0s` FAIL, `1.5–3.0s` WARN) or multi-line stanza (`>= 2.0s` WARN,
+    `>= 6.5s` FAIL) timing shifts against LRC anchors and vocal islands.
     """
     issues: list[PreflightIssue] = []
     lines = alignment.lines
@@ -344,7 +488,6 @@ def _check_global_and_stanza_shifts(
     if len(valid_raw_anchors) >= 3 and islands:
         est_offset = round(float(estimate_lrc_island_offset(valid_raw_anchors, islands)), 3)
 
-    # Compute fraction of timed lines overlapping active vocal audio or vocal islands.
     ranked_db = sorted(voc_feats.levels_db) if voc_feats.levels_db else [-100.0]
     p95_db = ranked_db[min(len(ranked_db) - 1, int(0.95 * len(ranked_db)))]
     active_line_floor_db = max(-48.0, p95_db - 24.0)
@@ -359,7 +502,6 @@ def _check_global_and_stanza_shifts(
             in_vocal_cnt += 1
     in_vocal_share = round(in_vocal_cnt / len(timed_lines), 4)
 
-    # Measure empirical line-start minus raw-LRC-anchor deltas.
     anchor_deltas: list[tuple[int, float, float, float]] = []
     for li, ln in enumerate(lines):
         ra = raw_anchors[li] if li < len(raw_anchors) else None
@@ -378,9 +520,8 @@ def _check_global_and_stanza_shifts(
         if est_offset is not None:
             est_hit_share = _anchor_hit_share(valid_raw_anchors, islands, est_offset)
             shift_discrepancy = med_shift - est_offset
-            # Whole-track shift: aligned starts systematically shifted >=3.0s away from
-            # island-verified LRC anchors (e.g. Give Way -13.58s vs est_offset 0.0s).
-            if abs(shift_discrepancy) >= 3.0 and inlier_share >= 0.50 and est_hit_share >= 0.65:
+            abs_disc = abs(shift_discrepancy)
+            if abs_disc >= 1.5 and inlier_share >= 0.50 and est_hit_share >= 0.65:
                 first_li, _, first_ls, first_ra = anchor_deltas[0]
                 if alignment.ear_verified and in_vocal_share >= 0.85:
                     issues.append(
@@ -395,7 +536,7 @@ def _check_global_and_stanza_shifts(
                             ),
                         )
                     )
-                else:
+                elif abs_disc >= 3.0:
                     issues.append(
                         PreflightIssue(
                             code="global_timing_shift",
@@ -409,14 +550,31 @@ def _check_global_and_stanza_shifts(
                             ),
                         )
                     )
+                else:
+                    issues.append(
+                        PreflightIssue(
+                            code="moderate_timing_shift",
+                            severity="warn",
+                            line_index=first_li,
+                            start_s=first_ls,
+                            detail=(
+                                f"uniform timing shift of {med_shift:+.2f}s vs LRC anchors "
+                                f"(island-verified offset={est_offset:+.2f}s; P{first_li + 1:02d} at "
+                                f"{first_ls:.2f}s vs LRC {first_ra:.2f}s)"
+                            ),
+                        )
+                    )
 
-        # Contiguous stanza shift (>=3 consecutive anchored lines drifting >=4.5s together
+        # Contiguous stanza shift (>=3 consecutive anchored lines drifting >=2.0s together
         # relative to the track's own consensus anchor offset).
-        if not any(iss.code == "global_timing_shift" for iss in issues) and inlier_share >= 0.55:
+        if (
+            not any(iss.code in ("global_timing_shift", "moderate_timing_shift") for iss in issues)
+            and inlier_share >= 0.55
+        ):
             run: list[tuple[int, float, float, float]] = []
             for item in anchor_deltas:
                 drift = item[1] - med_shift
-                if abs(drift) >= 4.5 and (not run or (drift * (run[-1][1] - med_shift) > 0)):
+                if abs(drift) >= 2.0 and (not run or (drift * (run[-1][1] - med_shift) > 0)):
                     run.append(item)
                 else:
                     if len(run) >= 3 and not alignment.ear_verified:
@@ -453,9 +611,7 @@ def _check_global_and_stanza_shifts(
                     )
                 )
 
-    # Anchor-free opening pre-vocal collapse check: catches unanchored tracks where opening lines
-    # were dumped into dead silence or quiet backing intro >=3.5s before main singing enters.
-    if not any(iss.code == "global_timing_shift" for iss in issues):
+    if not any(iss.code in ("global_timing_shift", "moderate_timing_shift") for iss in issues):
         main_islands = [
             isl for isl in islands if isl.peak_db >= p95_db - 10.0 and isl.duration >= 1.2
         ]
@@ -464,7 +620,6 @@ def _check_global_and_stanza_shifts(
             and back_feats is not None
             and not _is_lead_globally_gutted(lead_feats.levels_db, back_feats.levels_db)
         ):
-            # Exclude pure pre-vocal backing-only hum islands when lead stem is healthy.
             lead_main = [
                 isl
                 for isl in main_islands
@@ -615,6 +770,102 @@ def _extract_uncovered_windows_from_feats(
     return out
 
 
+def _extract_quiet_backing_uncovered_windows(
+    lead_feats: VocalFeatures,
+    back_feats: VocalFeatures,
+    lines: list[Line],
+    *,
+    min_gap_s: float = 2.3,
+    pad_s: float = 0.25,
+    min_back_db: float = -40.0,
+    min_back_margin_db: float = 8.0,
+    non_vocal_spans: list[tuple[float, float]] | None = None,
+) -> list[tuple[float, float, str, str]]:
+    """Detect uncovered backing-only vocal stretches down to `-40 dBFS` (such as `ear — Ceremony`
+    `95–112s`, where `lead.wav <= -76 dB` while `backing.wav` sings at `-25..-36 dB`), which sit
+    below `check_uncovered_vocals`'s `-28 dB` primary-lead threshold.
+    """
+    n = min(len(lead_feats.levels_db), len(back_feats.levels_db))
+    fs = back_feats.frame_s
+    if n == 0 or fs <= 0.0 or not lines:
+        return []
+
+    covered = [False] * n
+    pad_f = max(1, int(round(pad_s / fs)))
+    for b0, b1 in non_vocal_spans or []:
+        f0 = max(0, int(float(b0) / fs) - pad_f)
+        f1 = min(n, int(round(float(b1) / fs)) + pad_f)
+        for f in range(f0, f1):
+            covered[f] = True
+
+    for ln in lines:
+        word_spans = [
+            (float(w.start), float(w.end))
+            for w in ln.words
+            if w.start is not None and w.end is not None
+        ]
+        spans = (
+            word_spans
+            if word_spans
+            else (
+                [(float(ln.start), float(ln.end))]
+                if ln.start is not None and ln.end is not None
+                else []
+            )
+        )
+        for s, e in spans:
+            f0 = max(0, int(s / fs) - pad_f)
+            f1 = min(n, int(round(e / fs)) + pad_f)
+            for f in range(f0, f1):
+                covered[f] = True
+
+    max_dip = max(1, int(round(0.55 / fs)))
+    raw_spans: list[tuple[float, float]] = []
+    f = 0
+    while f < n:
+        bdb = float(back_feats.levels_db[f])
+        ldb = float(lead_feats.levels_db[f])
+        is_back_vox = (not covered[f]) and bdb >= min_back_db and (bdb - ldb) >= min_back_margin_db
+        if not is_back_vox:
+            f += 1
+            continue
+        run_start = f
+        last_good = f
+        dip = 0
+        f += 1
+        while f < n and not covered[f]:
+            bdb_k = float(back_feats.levels_db[f])
+            ldb_k = float(lead_feats.levels_db[f])
+            if bdb_k >= min_back_db and (bdb_k - ldb_k) >= min_back_margin_db:
+                last_good = f
+                dip = 0
+            else:
+                dip += 1
+                if dip > max_dip:
+                    break
+            f += 1
+        dur = (last_good - run_start + 1) * fs
+        if dur >= min_gap_s:
+            raw_spans.append((round(run_start * fs, 2), round((last_good + 1) * fs, 2)))
+
+    timed_lines = [
+        (float(ln.start), float(ln.end), ln.text)
+        for ln in lines
+        if ln.start is not None and ln.end is not None
+    ]
+    out: list[tuple[float, float, str, str]] = []
+    for s, e in raw_spans:
+        prev_txt = ""
+        nxt_txt = ""
+        for ls, le, txt in timed_lines:
+            if le <= s + 0.4:
+                prev_txt = txt
+            elif ls >= e - 0.4 and not nxt_txt:
+                nxt_txt = txt
+        out.append((s, e, prev_txt, nxt_txt))
+    return out
+
+
 def _classify_uncovered_window(
     s0: float,
     s1: float,
@@ -624,6 +875,7 @@ def _classify_uncovered_window(
     voc_feats: VocalFeatures,
     lead_wav: Path | None,
     lead_feats: VocalFeatures | None,
+    backing_wav: Path | None,
     back_feats: VocalFeatures | None,
     *,
     lead_gutted: bool,
@@ -645,10 +897,26 @@ def _classify_uncovered_window(
         else None
     )
 
-    # Choose the stem carrying the uncovered vocal event for slice-only pitch & modulation analysis.
+    lead_p95 = (
+        sorted(lead_feats.levels_db)[int(0.95 * (len(lead_feats.levels_db) - 1))]
+        if (lead_feats is not None and lead_feats.levels_db)
+        else -100.0
+    )
+    lead_has_singing = lead_p95 >= -42.0
+    is_pure_backing = (
+        lead_has_singing
+        and lead_db is not None
+        and back_db is not None
+        and (back_db - lead_db) >= 6.5
+        and lead_db <= -35.0
+    )
+
     probe = voc_feats
     probe_wav = vocals_wav
-    if (
+    if is_pure_backing and back_feats is not None and backing_wav is not None:
+        probe = back_feats
+        probe_wav = backing_wav
+    elif (
         lead_feats is not None
         and lead_wav is not None
         and not lead_gutted
@@ -669,7 +937,6 @@ def _classify_uncovered_window(
     eval_rel = aud_rel_indices if aud_rel_indices else list(range(span_f))
     denom = max(1, len(eval_rel))
 
-    # Run SwiftF0 strictly on the short [s0, s1] uncovered audio slice (~0.03s instead of full track!)
     voiced_midis: list[float] = []
     try:
         slice_samples = _load_slice_mono_16k(probe_wav, s0, s1)
@@ -702,20 +969,10 @@ def _classify_uncovered_window(
     ]
     mean_sbr = round(sum(sbrs) / len(sbrs), 3) if sbrs else 1.0
 
-    # 3-way acoustic triage:
-    # 1) Unpitched crowd applause/cheering or accompaniment bleed
-    if voiced_frac < 0.22 or (mean_sbr < 0.30 and voiced_frac < 0.35):
+    if voiced_frac < 0.22 or (not is_pure_backing and mean_sbr < 0.30 and voiced_frac < 0.35):
         category: UncoveredCategory = "crowd_or_nonvocal_bleed"
-    # 2) Pure backing-stem vocalization or steady drone/ooh-aah pad
-    elif (
-        not lead_gutted
-        and lead_db is not None
-        and back_db is not None
-        and (back_db - lead_db) >= 6.5
-        and lead_db <= -35.0
-    ) or (f0_iqr_st < 1.0 and level_std_db < 3.8):
+    elif is_pure_backing or (f0_iqr_st < 1.0 and level_std_db < 3.8):
         category = "wordless_vocal_or_backing_pad"
-    # 3) Modulated, pitched lead/primary vocal singing without aligned lyrics
     else:
         category = "likely_untranscribed_singing"
 
@@ -749,7 +1006,6 @@ def _find_all_uncovered_stretches(
     back_feats: VocalFeatures | None = None,
     min_gap_s: float = 2.3,
 ) -> list[UncoveredStretchReport]:
-    # Strip editorial roles so uncovered detection is 100% presentation-role invariant.
     clean_lines: list[Line] = []
     for ln in lines:
         cp = ln.model_copy(deep=True)
@@ -783,20 +1039,38 @@ def _find_all_uncovered_stretches(
         if primary_feats is not voc_feats
         else []
     )
+    lead_p95 = (
+        sorted(lead_feats.levels_db)[int(0.95 * (len(lead_feats.levels_db) - 1))]
+        if (lead_feats is not None and lead_feats.levels_db)
+        else -100.0
+    )
+    lead_has_singing = lead_p95 >= -42.0
+    quiet_back_wins = (
+        _extract_quiet_backing_uncovered_windows(
+            lead_feats,
+            back_feats,
+            clean_lines,
+            min_gap_s=min_gap_s,
+            non_vocal_spans=non_vocal_spans,
+        )
+        if (lead_feats is not None and back_feats is not None and lead_has_singing)
+        else []
+    )
 
     combined: list[tuple[float, float, str, str]] = list(primary_wins)
-    for w_cand in full_voc_wins:
+    for w_cand in [*full_voc_wins, *quiet_back_wins]:
         s0, s1, p_txt, n_txt = w_cand
         overlaps_existing = any(
-            min(s1, es1) - max(s0, es0) >= 0.5 * min(max(0.01, s1 - s0), max(0.01, es1 - es0))
+            min(s1, es1) - max(s0, es0) >= 0.4 * min(max(0.01, s1 - s0), max(0.01, es1 - es0))
             for es0, es1, _, _ in combined
         )
         if not overlaps_existing:
             combined.append((s0, s1, p_txt, n_txt))
     combined.sort(key=lambda x: (x[0], x[1]))
 
-    return [
-        _classify_uncovered_window(
+    reports: list[UncoveredStretchReport] = []
+    for s0, s1, p_txt, n_txt in combined:
+        rep = _classify_uncovered_window(
             s0,
             s1,
             p_txt,
@@ -805,11 +1079,210 @@ def _find_all_uncovered_stretches(
             voc_feats,
             lead_wav,
             lead_feats,
+            backing_wav,
             back_feats,
             lead_gutted=lead_gutted,
         )
-        for s0, s1, p_txt, n_txt in combined
-    ]
+        # Filter out low-level unpitched stem hiss on quiet (-30..-40 dB) backing-only windows.
+        if (s0, s1, p_txt, n_txt) in quiet_back_wins and rep.category == "crowd_or_nonvocal_bleed":
+            continue
+        reports.append(rep)
+    return reports
+
+
+def _load_song_stem_features(
+    song: SongDir | None,
+) -> tuple[
+    Path | None,
+    VocalFeatures | None,
+    list[Island],
+    Path | None,
+    VocalFeatures | None,
+    Path | None,
+    VocalFeatures | None,
+]:
+    if song is None or not song.stems_path.exists():
+        return (None, None, [], None, None, None, None)
+    stems = song.load_stems()
+    if not stems.vocals.exists():
+        return (None, None, [], None, None, None, None)
+    inst_p = stems.instrumental if stems.instrumental.exists() else None
+    voc_feats = extract_vocal_features(
+        stems.vocals,
+        use_vad=False,
+        use_f0=False,
+        instrumental_path=inst_p,
+    )
+    islands = detect_islands(
+        voc_feats.active,
+        voc_feats.levels_db,
+        None,
+        None,
+        voc_feats.frame_s,
+    )
+    lead_wav = stems.lead if (stems.lead and stems.lead.exists()) else None
+    back_wav = stems.backing if (stems.backing and stems.backing.exists()) else None
+    lead_feats = (
+        extract_vocal_features(
+            lead_wav,
+            use_vad=False,
+            use_f0=False,
+            instrumental_path=inst_p,
+        )
+        if lead_wav is not None
+        else None
+    )
+    back_feats = (
+        extract_vocal_features(
+            back_wav,
+            use_vad=False,
+            use_f0=False,
+            instrumental_path=inst_p,
+        )
+        if back_wav is not None
+        else None
+    )
+    return (stems.vocals, voc_feats, islands, lead_wav, lead_feats, back_wav, back_feats)
+
+
+def _evaluate_alignment_against_features(
+    aln: Alignment,
+    *,
+    song: SongDir | None,
+    duration_s: float,
+    version_tag: str | None,
+    min_uncovered_gap_s: float,
+    stem_bundle: tuple[
+        Path | None,
+        VocalFeatures | None,
+        list[Island],
+        Path | None,
+        VocalFeatures | None,
+        Path | None,
+        VocalFeatures | None,
+    ],
+    include_uncovered: bool = True,
+) -> tuple[
+    list[PreflightIssue],
+    list[UncoveredStretchReport],
+    float | None,
+    float | None,
+    float | None,
+    float | None,
+    float | None,
+]:
+    issues: list[PreflightIssue] = []
+    for iss in _check_structural_integrity(
+        aln.lines,
+        duration_s,
+        ear_verified=bool(aln.ear_verified),
+    ):
+        issues.append(
+            PreflightIssue(
+                code=iss.code,
+                severity=iss.severity,
+                detail=f"[{version_tag}] {iss.detail}" if version_tag else iss.detail,
+                line_index=iss.line_index,
+                start_s=iss.start_s,
+                end_s=iss.end_s,
+                version=version_tag,
+            )
+        )
+
+    raw_anchors = _extract_raw_lrc_anchors(song, aln.lines)
+    first_line_start = next((float(ln.start) for ln in aln.lines if ln.start is not None), None)
+    first_anchor = next(
+        (
+            float(a)
+            for idx, a in enumerate(raw_anchors)
+            if a is not None and not (idx == 0 and a < 1.0)
+        ),
+        None,
+    )
+
+    est_offset: float | None = None
+    med_shift: float | None = None
+    in_vocal_share: float | None = None
+    stretches: list[UncoveredStretchReport] = []
+
+    voc_wav, voc_feats, islands, lead_wav, lead_feats, back_wav, back_feats = stem_bundle
+    if voc_wav is not None and voc_feats is not None:
+        shift_issues, est_offset, med_shift, in_vocal_share = _check_global_and_stanza_shifts(
+            aln,
+            raw_anchors,
+            voc_feats,
+            islands,
+            lead_feats=lead_feats,
+            back_feats=back_feats,
+        )
+        for iss in shift_issues:
+            issues.append(
+                PreflightIssue(
+                    code=iss.code,
+                    severity=iss.severity,
+                    detail=f"[{version_tag}] {iss.detail}" if version_tag else iss.detail,
+                    line_index=iss.line_index,
+                    start_s=iss.start_s,
+                    end_s=iss.end_s,
+                    version=version_tag,
+                )
+            )
+
+        if include_uncovered:
+            non_voc = list(aln.non_vocal_spans or [])
+            if not non_voc and song is not None and song.alignment_path.exists():
+                try:
+                    non_voc = list(song.load_alignment().non_vocal_spans or [])
+                except Exception:
+                    non_voc = []
+            stretches = _find_all_uncovered_stretches(
+                voc_wav,
+                aln.lines,
+                voc_feats,
+                non_vocal_spans=non_voc,
+                lead_wav=lead_wav,
+                backing_wav=back_wav,
+                lead_feats=lead_feats,
+                back_feats=back_feats,
+                min_gap_s=min_uncovered_gap_s,
+            )
+            for st in stretches:
+                sev: PreflightSeverity = (
+                    "warn" if st.category == "likely_untranscribed_singing" else "info"
+                )
+                ctx = ""
+                if st.prev_line or st.next_line:
+                    ctx = f" between {st.prev_line[:24]!r} and {st.next_line[:24]!r}"
+                db_note = f"voc={st.vocals_db:.1f}dB"
+                if st.backing_db is not None and (
+                    st.lead_db is None or st.backing_db >= st.lead_db + 6.0
+                ):
+                    db_note += f", back={st.backing_db:.1f}dB"
+                pfx = f"[{version_tag}] " if version_tag else ""
+                issues.append(
+                    PreflightIssue(
+                        code="uncovered_vocals",
+                        severity=sev,
+                        start_s=st.start_s,
+                        end_s=st.end_s,
+                        version=version_tag,
+                        detail=(
+                            f"{pfx}{st.duration_s:.1f}s [{st.start_s:.1f}–{st.end_s:.1f}s] "
+                            f"{st.category} ({db_note}, "
+                            f"voiced={st.voiced_frac:.0%}, dF0={st.f0_iqr_st:.1f}st){ctx}"
+                        ),
+                    )
+                )
+
+    return (
+        issues,
+        stretches,
+        first_line_start,
+        first_anchor,
+        est_offset,
+        med_shift,
+        in_vocal_share,
+    )
 
 
 def run_song_preflight(
@@ -821,7 +1294,7 @@ def run_song_preflight(
     evals_root: Path | None = None,
     sealed_map: dict[str, str] | None = None,
 ) -> PreflightSongReport:
-    """Run pre-publish shift, uncovered-singing, and structural sanity checks on a single song."""
+    """Run pre-publish shift, uncovered-singing, and structural sanity checks on a library song."""
     eff_sealed = (
         sealed_map
         if sealed_map is not None
@@ -848,112 +1321,24 @@ def run_song_preflight(
     else:
         aln = alignment
 
-    issues: list[PreflightIssue] = []
-    issues.extend(
-        _check_structural_integrity(
-            aln.lines,
-            float(meta.duration),
-            ear_verified=bool(aln.ear_verified),
-        )
+    stem_bundle = _load_song_stem_features(song)
+    (
+        issues,
+        stretches,
+        first_line_start,
+        first_anchor,
+        est_offset,
+        med_shift,
+        in_vocal_share,
+    ) = _evaluate_alignment_against_features(
+        aln,
+        song=song,
+        duration_s=float(meta.duration),
+        version_tag=None,
+        min_uncovered_gap_s=min_uncovered_gap_s,
+        stem_bundle=stem_bundle,
+        include_uncovered=True,
     )
-
-    raw_anchors = _extract_raw_lrc_anchors(song, aln.lines)
-    first_line_start = next((float(ln.start) for ln in aln.lines if ln.start is not None), None)
-    first_anchor = next(
-        (
-            float(a)
-            for idx, a in enumerate(raw_anchors)
-            if a is not None and not (idx == 0 and a < 1.0)
-        ),
-        None,
-    )
-
-    est_offset: float | None = None
-    med_shift: float | None = None
-    in_vocal_share: float | None = None
-    stretches: list[UncoveredStretchReport] = []
-
-    if song.stems_path.exists():
-        stems = song.load_stems()
-        if stems.vocals.exists():
-            inst_p = stems.instrumental if stems.instrumental.exists() else None
-            voc_feats = extract_vocal_features(
-                stems.vocals,
-                use_vad=False,
-                use_f0=False,
-                instrumental_path=inst_p,
-            )
-            islands = detect_islands(
-                voc_feats.active,
-                voc_feats.levels_db,
-                None,
-                None,
-                voc_feats.frame_s,
-            )
-            lead_wav = stems.lead if (stems.lead and stems.lead.exists()) else None
-            back_wav = stems.backing if (stems.backing and stems.backing.exists()) else None
-            lead_feats = (
-                extract_vocal_features(
-                    lead_wav,
-                    use_vad=False,
-                    use_f0=False,
-                    instrumental_path=inst_p,
-                )
-                if lead_wav is not None
-                else None
-            )
-            back_feats = (
-                extract_vocal_features(
-                    back_wav,
-                    use_vad=False,
-                    use_f0=False,
-                    instrumental_path=inst_p,
-                )
-                if back_wav is not None
-                else None
-            )
-
-            shift_issues, est_offset, med_shift, in_vocal_share = _check_global_and_stanza_shifts(
-                aln,
-                raw_anchors,
-                voc_feats,
-                islands,
-                lead_feats=lead_feats,
-                back_feats=back_feats,
-            )
-            issues.extend(shift_issues)
-
-            stretches = _find_all_uncovered_stretches(
-                stems.vocals,
-                aln.lines,
-                voc_feats,
-                non_vocal_spans=aln.non_vocal_spans,
-                lead_wav=lead_wav,
-                backing_wav=back_wav,
-                lead_feats=lead_feats,
-                back_feats=back_feats,
-                min_gap_s=min_uncovered_gap_s,
-            )
-            for st in stretches:
-                sev: PreflightSeverity = (
-                    "warn" if st.category == "likely_untranscribed_singing" else "info"
-                )
-                ctx = ""
-                if st.prev_line or st.next_line:
-                    ctx = f" between {st.prev_line[:24]!r} and {st.next_line[:24]!r}"
-                issues.append(
-                    PreflightIssue(
-                        code="uncovered_vocals",
-                        severity=sev,
-                        start_s=st.start_s,
-                        end_s=st.end_s,
-                        detail=(
-                            f"{st.duration_s:.1f}s [{st.start_s:.1f}–{st.end_s:.1f}s] "
-                            f"{st.category} (voc={st.vocals_db:.1f}dB, "
-                            f"voiced={st.voiced_frac:.0%}, dF0={st.f0_iqr_st:.1f}st){ctx}"
-                        ),
-                    )
-                )
 
     has_fail = any(iss.severity == "fail" for iss in issues)
     has_warn = any(iss.severity == "warn" for iss in issues)
@@ -963,6 +1348,9 @@ def run_song_preflight(
         song=song.name,
         artist=meta.artist,
         title=meta.title,
+        source_kind="library",
+        source_path=str(song.alignment_path),
+        checked_versions=["primary"],
         status=status,
         ear_verified=bool(aln.ear_verified),
         line_count=len(aln.lines),
@@ -978,6 +1366,203 @@ def run_song_preflight(
         uncovered_stretches=stretches,
         issues=issues,
     )
+
+
+def run_room_json_preflight(
+    room_json_or_doc: Path | dict[str, Any],
+    *,
+    song: SongDir | None = None,
+    library_root: Path | None = None,
+    ear_verified_override: bool | None = None,
+    include_sealed: bool = False,
+    min_uncovered_gap_s: float = 2.3,
+    evals_root: Path | None = None,
+    sealed_map: dict[str, str] | None = None,
+) -> PreflightSongReport:
+    """Run preflight directly against a Studio/live room JSON (`registry/rooms/<slug>.json`),
+    checking its primary `lines` AND every version under `versions`.
+    """
+    src_path: str | None = None
+    if isinstance(room_json_or_doc, Path):
+        src_path = str(room_json_or_doc)
+        room_doc = json.loads(room_json_or_doc.read_text(encoding="utf-8"))
+    else:
+        room_doc = room_json_or_doc
+
+    meta = room_doc.get("meta") if isinstance(room_doc.get("meta"), dict) else {}
+    artist = str(meta.get("artist") or "").strip()
+    title = str(meta.get("title") or "").strip()
+    duration_s = float(meta.get("duration") or 0.0)
+
+    resolved_song = song or resolve_library_song_for_room(room_doc, library_root)
+    song_label = (
+        resolved_song.name
+        if resolved_song is not None
+        else (f"{artist} - {title}" if artist and title else (src_path or "room_json"))
+    )
+    eff_lib_root = (
+        library_root
+        if library_root is not None
+        else (resolved_song.root.parent if resolved_song is not None else None)
+    )
+    eff_sealed = (
+        sealed_map
+        if sealed_map is not None
+        else discover_sealed_songs(evals_root=evals_root, library_root=eff_lib_root)
+    )
+    if song_label in eff_sealed and not include_sealed:
+        raise DeepcutsError(
+            f"Room {song_label!r} is sealed ({eff_sealed[song_label]}); "
+            "refusing preflight inspection without --include-sealed."
+        )
+
+    if duration_s <= 0.0 and resolved_song is not None and resolved_song.meta_path.exists():
+        duration_s = float(resolved_song.load_meta().duration)
+
+    versions_dict = room_doc.get("versions") if isinstance(room_doc.get("versions"), dict) else {}
+    default_ver = str(room_doc.get("default_lyrics_version") or "transcribed")
+
+    version_targets: list[tuple[str | None, Alignment, bool]] = []
+    if versions_dict:
+        ordered_keys = sorted(
+            versions_dict.keys(), key=lambda k: (0 if k == default_ver else 1, str(k))
+        )
+        for idx, vk in enumerate(ordered_keys):
+            v_aln = alignment_from_room_doc(
+                room_doc,
+                version_key=str(vk),
+                ear_verified_override=ear_verified_override,
+            )
+            # Run uncovered-vocal triage on the primary/default version; structural + shift checks run on ALL versions!
+            version_targets.append((str(vk), v_aln, idx == 0))
+        # Also verify top-level `lines` if it differs from the default version!
+        if isinstance(room_doc.get("lines"), list):
+            top_aln = alignment_from_room_doc(
+                room_doc, version_key=None, ear_verified_override=ear_verified_override
+            )
+            if [ln.model_dump(exclude_none=True) for ln in top_aln.lines] != [
+                ln.model_dump(exclude_none=True) for ln in version_targets[0][1].lines
+            ]:
+                version_targets.append(("lines", top_aln, False))
+    else:
+        primary_aln = alignment_from_room_doc(
+            room_doc,
+            version_key=None,
+            ear_verified_override=ear_verified_override,
+        )
+        version_targets.append((None, primary_aln, True))
+
+    stem_bundle = _load_song_stem_features(resolved_song)
+    all_issues: list[PreflightIssue] = []
+    primary_stretches: list[UncoveredStretchReport] = []
+    p_first_start: float | None = None
+    p_first_anc: float | None = None
+    p_est_off: float | None = None
+    p_med_shift: float | None = None
+    p_in_voc: float | None = None
+
+    for idx, (vtag, v_aln, run_uncov) in enumerate(version_targets):
+        (
+            v_issues,
+            v_stretches,
+            v_first_s,
+            v_first_a,
+            v_est,
+            v_med,
+            v_inv,
+        ) = _evaluate_alignment_against_features(
+            v_aln,
+            song=resolved_song,
+            duration_s=duration_s,
+            version_tag=vtag if len(version_targets) > 1 else None,
+            min_uncovered_gap_s=min_uncovered_gap_s,
+            stem_bundle=stem_bundle,
+            include_uncovered=run_uncov,
+        )
+        all_issues.extend(v_issues)
+        if idx == 0:
+            primary_stretches = v_stretches
+            p_first_start = v_first_s
+            p_first_anc = v_first_a
+            p_est_off = v_est
+            p_med_shift = v_med
+            p_in_voc = v_inv
+
+    primary_aln = version_targets[0][1]
+    has_fail = any(iss.severity == "fail" for iss in all_issues)
+    has_warn = any(iss.severity == "warn" for iss in all_issues)
+    status: PreflightStatus = "fail" if has_fail else ("warn" if has_warn else "pass")
+
+    return PreflightSongReport(
+        song=song_label,
+        artist=artist,
+        title=title,
+        source_kind="room_json",
+        source_path=src_path,
+        checked_versions=[vt[0] or "primary" for vt in version_targets],
+        status=status,
+        ear_verified=bool(primary_aln.ear_verified),
+        line_count=len(primary_aln.lines),
+        word_count=sum(len(ln.words) for ln in primary_aln.lines),
+        first_line_start_s=round(p_first_start, 2) if p_first_start is not None else None,
+        first_lrc_anchor_s=round(p_first_anc, 2) if p_first_anc is not None else None,
+        recorded_lrc_offset_s=None,
+        estimated_lrc_offset_s=p_est_off,
+        median_anchor_shift_s=p_med_shift,
+        in_vocal_line_share=p_in_voc,
+        uncovered_stretches=primary_stretches,
+        issues=all_issues,
+    )
+
+
+def _summarize_preflight_reports(
+    reports: list[PreflightSongReport],
+    *,
+    root_label: str,
+    source_kind: str = "library",
+) -> dict[str, Any]:
+    evaluated = [r for r in reports if r.status not in ("skipped_sealed", "skipped_unaligned")]
+    counts_by_status = {
+        "evaluated": len(evaluated),
+        "pass": sum(1 for r in evaluated if r.status == "pass"),
+        "warn": sum(1 for r in evaluated if r.status == "warn"),
+        "fail": sum(1 for r in evaluated if r.status == "fail"),
+        "skipped_sealed": sum(1 for r in reports if r.status == "skipped_sealed"),
+        "skipped_unaligned": sum(1 for r in reports if r.status == "skipped_unaligned"),
+    }
+    stretches_by_cat = {
+        "likely_untranscribed_singing": sum(
+            1
+            for r in evaluated
+            for s in r.uncovered_stretches
+            if s.category == "likely_untranscribed_singing"
+        ),
+        "wordless_vocal_or_backing_pad": sum(
+            1
+            for r in evaluated
+            for s in r.uncovered_stretches
+            if s.category == "wordless_vocal_or_backing_pad"
+        ),
+        "crowd_or_nonvocal_bleed": sum(
+            1
+            for r in evaluated
+            for s in r.uncovered_stretches
+            if s.category == "crowd_or_nonvocal_bleed"
+        ),
+    }
+    return {
+        "root": root_label,
+        "library_root": root_label,
+        "source_kind": source_kind,
+        "summary": counts_by_status,
+        "uncovered_stretches_by_category": stretches_by_cat,
+        "failed_songs": [r.song for r in evaluated if r.status == "fail"],
+        "warned_songs": [r.song for r in evaluated if r.status == "warn"],
+        "skipped_sealed_songs": {
+            r.song: r.sealed_reason for r in reports if r.status == "skipped_sealed"
+        },
+        "songs": [r.to_dict() for r in reports],
+    }
 
 
 def run_library_preflight(
@@ -1025,44 +1610,84 @@ def run_library_preflight(
                 sealed_map=sealed_map,
             )
         )
+    return _summarize_preflight_reports(
+        reports, root_label=str(library_root), source_kind="library"
+    )
 
-    evaluated = [r for r in reports if r.status not in ("skipped_sealed", "skipped_unaligned")]
-    counts_by_status = {
-        "evaluated": len(evaluated),
-        "pass": sum(1 for r in evaluated if r.status == "pass"),
-        "warn": sum(1 for r in evaluated if r.status == "warn"),
-        "fail": sum(1 for r in evaluated if r.status == "fail"),
-        "skipped_sealed": sum(1 for r in reports if r.status == "skipped_sealed"),
-        "skipped_unaligned": sum(1 for r in reports if r.status == "skipped_unaligned"),
-    }
-    stretches_by_cat = {
-        "likely_untranscribed_singing": sum(
-            1
-            for r in evaluated
-            for s in r.uncovered_stretches
-            if s.category == "likely_untranscribed_singing"
-        ),
-        "wordless_vocal_or_backing_pad": sum(
-            1
-            for r in evaluated
-            for s in r.uncovered_stretches
-            if s.category == "wordless_vocal_or_backing_pad"
-        ),
-        "crowd_or_nonvocal_bleed": sum(
-            1
-            for r in evaluated
-            for s in r.uncovered_stretches
-            if s.category == "crowd_or_nonvocal_bleed"
-        ),
-    }
-    return {
-        "library_root": str(library_root),
-        "summary": counts_by_status,
-        "uncovered_stretches_by_category": stretches_by_cat,
-        "failed_songs": [r.song for r in evaluated if r.status == "fail"],
-        "warned_songs": [r.song for r in evaluated if r.status == "warn"],
-        "skipped_sealed_songs": {
-            r.song: r.sealed_reason for r in reports if r.status == "skipped_sealed"
-        },
-        "songs": [r.to_dict() for r in reports],
-    }
+
+def run_registry_preflight(
+    registry_root: Path,
+    *,
+    library_root: Path | None = None,
+    include_sealed: bool = False,
+    min_uncovered_gap_s: float = 2.3,
+    evals_root: Path | None = None,
+) -> dict[str, Any]:
+    """Audit published/staged room JSONs in `registry_root/rooms/*.json` using `tracks.json`."""
+    tracks_p = registry_root / "tracks.json"
+    if not tracks_p.exists():
+        raise DeepcutsError(f"Registry tracks.json not found: {tracks_p}")
+    tracks_doc = json.loads(tracks_p.read_text(encoding="utf-8"))
+    tracks = tracks_doc.get("tracks") if isinstance(tracks_doc, dict) else None
+    if not isinstance(tracks, list):
+        raise DeepcutsError(f"Invalid tracks.json format in {tracks_p}")
+
+    sealed_map = discover_sealed_songs(evals_root=evals_root, library_root=library_root)
+    reports: list[PreflightSongReport] = []
+    for t in tracks:
+        if not isinstance(t, dict):
+            continue
+        slug = str(t.get("slug") or "").strip()
+        artist = str(t.get("artist") or "").strip()
+        title = str(t.get("title") or "").strip()
+        song_name = f"{artist} - {title}" if artist and title else slug
+        if song_name in sealed_map and not include_sealed:
+            reports.append(
+                PreflightSongReport(
+                    song=song_name,
+                    artist=artist,
+                    title=title,
+                    source_kind="room_json",
+                    status="skipped_sealed",
+                    sealed_reason=sealed_map[song_name],
+                )
+            )
+            continue
+
+        room_p = registry_root / "rooms" / f"{slug}.json"
+        if not room_p.exists():
+            reports.append(
+                PreflightSongReport(
+                    song=song_name,
+                    artist=artist,
+                    title=title,
+                    source_kind="room_json",
+                    source_path=str(room_p),
+                    status="fail",
+                    issues=[
+                        PreflightIssue(
+                            code="missing_room_json",
+                            severity="fail",
+                            detail=f"missing room JSON for {slug!r}: {room_p}",
+                        )
+                    ],
+                )
+            )
+            continue
+
+        ev_override = True if bool(t.get("ear_verified")) else None
+        reports.append(
+            run_room_json_preflight(
+                room_p,
+                library_root=library_root,
+                ear_verified_override=ev_override,
+                include_sealed=include_sealed,
+                min_uncovered_gap_s=min_uncovered_gap_s,
+                evals_root=evals_root,
+                sealed_map=sealed_map,
+            )
+        )
+
+    return _summarize_preflight_reports(
+        reports, root_label=str(registry_root), source_kind="room_json"
+    )

@@ -1437,11 +1437,25 @@ def doctor(config: ConfigOpt = None) -> None:
 def preflight(
     song: Annotated[
         str | None,
-        typer.Argument(help="Song folder / substring (or omit when passing --all)."),
+        typer.Argument(help="Song folder / substring (or omit when passing --all or --room-json)."),
+    ] = None,
+    room_json: Annotated[
+        Path | None,
+        typer.Option(
+            "--room-json",
+            help="Audit a published/staged Studio room JSON payload directly (all versions).",
+        ),
+    ] = None,
+    registry: Annotated[
+        Path | None,
+        typer.Option(
+            "--registry",
+            help="Audit published room JSONs in <registry>/rooms/*.json via <registry>/tracks.json.",
+        ),
     ] = None,
     all_songs: Annotated[
         bool,
-        typer.Option("--all", "-A", help="Audit all non-sealed aligned tracks in library."),
+        typer.Option("--all", "-A", help="Audit all non-sealed tracks in library or --registry."),
     ] = False,
     as_json: Annotated[
         bool,
@@ -1474,18 +1488,33 @@ def preflight(
     """Pre-publish timing-shift, uncovered-singing, and structural sanity check."""
     import json as _json
 
-    from deepcuts.preflight import run_library_preflight, run_song_preflight
+    from deepcuts.preflight import (
+        run_library_preflight,
+        run_registry_preflight,
+        run_room_json_preflight,
+        run_song_preflight,
+    )
 
-    if song is None and not all_songs:
-        raise DeepcutsError("Pass a song name/substring or --all.")
+    if song is None and room_json is None and not all_songs and registry is None:
+        raise DeepcutsError(
+            "Pass a song name/substring, --room-json <PATH>, --registry <DIR>, or --all."
+        )
     cfg = _cfg(config)
 
-    if all_songs:
-        payload = run_library_preflight(
-            cfg.library_path,
-            include_sealed=include_sealed,
-            min_uncovered_gap_s=min_gap,
-        )
+    if all_songs or (registry is not None and song is None and room_json is None):
+        if registry is not None:
+            payload = run_registry_preflight(
+                registry,
+                library_root=cfg.library_path,
+                include_sealed=include_sealed,
+                min_uncovered_gap_s=min_gap,
+            )
+        else:
+            payload = run_library_preflight(
+                cfg.library_path,
+                include_sealed=include_sealed,
+                min_uncovered_gap_s=min_gap,
+            )
         if output is not None:
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(_json.dumps(payload, indent=2, ensure_ascii=False) + "\n", "utf-8")
@@ -1494,9 +1523,10 @@ def preflight(
         else:
             summ = payload["summary"]
             cats = payload["uncovered_stretches_by_category"]
+            src_lbl = "Registry Room JSONs" if registry is not None else "Library"
             table = Table(
                 title=(
-                    f"Preflight Audit — {summ['evaluated']} evaluated "
+                    f"Preflight Audit ({src_lbl}) — {summ['evaluated']} evaluated "
                     f"([green]{summ['pass']} pass[/], [yellow]{summ['warn']} warn[/], "
                     f"[red]{summ['fail']} fail[/], [dim]{summ['skipped_sealed']} sealed skipped[/])"
                 ),
@@ -1555,13 +1585,26 @@ def preflight(
             raise typer.Exit(code=1)
         return
 
-    assert song is not None
-    sd = _song(song, cfg)
-    rep = run_song_preflight(
-        sd,
-        include_sealed=include_sealed,
-        min_uncovered_gap_s=min_gap,
-    )
+    if room_json is not None:
+        sd_opt = _song(song, cfg) if song is not None else None
+        rep = run_room_json_preflight(
+            room_json,
+            song=sd_opt,
+            library_root=cfg.library_path,
+            include_sealed=include_sealed,
+            min_uncovered_gap_s=min_gap,
+        )
+    else:
+        assert song is not None
+        sd = _song(song, cfg)
+        rep = run_song_preflight(
+            sd,
+            include_sealed=include_sealed,
+            min_uncovered_gap_s=min_gap,
+        )
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(_json.dumps(rep.to_dict(), indent=2, ensure_ascii=False) + "\n", "utf-8")
     if as_json:
         out.print_json(_json.dumps(rep.to_dict()))
     else:
@@ -1570,8 +1613,11 @@ def preflight(
             if rep.status == "fail"
             else ("[yellow]WARN[/]" if rep.status == "warn" else "[green]PASS[/]")
         )
+        ver_note = (
+            f", versions={','.join(rep.checked_versions)}" if rep.source_kind == "room_json" else ""
+        )
         out.print(
-            f"{badge} [bold]{escape(rep.song)}[/] ({rep.line_count} lines, {rep.word_count} words)"
+            f"{badge} [bold]{escape(rep.song)}[/] ({rep.line_count} lines, {rep.word_count} words{ver_note})"
         )
         for iss in rep.issues:
             c = "red" if iss.severity == "fail" else ("yellow" if iss.severity == "warn" else "dim")
@@ -1580,6 +1626,70 @@ def preflight(
             )
     if strict and rep.fail_count > 0:
         raise typer.Exit(code=1)
+
+
+@app.command("publish-room")
+def publish_room_cmd(
+    song: SongArg,
+    registry: Annotated[
+        Path,
+        typer.Option("--registry", "-r", help="Path to no-rae-web registry directory."),
+    ],
+    slug: Annotated[
+        str | None,
+        typer.Option("--slug", "-s", help="Room slug (defaults to slugified song title)."),
+    ] = None,
+    force_ear_verified: Annotated[
+        bool,
+        typer.Option(
+            "--force-ear-verified",
+            help="Explicitly allow overwriting an ear_verified live room JSON.",
+        ),
+    ] = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Export `<registry>/rooms/<slug>.json`, gating on room-JSON preflight and ear-verified protection."""
+    from deepcuts.publish import publish_room_from_library
+
+    cfg = _cfg(config)
+    sd = _song(song, cfg)
+    out_p, rep = publish_room_from_library(
+        sd,
+        cfg,
+        registry_root=registry,
+        slug=slug,
+        allow_overwrite_ear_verified=force_ear_verified,
+        strict_preflight=True,
+    )
+    out.print(
+        f"[green]✓[/] published [bold]{escape(out_p.name)}[/] -> {escape(str(out_p))} "
+        f"(preflight={rep.status.upper()}, warns={rep.warn_count})"
+    )
+
+
+@app.command("sync-live-room")
+def sync_live_room_cmd(
+    song: SongArg,
+    registry: Annotated[
+        Path,
+        typer.Option("--registry", "-r", help="Path to no-rae-web registry directory."),
+    ],
+    slug: Annotated[
+        str,
+        typer.Option("--slug", "-s", help="Live room slug in <registry>/rooms/<slug>.json."),
+    ],
+    config: ConfigOpt = None,
+) -> None:
+    """Back up local library alignment/lyrics and sync an ear-verified live room JSON into the library."""
+    from deepcuts.publish import sync_live_room_to_library
+
+    cfg = _cfg(config)
+    sd = _song(song, cfg)
+    res = sync_live_room_to_library(sd, registry_root=registry, slug=slug, backup=True)
+    out.print(
+        f"[green]✓[/] synced live room [bold]{escape(slug)}[/] -> {escape(sd.name)} "
+        f"(ear_verified={res['ear_verified']}, lines={res['lines']}, backups={len(res['backups_created'])})"
+    )
 
 
 @app.command()

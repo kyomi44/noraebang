@@ -421,3 +421,305 @@ def test_coarse_asr_single_noisy_hit_cannot_shift_whole_song_lrc_offset() -> Non
         lines, modal_vad_islands, tokens=None, duration=152.4
     )
     assert offset_no_asr == 0.0
+
+
+def test_preflight_flags_moderate_1_5_to_3_0s_uniform_shift_as_warning(tmp_path: Path) -> None:
+    """Item 4: A uniform 2.0s timing slip must be flagged as `WARN [moderate_timing_shift]`."""
+    dur = 60.0
+    samps = _synth_vocal_stem(dur, [(10.0, 42.0, 0.32, 220.0, 293.0)])
+    anchors = [12.0, 18.0, 24.0, 30.0, 36.0]
+    lrc = "\n".join(f"[00:{a:05.2f}] Line {i}" for i, a in enumerate(anchors))
+    shifted_2s = [
+        Line(
+            anchor=a,
+            words=[
+                Word(text="Line", start=round(a - 2.0, 2), end=round(a - 1.0, 2), confidence=0.85),
+                Word(text=str(i), start=round(a - 1.0, 2), end=round(a, 2), confidence=0.85),
+            ],
+        )
+        for i, a in enumerate(anchors)
+    ]
+    sd = _make_synthetic_song(
+        tmp_path,
+        "Two Second Slip",
+        duration_s=dur,
+        lrc_text=lrc,
+        lines=shifted_2s,
+        vocals_samples=samps,
+    )
+    rep = run_song_preflight(sd, evals_root=tmp_path / "empty_evals")
+    assert rep.status == "warn"
+    assert rep.fail_count == 0
+    assert any(iss.code == "moderate_timing_shift" and iss.severity == "warn" for iss in rep.issues)
+
+
+def test_preflight_lists_quiet_backing_only_vocal_stretch_as_info(tmp_path: Path) -> None:
+    """Item 5: Quiet (-30..-38 dB) backing-only vocal spans (lead silent) must be listed as INFO."""
+    dur = 40.0
+    # Main lead vocal at -10 dB on [2..8s], silent afterwards; quiet backing vocal amp=0.025 (~-35 dB) on [15..26s]
+    lead_samps = _synth_vocal_stem(dur, [(2.0, 8.0, 0.45, 220.0, 277.0)])
+    back_samps = _synth_vocal_stem(
+        dur,
+        [
+            (2.0, 8.0, 0.40, 220.0, 277.0),
+            (15.0, 26.0, 0.025, 246.9, 293.7),
+        ],
+    )
+    voc_samps = [min(0.98, max(-0.98, a + b)) for a, b in zip(lead_samps, back_samps, strict=True)]
+    lines = [
+        Line(
+            anchor=2.0,
+            words=[
+                Word(text="Main", start=2.0, end=5.0, confidence=0.9),
+                Word(text="verse", start=5.0, end=7.8, confidence=0.9),
+            ],
+        )
+    ]
+    sd = _make_synthetic_song(
+        tmp_path,
+        "Quiet Backing Bridge",
+        duration_s=dur,
+        lrc_text="[00:02.00] Main verse",
+        lines=lines,
+        vocals_samples=voc_samps,
+        lead_samples=lead_samps,
+        backing_samples=back_samps,
+    )
+    rep = run_song_preflight(sd, evals_root=tmp_path / "empty_evals")
+    assert rep.status == "pass"
+    assert any(
+        s.category == "wordless_vocal_or_backing_pad" and 14.5 <= s.start_s <= 16.0
+        for s in rep.uncovered_stretches
+    )
+    assert any(iss.code == "uncovered_vocals" and iss.severity == "info" for iss in rep.issues)
+
+
+def test_room_json_preflight_and_publish_guards(tmp_path: Path) -> None:
+    """Items 1 & 2:
+    - `run_room_json_preflight` inspects all versions in `room_doc['versions']`.
+    - `publish_room_from_library` blocks on room-JSON preflight FAIL.
+    - `publish_room_from_library` refuses to overwrite an `ear_verified` live room without override.
+    - `sync_live_room_to_library` backs up stale library files and syncs live `ear_verified` timings.
+    """
+    from deepcuts.config import load_config
+    from deepcuts.preflight import run_room_json_preflight
+    from deepcuts.publish import publish_room_from_library, sync_live_room_to_library
+
+    cfg = load_config()
+    evals_dir = tmp_path / "empty_evals"
+    lib_dir = tmp_path / "lib"
+    reg_dir = tmp_path / "registry"
+    (reg_dir / "rooms").mkdir(parents=True)
+
+    dur = 60.0
+    samps = _synth_vocal_stem(dur, [(10.0, 42.0, 0.32, 220.0, 293.0)])
+    anchors = [12.0, 18.0, 24.0, 30.0, 36.0]
+    lrc = "\n".join(f"[00:{a:05.2f}] Word {i}" for i, a in enumerate(anchors))
+
+    # 1) Shifted library song -> `publish_room_from_library` MUST block on FAIL without writing room JSON
+    bad_lines = [
+        Line(
+            anchor=a,
+            words=[
+                Word(text="Word", start=round(a - 8.0, 2), end=round(a - 7.0, 2), confidence=0.8)
+            ],
+        )
+        for a in anchors
+    ]
+    sd_bad = _make_synthetic_song(
+        lib_dir,
+        "Test Artist - Shifted Publish",
+        duration_s=dur,
+        lrc_text=lrc,
+        lines=bad_lines,
+        vocals_samples=samps,
+    )
+    (reg_dir / "tracks.json").write_text(json.dumps({"tracks": []}), encoding="utf-8")
+    with pytest.raises(DeepcutsError, match="Preflight blocked publishing"):
+        publish_room_from_library(
+            sd_bad,
+            cfg,
+            registry_root=reg_dir,
+            slug="shifted-publish",
+            evals_root=evals_dir,
+        )
+    assert not (reg_dir / "rooms" / "shifted-publish.json").exists()
+
+    # 2) Multi-version room JSON with broken `official` version -> `run_room_json_preflight` catches FAIL!
+    good_words = [{"text": "Word", "start": 12.0, "end": 13.5}]
+    bad_words = [{"text": "Word", "start": 14.0, "end": 13.0}]  # inverted end < start!
+    multi_doc = {
+        "meta": {"artist": "Test Artist", "title": "Multi Ver", "duration": 30.0},
+        "lines": [{"words": good_words}],
+        "default_lyrics_version": "transcribed",
+        "versions": {
+            "transcribed": {"lines": [{"words": good_words}]},
+            "official": {"lines": [{"words": bad_words}]},
+        },
+    }
+    rep_multi = run_room_json_preflight(multi_doc, evals_root=evals_dir)
+    assert rep_multi.status == "fail"
+    assert any(iss.version == "official" and iss.severity == "fail" for iss in rep_multi.issues)
+
+    # 3) Ear-verified live room protection + live -> library sync
+    good_lines = [
+        Line(
+            anchor=a,
+            words=[
+                Word(text="Word", start=a, end=round(a + 1.0, 2), confidence=0.9),
+                Word(text=str(i), start=round(a + 1.0, 2), end=round(a + 2.0, 2), confidence=0.9),
+            ],
+        )
+        for i, a in enumerate(anchors)
+    ]
+    sd_stale = _make_synthetic_song(
+        lib_dir,
+        "Test Artist - Verified Live",
+        duration_s=dur,
+        lrc_text=lrc,
+        lines=good_lines,
+        vocals_samples=samps,
+        ear_verified=False,
+    )
+    live_room_p = reg_dir / "rooms" / "verified-live.json"
+    live_lines_dump = [
+        {
+            "words": [
+                {"text": "Word", "start": round(a + 0.15, 2), "end": round(a + 1.15, 2)},
+                {"text": str(i), "start": round(a + 1.15, 2), "end": round(a + 2.15, 2)},
+            ]
+        }
+        for i, a in enumerate(anchors)
+    ]
+    live_room_p.write_text(
+        json.dumps(
+            {
+                "meta": {"artist": "Test Artist", "title": "Verified Live", "duration": dur},
+                "lines": live_lines_dump,
+                "default_lyrics_version": "transcribed",
+                "versions": {"transcribed": {"lines": live_lines_dump}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (reg_dir / "tracks.json").write_text(
+        json.dumps({"tracks": [{"slug": "verified-live", "ear_verified": True}]}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(DeepcutsError, match="ear-verified live room"):
+        publish_room_from_library(
+            sd_stale,
+            cfg,
+            registry_root=reg_dir,
+            slug="verified-live",
+            evals_root=evals_dir,
+        )
+
+    sync_res = sync_live_room_to_library(
+        sd_stale,
+        registry_root=reg_dir,
+        slug="verified-live",
+        evals_root=evals_dir,
+    )
+    assert sync_res["ear_verified"] is True
+    assert (sd_stale.root / "alignment.pre_live_sync_backup.json").exists()
+    synced_aln = sd_stale.load_alignment()
+    assert synced_aln.ear_verified is True
+    assert synced_aln.lines[0].words[0].start == pytest.approx(12.15)
+
+
+def test_opening_tail_grab_with_interior_recoil_repaired_by_ctc_cross_encoder() -> None:
+    """Item 6 (General mechanism, zero song-specific rules):
+    When a line's opening word grabs the previous line's vowel tail (+820ms early) while pushing
+    an interior word -400ms late (falling into Phase 5.9B's boolean dead zone), Phase 6.2.1A
+    releases the premature tail-grab when Wav2Vec2 CTC first-char evidence + windowed Nano confirm
+    the later attack.
+    """
+    import importlib.util
+
+    from deepcuts.intra_phrase_fusion import run_phase62_intraphrase_fusion
+
+    spec = importlib.util.spec_from_file_location(
+        "phase62_fixture",
+        (Path(__file__).resolve().parent / "test_phase62_intraphrase_fusion.py"),
+    )
+    assert spec is not None and spec.loader is not None
+    fix = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fix)
+
+    p, ctc = fix._make_synthetic_profile(10.0)
+    ctc["s"][p.frame_at(5.76)] = math.log(0.97)
+    ctc["t"][p.frame_at(6.36)] = math.log(0.95)
+    prof = fix._finalize_ctc(p, ctc)
+
+    base = [
+        Line(
+            words=[
+                Word(text="Sorry", start=4.92, end=6.54),
+                Word(text="that", start=6.54, end=6.90),
+                Word(text="I", start=6.90, end=6.98),
+                Word(text="had", start=6.98, end=7.12),
+                Word(text="enough", start=7.12, end=7.64),
+            ]
+        )
+    ]
+    nano = [
+        Line(
+            words=[
+                Word(text="Sorry", start=5.74, end=6.34),
+                Word(text="that", start=6.34, end=6.50),
+                Word(text="I", start=6.50, end=6.57),
+                Word(text="had", start=6.74, end=6.82),
+                Word(text="enough", start=7.06, end=7.67),
+            ]
+        )
+    ]
+    cand_wins = [
+        {
+            "window_id": "test::L0-L0",
+            "line_start_idx": 0,
+            "line_end_idx": 0,
+            "window_start_s": 4.0,
+            "window_end_s": 8.5,
+            "model_id": "cohere",
+            "cache_binding_sha256": "abc123",
+        }
+    ]
+    win_res = [
+        {
+            "window_id": "test::L0-L0",
+            "line_start_idx": 0,
+            "line_end_idx": 0,
+            "window_start_s": 4.0,
+            "window_end_s": 8.5,
+            "model_id": "cohere",
+            "cache_binding_sha256": "abc123",
+            "lines": [
+                [
+                    {"text": "Sorry", "start": 5.75, "end": 6.32},
+                    {"text": "that", "start": 6.40, "end": 6.48},
+                    {"text": "I", "start": 6.64, "end": 6.71},
+                    {"text": "had", "start": 6.72, "end": 6.79},
+                    {"text": "enough", "start": 7.12, "end": 7.19},
+                ]
+            ],
+        }
+    ]
+
+    res = run_phase62_intraphrase_fusion(
+        base,
+        nano,
+        {"chunks": []},
+        win_res,
+        prof,
+        candidate_windows=cand_wins,
+        enable_62a_onsets=True,
+        enable_62b_releases=False,
+        enable_62c_review_queue=False,
+    )
+    assert res.lines[0].words[0].start == pytest.approx(5.74)
+    assert any(
+        ed.word_idx == 0 and ed.trigger_reason == "ctc_opening_tail_release"
+        for ed in res.onset_edits
+    )

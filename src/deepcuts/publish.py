@@ -1,0 +1,310 @@
+"""Safe Studio/live room JSON publishing and live-to-library `ear_verified` reconciliation.
+
+Enforces two permanent production invariants:
+1. **Preflight on the Exact Published Room JSON (`Item 1`):** Every outgoing `registry/rooms/<slug>.json`
+   payload is built in memory and validated via `run_room_json_preflight` across all versions BEFORE
+   touching disk; any blocking `FAIL` (`global_timing_shift`, `intra_lane_overlap`, `unaligned_words`,
+   etc.) aborts publishing immediately.
+2. **Ear-Verified Live Room Overwrite Protection (`Item 2`):** Refuses to overwrite any live room
+   marked `ear_verified` in either `registry/tracks.json` or `registry/rooms/<slug>.json` without an
+   explicit `allow_overwrite_ear_verified=True` (`--force-ear-verified`) override, and provides
+   non-destructive `sync_live_room_to_library` reconciliation so hand-verified live timings are
+   preserved as the source of truth in the local library.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from deepcuts.config import Config
+from deepcuts.errors import DeepcutsError
+from deepcuts.preflight import (
+    PreflightSongReport,
+    alignment_from_room_doc,
+    discover_sealed_songs,
+    run_room_json_preflight,
+)
+from deepcuts.stages.render import export_studio_room_json, prepared_lines
+from deepcuts.stem_router import read_wav_float32
+from deepcuts.workspace import SongDir
+
+
+def slugify_song_title(title: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", title.strip().lower()).strip("-")
+    return s or "track"
+
+
+def is_live_room_ear_verified(slug: str, registry_root: Path) -> tuple[bool, str]:
+    """Check whether `slug` is marked `ear_verified` in `tracks.json` or `rooms/<slug>.json`."""
+    reasons: list[str] = []
+    tracks_p = registry_root / "tracks.json"
+    if tracks_p.exists():
+        try:
+            tdoc = json.loads(tracks_p.read_text(encoding="utf-8"))
+            for entry in tdoc.get("tracks") or []:
+                if (
+                    isinstance(entry, dict)
+                    and entry.get("slug") == slug
+                    and entry.get("ear_verified")
+                ):
+                    reasons.append(f"{tracks_p.name}[slug={slug!r}].ear_verified=true")
+                    break
+        except Exception:
+            pass
+
+    room_p = registry_root / "rooms" / f"{slug}.json"
+    if room_p.exists():
+        try:
+            rdoc = json.loads(room_p.read_text(encoding="utf-8"))
+            meta = rdoc.get("meta") if isinstance(rdoc, dict) else None
+            if isinstance(meta, dict) and meta.get("ear_verified"):
+                reasons.append(f"rooms/{slug}.json meta.ear_verified=true")
+        except Exception:
+            pass
+
+    return (bool(reasons), "; ".join(reasons))
+
+
+def _compute_real_waveform_peaks(wav_path: Path, bins: int = 240) -> list[float] | None:
+    if not wav_path.exists():
+        return None
+    try:
+        pcm, _sr = read_wav_float32(wav_path)
+        mono = np.max(np.abs(pcm), axis=1) if pcm.ndim == 2 else np.abs(pcm)
+        n = len(mono)
+        if n == 0:
+            return None
+        raw: list[float] = []
+        for i in range(bins):
+            a = int((i * n) / bins)
+            b = max(a + 1, int(((i + 1) * n) / bins))
+            raw.append(float(np.percentile(mono[a:b], 95)))
+        peak = max(max(raw), 1e-6)
+        return [round(max(0.02, min(1.0, v / peak)), 3) for v in raw]
+    except Exception:
+        return None
+
+
+def build_publishable_room_json(
+    song: SongDir,
+    cfg: Config,
+    *,
+    waveform_bins: int = 240,
+) -> dict[str, Any]:
+    """Build a complete multi-version `registry/rooms/<slug>.json` payload from `song`."""
+    room_doc = dict(
+        export_studio_room_json(song, cfg, version_key="transcribed", waveform_bins=waveform_bins)
+    )
+    versions = dict(room_doc.get("versions") or {})  # type: ignore[arg-type]
+    if "transcribed" in versions and isinstance(versions["transcribed"], dict):
+        versions["transcribed"] = {
+            "label": "Transcribed",
+            **versions["transcribed"],
+        }
+
+    off_aln_path = song.root / "alignment.official.json"
+    if off_aln_path.exists() and song.alignment_path.exists():
+        orig_bytes = song.alignment_path.read_bytes()
+        try:
+            song.alignment_path.write_bytes(off_aln_path.read_bytes())
+            off_lines = [ln.model_dump(exclude_none=True) for ln in prepared_lines(song, cfg)]
+        finally:
+            song.alignment_path.write_bytes(orig_bytes)
+        versions["official"] = {
+            "label": "Official",
+            "lines": off_lines,
+        }
+    room_doc["versions"] = versions
+
+    if song.stems_path.exists():
+        stems = song.load_stems()
+        inst_peaks = _compute_real_waveform_peaks(stems.instrumental, bins=waveform_bins)
+        vox_peaks = _compute_real_waveform_peaks(stems.vocals, bins=waveform_bins)
+        if inst_peaks is not None:
+            room_doc["instPeaks"] = inst_peaks
+        if vox_peaks is not None:
+            room_doc["voxPeaks"] = vox_peaks
+
+    return room_doc
+
+
+def publish_room_from_library(
+    song: SongDir,
+    cfg: Config,
+    *,
+    registry_root: Path,
+    slug: str | None = None,
+    allow_overwrite_ear_verified: bool = False,
+    strict_preflight: bool = True,
+    min_uncovered_gap_s: float = 2.3,
+    evals_root: Path | None = None,
+) -> tuple[Path, PreflightSongReport]:
+    """Validate and write `registry_root/rooms/<slug>.json` from `song`.
+
+    1. Blocks sealed blind holdout / prospective freeze tracks unconditionally.
+    2. Refuses to overwrite an `ear_verified` live room unless `allow_overwrite_ear_verified=True`.
+    3. Runs `run_room_json_preflight` on the exact outgoing `room_doc` JSON and blocks on `FAIL`.
+    """
+    sealed = discover_sealed_songs(evals_root=evals_root, library_root=song.root.parent)
+    if song.name in sealed:
+        raise DeepcutsError(
+            f"Refusing to publish sealed track {song.name!r} ({sealed[song.name]})."
+        )
+
+    meta = song.load_meta()
+    eff_slug = (slug or slugify_song_title(meta.title)).strip()
+    is_ev, ev_reason = is_live_room_ear_verified(eff_slug, registry_root)
+    if is_ev and not allow_overwrite_ear_verified:
+        raise DeepcutsError(
+            f"Refusing to overwrite ear-verified live room {eff_slug!r} ({ev_reason}); "
+            "sync live -> library first or pass --force-ear-verified to override explicitly."
+        )
+
+    room_doc = build_publishable_room_json(song, cfg)
+    report = run_room_json_preflight(
+        room_doc,
+        song=song,
+        library_root=song.root.parent,
+        min_uncovered_gap_s=min_uncovered_gap_s,
+        evals_root=evals_root,
+        sealed_map=sealed,
+    )
+    if strict_preflight and report.fail_count > 0:
+        details = "; ".join(iss.detail for iss in report.issues if iss.severity == "fail")
+        raise DeepcutsError(
+            f"Preflight blocked publishing {eff_slug!r} ({report.fail_count} FAIL): {details}"
+        )
+
+    out_path = registry_root / "rooms" / f"{eff_slug}.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(room_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp_path.replace(out_path)
+    return (out_path, report)
+
+
+def _format_lrc_from_alignment(aln_lines: list[Any]) -> str:
+    rows: list[str] = []
+    for ln in aln_lines:
+        txt = " ".join(w.text for w in ln.words if w.text).strip()
+        ts = ln.anchor if ln.anchor is not None else ln.start
+        if ts is not None:
+            mm = int(float(ts) // 60)
+            ss = float(ts) - mm * 60
+            rows.append(f"[{mm:02d}:{ss:05.2f}] {txt}")
+        else:
+            rows.append(txt)
+    return "\n".join(rows) + "\n"
+
+
+def sync_live_room_to_library(
+    song: SongDir,
+    *,
+    registry_root: Path,
+    slug: str,
+    backup: bool = True,
+    evals_root: Path | None = None,
+) -> dict[str, Any]:
+    """Treat `registry_root/rooms/<slug>.json` as the source of truth: back up library files
+    non-destructively and sync live timings + `ear_verified` status into `song`.
+    """
+    sealed = discover_sealed_songs(evals_root=evals_root, library_root=song.root.parent)
+    if song.name in sealed:
+        raise DeepcutsError(f"Refusing to mutate sealed track {song.name!r} ({sealed[song.name]}).")
+
+    room_p = registry_root / "rooms" / f"{slug}.json"
+    if not room_p.exists():
+        raise DeepcutsError(f"Live room JSON not found: {room_p}")
+    room_doc = json.loads(room_p.read_text(encoding="utf-8"))
+    is_ev, _ = is_live_room_ear_verified(slug, registry_root)
+
+    backups_created: list[str] = []
+    if backup:
+        for fname, bak_name in (
+            ("alignment.json", "alignment.pre_live_sync_backup.json"),
+            ("alignment.official.json", "alignment.official.pre_live_sync_backup.json"),
+            ("lyrics.lrc", "lyrics.pre_live_sync_backup.lrc"),
+            ("lyrics.txt", "lyrics.pre_live_sync_backup.txt"),
+        ):
+            src = song.root / fname
+            dst = song.root / bak_name
+            if src.exists() and not dst.exists():
+                shutil.copy2(src, dst)
+                backups_created.append(str(dst))
+
+    prev_non_vocal: list[tuple[float, float]] = []
+    prev_lrc_offset: float | None = None
+    if song.alignment_path.exists():
+        try:
+            old_aln = song.load_alignment()
+            prev_non_vocal = list(old_aln.non_vocal_spans or [])
+            prev_lrc_offset = old_aln.lrc_offset
+        except Exception:
+            pass
+
+    versions = room_doc.get("versions") if isinstance(room_doc.get("versions"), dict) else {}
+    def_ver = str(room_doc.get("default_lyrics_version") or "transcribed")
+    primary_vkey = def_ver if def_ver in versions else None
+    primary_aln = alignment_from_room_doc(
+        room_doc,
+        version_key=primary_vkey,
+        ear_verified_override=True if is_ev else None,
+    )
+    primary_aln.non_vocal_spans = prev_non_vocal
+    primary_aln.lrc_offset = prev_lrc_offset
+    song.save_alignment(primary_aln)
+
+    synced_official = False
+    if "official" in versions and primary_vkey != "official":
+        off_aln = alignment_from_room_doc(
+            room_doc,
+            version_key="official",
+            ear_verified_override=True if is_ev else None,
+        )
+        off_aln.non_vocal_spans = prev_non_vocal
+        (song.root / "alignment.official.json").write_text(
+            off_aln.model_dump_json(indent=2, exclude_none=True) + "\n",
+            encoding="utf-8",
+        )
+        synced_official = True
+
+    # Ensure primary lyrics file matches synced primary line count & words (e.g. Girls 35 vs 38 lines,
+    # Lucre-1 21 bars) while preserving existing raw LRC anchors whenever line counts already match!
+    lyr_p = song.lyrics_file()
+    lyrics_updated = False
+    if lyr_p is not None and lyr_p.exists():
+        from deepcuts.stages.lyrics import load_lyrics_file
+
+        cur_lyr = load_lyrics_file(lyr_p, song.lyrics_source())
+        cur_words = [[w.text for w in ln.words] for ln in cur_lyr.lines]
+        new_words = [[w.text for w in ln.words] for ln in primary_aln.lines]
+        if cur_words != new_words:
+            if lyr_p.suffix.lower() == ".lrc":
+                # Preserve original LRC file as lyrics.official.lrc if absent before updating lyrics.lrc
+                off_lrc = song.root / "lyrics.official.lrc"
+                if not off_lrc.exists():
+                    shutil.copy2(lyr_p, off_lrc)
+                lyr_p.write_text(_format_lrc_from_alignment(primary_aln.lines), encoding="utf-8")
+            else:
+                txt_body = "\n".join(
+                    " ".join(w.text for w in ln.words if w.text).strip() for ln in primary_aln.lines
+                )
+                lyr_p.write_text(txt_body + "\n", encoding="utf-8")
+            lyrics_updated = True
+
+    return {
+        "song": song.name,
+        "slug": slug,
+        "ear_verified": primary_aln.ear_verified,
+        "lines": len(primary_aln.lines),
+        "words": sum(len(ln.words) for ln in primary_aln.lines),
+        "synced_official": synced_official,
+        "lyrics_updated": lyrics_updated,
+        "backups_created": backups_created,
+    }
