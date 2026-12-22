@@ -723,3 +723,417 @@ def test_opening_tail_grab_with_interior_recoil_repaired_by_ctc_cross_encoder() 
         ed.word_idx == 0 and ed.trigger_reason == "ctc_opening_tail_release"
         for ed in res.onset_edits
     )
+
+
+def test_ear_verified_bound_to_timing_hash_clears_on_mutation_and_never_hides_shifts(
+    tmp_path: Path,
+) -> None:
+    """Item 3:
+    1. `ear_verified` binds to `ear_verified_timing_sha256` (domain-decoupled from `role`/`audio_route`).
+    2. Mutating any word timing via `model_copy`, `SongDir.save_alignment`, `export_studio_room_json`
+       (including `overrides.json`), or `alignment_from_room_doc` automatically clears `ear_verified`.
+    3. Even when `ear_verified=True` IS validly stamped, a `-14s` shift still emits
+       `FAIL [global_timing_shift]` (never downgraded to info/warn).
+    """
+    from deepcuts.config import Config
+    from deepcuts.models import Overrides, compute_alignment_timing_sha256
+    from deepcuts.preflight import (
+        alignment_from_room_doc,
+        run_room_json_preflight,
+        run_song_preflight,
+    )
+    from deepcuts.stages.render import export_studio_room_json
+
+    evals_dir = tmp_path / "evals"
+    (evals_dir / "runs").mkdir(parents=True)
+    (evals_dir / "holdouts.json").write_text('{"songs": []}\n', encoding="utf-8")
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+
+    anchors = [49.12, 52.69, 55.96, 59.32, 62.74, 66.00]
+    dur = 80.0
+    samps = _synth_vocal_stem(dur, [(a, a + 2.2, 0.25, 220.0, 245.0) for a in anchors])
+    good_lines = [
+        Line(
+            anchor=a,
+            words=[
+                Word(text="Line", start=round(a + 0.05, 2), end=round(a + 0.85, 2)),
+                Word(text=str(i), start=round(a + 0.90, 2), end=round(a + 1.90, 2)),
+            ],
+        )
+        for i, a in enumerate(anchors)
+    ]
+    lrc_text = "\n".join(
+        f"[{int(a // 60):02d}:{a % 60:05.2f}] Line {i}" for i, a in enumerate(anchors)
+    )
+    sd = _make_synthetic_song(
+        lib_dir,
+        "Test Artist - Hash Locked",
+        duration_s=dur,
+        lrc_text=lrc_text,
+        lines=good_lines,
+        vocals_samples=samps,
+        ear_verified=True,
+    )
+    aln = sd.load_alignment()
+    aln.stamp_ear_verified(at="2026-12-22")
+    sd.save_alignment(aln)
+    reloaded = sd.load_alignment()
+    assert reloaded.ear_verified is True
+    assert reloaded.has_verified_timing_hash() is True
+    orig_sha = reloaded.ear_verified_timing_sha256
+    assert orig_sha == compute_alignment_timing_sha256(good_lines)
+
+    # Editorial role / audio_route edits do NOT invalidate ear_verified
+    role_edited = [ln.model_copy(deep=True) for ln in reloaded.lines]
+    role_edited[0].role = "backing"
+    role_edited[0].audio_route = "keep"
+    role_edited[0].words[0].role = "backing"
+    copied_roles = reloaded.model_copy(update={"lines": role_edited})
+    assert copied_roles.ear_verified is True
+    assert copied_roles.ear_verified_timing_sha256 == orig_sha
+
+    # Any timestamp change via model_copy clears ear_verified immediately
+    shifted_lines = [
+        Line(
+            anchor=a,
+            words=[
+                Word(text="Line", start=round(a - 14.0, 2), end=round(a - 13.2, 2)),
+                Word(text=str(i), start=round(a - 13.1, 2), end=round(a - 12.1, 2)),
+            ],
+        )
+        for i, a in enumerate(anchors)
+    ]
+    copied_shifted = reloaded.model_copy(update={"lines": shifted_lines})
+    assert copied_shifted.ear_verified is False
+    assert copied_shifted.ear_verified_timing_sha256 is None
+
+    # In-place Python mutation saved via save_alignment also clears ear_verified on disk
+    in_place = sd.load_alignment()
+    in_place.lines[0].words[0].start = 35.12
+    sd.save_alignment(in_place)
+    after_save = sd.load_alignment()
+    assert after_save.ear_verified is False
+    assert after_save.ear_verified_timing_sha256 is None
+
+    # Restore valid stamp, then verify overrides.json shift clears ear_verified in exported room JSON
+    valid_again = Alignment(
+        lines=good_lines, aligner="qwen3", stem="vocals.wav", strategy="islands"
+    ).stamp_ear_verified(at="2026-12-22")
+    sd.save_alignment(valid_again)
+    clean_room = export_studio_room_json(sd, Config())
+    assert clean_room["meta"]["ear_verified"] is True  # type: ignore[index]
+    assert clean_room["meta"]["ear_verified_timing_sha256"] == orig_sha  # type: ignore[index]
+
+    sd.save_overrides(Overrides(global_offset_ms=-500))
+    overridden_room = export_studio_room_json(sd, Config())
+    assert overridden_room["meta"]["ear_verified"] is False  # type: ignore[index]
+    assert "ear_verified_timing_sha256" not in overridden_room["meta"]  # type: ignore[operator]
+    sd.save_overrides(Overrides())
+
+    # Tampering with room JSON timings while keeping old ear_verified_timing_sha256 invalidates ear_verified
+    tampered_room = json.loads(json.dumps(clean_room))
+    tampered_room["lines"][0]["words"][0]["start"] = 35.12
+    tampered_room["versions"]["transcribed"]["lines"][0]["words"][0]["start"] = 35.12
+    parsed_tampered = alignment_from_room_doc(tampered_room, version_key="transcribed")
+    assert parsed_tampered.ear_verified is False
+    tampered_rep = run_room_json_preflight(
+        tampered_room, song=sd, library_root=lib_dir, evals_root=evals_dir
+    )
+    assert any(iss.code == "stale_ear_verified_flag" for iss in tampered_rep.issues)
+
+    # Even if a -14s shifted alignment is explicitly stamped ear_verified=True, preflight MUST FAIL!
+    # Include vocal islands at both the shifted positions and the true LRC anchor islands so
+    # in_vocal_share == 100% AND est_offset == 0.0s, proving ear_verified=True NEVER hides a -14s shift.
+    cont_samps = _synth_vocal_stem(
+        dur,
+        [(35.0, 47.0, 0.20, 210.0, 230.0)] + [(a, a + 2.2, 0.25, 220.0, 245.0) for a in anchors],
+    )
+    sd_bad_ev = _make_synthetic_song(
+        lib_dir,
+        "Test Artist - Shifted Verified",
+        duration_s=dur,
+        lrc_text=lrc_text,
+        lines=shifted_lines,
+        vocals_samples=cont_samps,
+        ear_verified=True,
+    )
+    bad_aln = sd_bad_ev.load_alignment().stamp_ear_verified(at="2026-12-22")
+    sd_bad_ev.save_alignment(bad_aln)
+    rep_bad = run_song_preflight(sd_bad_ev, evals_root=evals_dir)
+    assert rep_bad.status == "fail"
+    assert any(
+        iss.code == "global_timing_shift" and iss.severity == "fail" for iss in rep_bad.issues
+    )
+
+
+def test_verify_registry_deploy_guard_blocks_stale_hashes_overwrites_and_fails(
+    tmp_path: Path,
+) -> None:
+    """Items 1 & 3: `verify_registry_deploy_guard` enforces ear-verified baseline protection,
+    stale timing-hash rejection, and room-JSON preflight across an outgoing registry.
+    """
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.models import compute_alignment_timing_sha256
+    from deepcuts.publish import verify_registry_deploy_guard
+
+    evals_dir = tmp_path / "evals"
+    (evals_dir / "runs").mkdir(parents=True)
+    (evals_dir / "holdouts.json").write_text('{"songs": []}\n', encoding="utf-8")
+
+    base_reg = tmp_path / "base_reg"
+    out_reg = tmp_path / "out_reg"
+    (base_reg / "rooms").mkdir(parents=True)
+    (out_reg / "rooms").mkdir(parents=True)
+
+    lines_model = [
+        Line(
+            anchor=5.0,
+            words=[Word(text="One", start=5.05, end=5.55), Word(text="two", start=5.60, end=6.10)],
+        ),
+        Line(
+            anchor=9.0,
+            words=[
+                Word(text="Three", start=9.05, end=9.55),
+                Word(text="four", start=9.60, end=10.10),
+            ],
+        ),
+    ]
+    t_sha = compute_alignment_timing_sha256(lines_model)
+    dumped = [ln.model_dump(exclude_none=True) for ln in lines_model]
+    room_doc = {
+        "meta": {
+            "artist": "Test Artist",
+            "title": "Locked Room",
+            "duration": 20.0,
+            "ear_verified": True,
+            "ear_verified_timing_sha256": t_sha,
+        },
+        "default_lyrics_version": "transcribed",
+        "lines": dumped,
+        "versions": {"transcribed": {"lines": dumped, "ear_verified_timing_sha256": t_sha}},
+    }
+    tracks_doc = {
+        "tracks": [
+            {
+                "slug": "locked-room",
+                "artist": "Test Artist",
+                "title": "Locked Room",
+                "ear_verified": True,
+            }
+        ]
+    }
+    for reg in (base_reg, out_reg):
+        (reg / "tracks.json").write_text(json.dumps(tracks_doc), encoding="utf-8")
+        (reg / "rooms" / "locked-room.json").write_text(json.dumps(room_doc), encoding="utf-8")
+
+    ok = verify_registry_deploy_guard(
+        out_reg, baseline_registry_root=base_reg, evals_root=evals_dir
+    )
+    assert ok["ok"] is True
+
+    # 1. Stale ear_verified_timing_sha256 inside outgoing room -> blocked
+    stale_doc = json.loads(json.dumps(room_doc))
+    stale_doc["lines"][0]["words"][0]["start"] = 5.30
+    stale_doc["versions"]["transcribed"]["lines"][0]["words"][0]["start"] = 5.30
+    (out_reg / "rooms" / "locked-room.json").write_text(json.dumps(stale_doc), encoding="utf-8")
+    with pytest.raises(DeepcutsError, match="stale ear_verified timing hash"):
+        verify_registry_deploy_guard(out_reg, baseline_registry_root=base_reg, evals_root=evals_dir)
+
+    # 2. Re-stamped timing overwrite without allow_overwrite_ear_verified -> blocked
+    mut_lines = [ln.model_copy(deep=True) for ln in lines_model]
+    mut_lines[0].words[0].start = 5.30
+    mut_sha = compute_alignment_timing_sha256(mut_lines)
+    mut_dumped = [ln.model_dump(exclude_none=True) for ln in mut_lines]
+    mut_doc = json.loads(json.dumps(room_doc))
+    mut_doc["meta"]["ear_verified_timing_sha256"] = mut_sha
+    mut_doc["lines"] = mut_dumped
+    mut_doc["versions"]["transcribed"] = {
+        "lines": mut_dumped,
+        "ear_verified_timing_sha256": mut_sha,
+    }
+    (out_reg / "rooms" / "locked-room.json").write_text(json.dumps(mut_doc), encoding="utf-8")
+    with pytest.raises(DeepcutsError, match="ear-verified room protection"):
+        verify_registry_deploy_guard(out_reg, baseline_registry_root=base_reg, evals_root=evals_dir)
+
+
+def test_phase622_dead_span_post_silence_entrance_and_body_seam_fusion_with_editorial_invariance() -> (
+    None
+):
+    """Items 4, 5, 7:
+    Verifies Phase 6.2.2's three general mechanisms (`post_silence_vocal_entrance`,
+    `corroborated_intraphrase_seam` with word-body energy lookahead, and
+    `dead_span_silence_starvation`) plus strict editorial invariance to punctuation,
+    parentheses, `role`, and `audio_route`.
+    """
+    import importlib.util
+
+    from deepcuts.intra_phrase_fusion import run_phase62_intraphrase_fusion
+
+    spec = importlib.util.spec_from_file_location(
+        "phase62_fixture",
+        (Path(__file__).resolve().parent / "test_phase62_intraphrase_fusion.py"),
+    )
+    assert spec is not None and spec.loader is not None
+    fix = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fix)
+
+    p, ctc = fix._make_synthetic_profile(14.0)
+    # Line 0: silence [0.6..1.18], voice enters abruptly at 1.22s..2.90s; Nano start 1.17s is 50ms pre-voicing!
+    for f in range(p.frame_at(0.60), p.frame_at(1.20) + 1):
+        p.eff_db[f] = -64.0
+        p.f0_voiced[f] = False
+        p.f0_hz[f] = 0.0
+    for f in range(p.frame_at(1.22), p.frame_at(2.90) + 1):
+        p.eff_db[f] = -20.0
+        p.f0_voiced[f] = True
+        p.f0_hz[f] = 245.0
+    # At 2.26s ("right"), consonant dip to -34 dB at exact onset frame then -20 dB body
+    p.eff_db[p.frame_at(2.26)] = -34.0
+    ctc["y"][p.frame_at(1.20)] = math.log(0.55)
+    ctc["w"][p.frame_at(1.64)] = math.log(0.50)
+    ctc["r"][p.frame_at(2.28)] = math.log(0.45)
+
+    # Line 1: voiced singing [5.30..6.20], then post-word dead silence [6.26..6.60] where base stranded "need"
+    for f in range(p.frame_at(5.30), p.frame_at(6.22) + 1):
+        p.eff_db[f] = -18.0
+        p.f0_voiced[f] = True
+        p.f0_hz[f] = 210.0
+    for f in range(p.frame_at(6.24), p.frame_at(6.70) + 1):
+        p.eff_db[f] = -68.0
+        p.f0_voiced[f] = False
+        p.f0_hz[f] = 0.0
+    ctc["i"][p.frame_at(5.34)] = math.log(0.40)
+    ctc["a"][p.frame_at(5.58)] = math.log(0.40)
+    ctc["n"][p.frame_at(5.94)] = math.log(0.42)
+    prof = fix._finalize_ctc(p, ctc)
+
+    base = [
+        Line(
+            words=[
+                Word(text="You", start=1.50, end=1.64),
+                Word(text="were", start=1.64, end=2.64),
+                Word(text="right", start=2.64, end=2.88),
+            ]
+        ),
+        Line(
+            words=[
+                Word(text="It's", start=5.32, end=5.55),
+                Word(text="all", start=5.55, end=5.74),
+                Word(text="I", start=5.74, end=6.30),
+                Word(text="need", start=6.30, end=6.56),
+            ]
+        ),
+    ]
+    nano = [
+        Line(
+            words=[
+                Word(text="You", start=1.17, end=1.61),
+                Word(text="were", start=1.61, end=1.81),
+                Word(text="right", start=2.26, end=2.82),
+            ]
+        ),
+        Line(
+            words=[
+                Word(text="It's", start=5.30, end=5.52),
+                Word(text="all", start=5.52, end=5.72),
+                Word(text="I", start=5.74, end=5.92),
+                Word(text="need", start=5.93, end=6.22),
+            ]
+        ),
+    ]
+    asr_doc = {
+        "chunks": [
+            {"text": "You", "start": 1.17, "end": 1.61},
+            {"text": "were", "start": 1.61, "end": 1.81},
+            {"text": "right.", "start": 2.26, "end": 2.82},
+        ]
+    }
+    cand_wins = [
+        {
+            "window_id": "synth::L0-L0",
+            "line_start_idx": 0,
+            "line_end_idx": 0,
+            "window_start_s": 0.5,
+            "window_end_s": 3.5,
+            "model_id": "cohere",
+            "cache_binding_sha256": "w0",
+        }
+    ]
+    win_res = [
+        {
+            "window_id": "synth::L0-L0",
+            "line_start_idx": 0,
+            "line_end_idx": 0,
+            "window_start_s": 0.5,
+            "window_end_s": 3.5,
+            "model_id": "cohere",
+            "cache_binding_sha256": "w0",
+            "lines": [
+                [
+                    {"text": "You", "start": 1.17, "end": 1.60},
+                    {"text": "were", "start": 1.61, "end": 1.81},
+                    {"text": "right", "start": 2.27, "end": 2.85},
+                ]
+            ],
+        }
+    ]
+
+    res = run_phase62_intraphrase_fusion(
+        base,
+        nano,
+        asr_doc,
+        [],
+        prof,
+        candidate_windows=cand_wins,
+        window_runner=lambda specs: [
+            w for w in win_res if w["window_id"] in {s["window_id"] for s in specs}
+        ],
+        enable_62a_onsets=True,
+        enable_622_early_seams=True,
+        enable_62b_releases=False,
+        enable_62c_review_queue=False,
+    )
+    assert res.lines[0].words[0].start == pytest.approx(1.20, abs=0.03)
+    assert res.lines[0].words[2].start == pytest.approx(2.26, abs=0.02)
+    assert res.lines[0].words[2].end == pytest.approx(2.88, abs=0.02)
+    assert res.lines[1].words[3].start == pytest.approx(5.93, abs=0.02)
+    assert res.lines[1].words[3].end == pytest.approx(6.22, abs=0.02)
+    reasons = {ed.trigger_reason for ed in res.onset_edits}
+    assert "post_silence_vocal_entrance" in reasons
+    assert "corroborated_intraphrase_seam" in reasons
+    assert "dead_span_silence_starvation" in reasons
+
+    # Editorial invariance: adding parentheses, punctuation, backing roles, and KEEP audio_route
+    # must produce mathematically identical timestamps.
+    ed_base = [ln.model_copy(deep=True) for ln in base]
+    ed_nano = [ln.model_copy(deep=True) for ln in nano]
+    ed_base[0].role = "backing"
+    ed_base[0].audio_route = "keep"
+    ed_base[0].words[0].text = "(You"
+    ed_nano[0].words[0].text = "(You"
+    ed_base[0].words[2].text = "right!)"
+    ed_nano[0].words[2].text = "right!)"
+    ed_win = json.loads(json.dumps(win_res))
+    ed_win[0]["lines"][0][0]["text"] = "(You"
+    ed_win[0]["lines"][0][2]["text"] = "right!)"
+
+    res_ed = run_phase62_intraphrase_fusion(
+        ed_base,
+        ed_nano,
+        asr_doc,
+        [],
+        prof,
+        candidate_windows=cand_wins,
+        window_runner=lambda specs: [
+            w for w in ed_win if w["window_id"] in {s["window_id"] for s in specs}
+        ],
+        enable_62a_onsets=True,
+        enable_622_early_seams=True,
+        enable_62b_releases=False,
+        enable_62c_review_queue=False,
+    )
+    for l1, l2 in zip(res.lines, res_ed.lines, strict=True):
+        for w1, w2 in zip(l1.words, l2.words, strict=True):
+            assert w1.start == w2.start
+            assert w1.end == w2.end

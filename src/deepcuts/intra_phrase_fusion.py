@@ -28,6 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from deepcuts.coarse_phrase import compute_word_synchronous_ctc_posterior
 from deepcuts.dual_lane import count_dual_lane_overlaps
 from deepcuts.errors import DeepcutsError
 from deepcuts.models import Line, Word
@@ -215,12 +216,14 @@ def select_phase62_disagreement_windows(
     max_shift_s: float = 1.80,
     max_line_entrance_diff_s: float = 0.65,
     max_line_tail_onset_diff_s: float = 2.20,
+    enable_622_early_seams: bool = False,
 ) -> list[dict[str, Any]]:
     """Select candidate disputed-island windows intersecting lines eligible for Phase 6.2.1A
-    so online production (`window_runner`) and offline benchmarks share identical window budgets.
+    (and optional Phase 6.2.2 when `enable_622_early_seams=True`) so online production
+    (`window_runner`) and offline benchmarks share identical window budgets.
 
     When `profile` is provided, pre-evaluates `6.2.1A`'s label-free acoustic/CTC triggers with
-    empty window results so only windows covering real `6.2.1A` candidate edits are requested.
+    empty window results so only windows covering real candidate edits are requested.
     """
     wins = list(candidate_windows or [])
     if not wins or not base_lines or len(base_lines) != len(full_nano_lines):
@@ -228,7 +231,7 @@ def select_phase62_disagreement_windows(
 
     eligible_lines: set[int] = set()
     if profile is not None:
-        _, pre_edits = apply_phase62a_cross_encoder_intraphrase_onsets(
+        after_a, pre_edits = apply_phase62a_cross_encoder_intraphrase_onsets(
             base_lines,
             full_nano_lines,
             asr_doc,
@@ -241,6 +244,17 @@ def select_phase62_disagreement_windows(
             max_line_tail_onset_diff_s=max_line_tail_onset_diff_s,
         )
         eligible_lines = {ed.line_idx for ed in pre_edits}
+        if enable_622_early_seams:
+            _, pre_622, _ = apply_phase622_early_onset_and_seam_fusion(
+                after_a,
+                full_nano_lines,
+                asr_doc,
+                [],
+                profile,
+                candidate_windows=None,
+                include_windowless_candidates_for_selection=True,
+            )
+            eligible_lines |= {ed.line_idx for ed in pre_622}
     else:
         max_t = 36000.0
         for li, (bln, nln) in enumerate(zip(base_lines, full_nano_lines, strict=True)):
@@ -517,6 +531,9 @@ def apply_phase62a_cross_encoder_intraphrase_onsets(
                                 trigger_reason="ctc_opening_tail_release",
                             )
                         )
+                        # Benchmark accounting note (Item 7): `ctc_opening_tail_release` fired 0 times
+                        # across Internal-17 (3,180 matched / 3,396 ref words) and Jamendo-20 (+0/-0);
+                        # retained as harmless but unvalidated on the 37-song golden corpus.
 
         if (
             round(abs(b_s0 - n_s0), 4) > max_line_entrance_diff_s
@@ -1233,6 +1250,445 @@ def attach_phase62c_intraphrase_review_alts(
     return (out, queued_idxs)
 
 
+def apply_phase622_early_onset_and_seam_fusion(
+    base_lines: list[Line],
+    full_nano_lines: list[Line],
+    asr_doc: dict[str, Any] | None,
+    window_results: list[dict[str, Any]] | None,
+    profile: Any | None,
+    *,
+    candidate_windows: list[dict[str, Any]] | None = None,
+    include_windowless_candidates_for_selection: bool = False,
+) -> tuple[list[Line], list[IntraPhraseOnsetEdit], list[TrimmedPrecedingRelease]]:
+    """Phase 6.2.2: General post-vocal dead-span rescue, post-silence vocal-entrance snap, and
+    word-body-aware corroborated intra-phrase seam fusion.
+
+    Closes three structural blind spots in `6.2.1A` without song-specific thresholds:
+    1. `dead_span_silence_starvation`: Symmetric `shift_s <= -0.25s` counterpart to `ok_silence` when
+       an interior/trailing word's core `[bs, be - 40ms]` sits entirely in post-word unvoiced silence
+       while Nano's `[ns, ne]` sits in active `SwiftF0`-voiced singing corroborated by CTC/ASR/window.
+    2. `post_silence_vocal_entrance`: Delayed line openings (`wi == 0`, `shift_s <= -0.25s`) preceded
+       by silence where unbroken voiced singing enters `>= 200 ms` before `bs`, snapped directly onto
+       the physical vocal entrance frame inside `[ns, bs]`.
+    3. `corroborated_intraphrase_seam`: Evaluates word-body vocal energy over `[ns - 20ms, min(ne, ns + 140ms)]`
+       (fixing `6.2.1A`/`8.2A`'s `±20 ms` pre-voicing lead-in veto) when Full Nano agrees within
+       `<= 85 ms` with Free-ASR and/or local Windowed Nano, guarded by `SwiftF0` note-step anchors,
+       fresh post-silence base attacks, `<= 0.80s` release caps, dual-lane overlap invariance, and
+       line-level `compute_word_synchronous_ctc_posterior` non-degradation.
+    """
+    out = [ln.model_copy(deep=True) for ln in base_lines]
+    if not out or len(out) != len(full_nano_lines) or profile is None:
+        return (out, [], [])
+
+    dur_total = float(profile.duration)
+    if not math.isfinite(dur_total) or dur_total <= 0.0:
+        return (out, [], [])
+
+    exec_wins = _filter_bound_window_results(candidate_windows, window_results)
+    unexec_win_lines = _unexecuted_window_covered_lines(candidate_windows, exec_wins)
+    safe_nano_for_win = [
+        nln if _lines_have_valid_matching_words(bln, nln, dur_total) else bln.model_copy(deep=True)
+        for bln, nln in zip(out, full_nano_lines, strict=True)
+    ]
+    w_lns, cov_set = assemble_windowed_nano_lines_with_coverage(
+        safe_nano_for_win, exec_wins, base_lines=out
+    )
+
+    asr_dict = asr_doc or {}
+    raw_chunks = list(asr_dict.get("chunks") or [])
+    asr_ok, _ = validate_free_transcript_health(
+        raw_chunks,
+        alignment_error=asr_dict.get("alignment_error"),
+        unaligned_words=asr_dict.get("unaligned_words"),
+    )
+    clean_chunks, _ = sanitize_free_transcript_chunks(raw_chunks) if asr_ok else ([], 0)
+    cues = (
+        extract_unambiguous_asr_cues_for_lines(out, clean_chunks)
+        if clean_chunks
+        else [[None] * len(ln.words) for ln in out]
+    )
+
+    n_f = int(profile.num_frames)
+    bfloor = float(profile.breath_floor_db)
+    ctc_map = getattr(profile, "ctc_char_log_posteriors", None)
+    p_fs = float(getattr(profile, "frame_s", 0.02) or 0.02)
+    base_overlaps = count_dual_lane_overlaps(out)
+    edits: list[IntraPhraseOnsetEdit] = []
+    trimmed_rels: list[TrimmedPrecedingRelease] = []
+
+    for li, (bln, nln, wln) in enumerate(zip(out, full_nano_lines, w_lns, strict=True)):
+        if not _lines_have_valid_matching_words(bln, nln, dur_total):
+            continue
+        if _is_polyphonic_line(bln) or _is_repeated_vocable_line(bln):
+            continue
+
+        m_words = len(bln.words)
+        missing_win_evidence = li in unexec_win_lines
+        b_s0, n_s0 = float(bln.words[0].start), float(nln.words[0].start)  # type: ignore[arg-type]
+        b_sl, n_sl = float(bln.words[-1].start), float(nln.words[-1].start)  # type: ignore[arg-type]
+        if round(abs(b_s0 - n_s0), 4) > 1.15 or round(abs(b_sl - n_sl), 4) > 1.35:
+            continue
+
+        orig_line_ctc = (
+            compute_word_synchronous_ctc_posterior(bln, ctc_map, p_fs) if ctc_map else None
+        )
+        prev_end = (
+            float(out[li - 1].words[-1].end)
+            if (
+                li > 0
+                and out[li - 1].words
+                and _is_finite_valid_span(
+                    out[li - 1].words[-1].start, out[li - 1].words[-1].end, dur_total
+                )
+            )
+            else 0.0
+        )
+        next_line_s = (
+            float(out[li + 1].words[0].start)
+            if (
+                li + 1 < len(out)
+                and out[li + 1].words
+                and _is_finite_valid_span(
+                    out[li + 1].words[0].start, out[li + 1].words[0].end, dur_total
+                )
+            )
+            else dur_total
+        )
+
+        trig: list[str | None] = [None] * m_words
+        veto = [False] * m_words
+        strong_att = [False] * m_words
+        tri_consensus = [False] * m_words
+        eff_ns = [float(w.start) for w in nln.words]  # type: ignore[arg-type]
+
+        for wi in range(m_words):
+            bw, nw = bln.words[wi], nln.words[wi]
+            bs, be = float(bw.start), float(bw.end)  # type: ignore[arg-type]
+            ns, ne = float(nw.start), float(nw.end)  # type: ignore[arg-type]
+            sh = round(ns - bs, 4)
+            if abs(sh) > 1.25 + 1e-6 or round(ne - ns, 4) < 0.06:
+                veto[wi] = True
+                continue
+
+            cue_raw = cues[li][wi]
+            cue = (
+                float(cue_raw) if (cue_raw is not None and math.isfinite(float(cue_raw))) else None
+            )
+            ws_raw = wln.words[wi].start if (li in cov_set and len(wln.words) == m_words) else None
+            ws = float(ws_raw) if (ws_raw is not None and math.isfinite(float(ws_raw))) else None
+
+            if cue is not None and round(abs(bs - cue), 4) <= 0.12:
+                veto[wi] = True
+                continue
+            if ws is not None and round(abs(bs - ws), 4) <= 0.10:
+                veto[wi] = True
+                continue
+            if cue is not None and round(abs(ns - cue), 4) > 0.15:
+                veto[wi] = True
+                continue
+            if ws is not None and round(abs(ns - ws), 4) > 0.15:
+                veto[wi] = True
+                continue
+
+            fb = min(n_f - 1, max(0, int(profile.frame_at(bs))))
+            fbe_core = min(n_f, max(fb + 1, int(profile.frame_at(max(bs + 0.02, be - 0.04))) + 1))
+            fn = min(n_f - 1, max(0, int(profile.frame_at(ns))))
+            fne_full = min(n_f, max(fn + 1, int(profile.frame_at(ne)) + 1))
+            fne_body = min(n_f, max(fn + 2, int(profile.frame_at(min(ne, ns + 0.14))) + 1))
+
+            db_b = max(profile.eff_db[max(0, fb - 1) : min(n_f, fb + 2)])
+            db_n_body = max(profile.eff_db[max(0, fn - 1) : fne_body])
+            if db_n_body < bfloor + 4.0:
+                veto[wi] = True
+                continue
+
+            ons_b = max(profile.onset_strength[max(0, fb - 1) : min(n_f, fb + 3)])
+            ons_n_body = max(profile.onset_strength[max(0, fn - 1) : min(n_f, fn + 6)])
+            step_b = max(profile.note_step_st[max(0, fb - 1) : min(n_f, fb + 3)])
+            step_n = max(profile.note_step_st[max(0, fn - 1) : min(n_f, fn + 4)])
+
+            ak = _ascii_alpha_key(bw.text)
+            cb = _ctc_first_char_peak(profile, ak, bs, pre_s=0.05, post_s=0.18) if ak else 0.0
+            cn = _ctc_first_char_peak(profile, ak, ns, pre_s=0.05, post_s=0.18) if ak else 0.0
+            if (cb >= 0.34 and cb >= cn - 0.04) or cb >= 0.45:
+                veto[wi] = True
+                continue
+
+            pre_b_min = min(profile.eff_db[max(0, fb - 4) : max(1, fb)])
+            fresh_post_silence_attack = (
+                sh > 0.0 and pre_b_min <= bfloor - 4.0 and ons_b >= 0.25 and db_b >= bfloor + 3.0
+            )
+            note_step_anchor = (
+                ws is None
+                and not include_windowless_candidates_for_selection
+                and step_b >= 3.0
+                and step_b >= step_n + 1.5
+                and db_b >= bfloor + 6.0
+            )
+            has_att = (
+                (db_b >= bfloor + 6.5 and ons_b >= 0.30 and ons_b >= ons_n_body + 0.10)
+                or fresh_post_silence_attack
+                or note_step_anchor
+            )
+            corrob = (
+                ws is not None
+                and round(abs(ns - ws), 4) <= 0.085
+                and cue is not None
+                and round(abs(ns - cue), 4) <= 0.085
+            ) or (
+                ws is not None
+                and round(abs(ns - ws), 4) <= 0.085
+                and cn >= 0.28
+                and cn >= cb + 0.20
+            )
+            if has_att and not corrob:
+                strong_att[wi] = True
+                continue
+
+            if abs(sh) < 0.25 - 1e-6 or round(ne - ns, 4) < 0.08:
+                continue
+
+            cue_ok = (
+                cue is not None
+                and round(abs(ns - cue), 4) <= 0.085
+                and round(abs(bs - cue), 4) >= 0.16
+            )
+            win_ok = (
+                ws is not None
+                and round(abs(ns - ws), 4) <= 0.085
+                and round(abs(bs - ws), 4) >= 0.16
+            )
+            tri_consensus[wi] = bool(cue_ok and win_ok)
+
+            # 1. Dead-span post-vocal silence starvation (sh <= -0.25s)
+            if wi >= 1 and sh <= -0.25 + 1e-6:
+                b_voiced_cnt = sum(
+                    1
+                    for f in range(fb, fbe_core)
+                    if profile.f0_voiced[f] and profile.eff_db[f] >= bfloor + 4.0
+                )
+                b_core_max_db = max(profile.eff_db[fb:fbe_core])
+                n_voiced_cnt = sum(
+                    1
+                    for f in range(fn, fne_full)
+                    if profile.f0_voiced[f] and profile.eff_db[f] >= bfloor + 6.0
+                )
+                if (
+                    b_voiced_cnt == 0
+                    and b_core_max_db <= bfloor + 2.0
+                    and n_voiced_cnt >= 3
+                    and db_n_body >= bfloor + 8.0
+                    and (
+                        (cn >= 0.20 and cn >= cb + 0.15)
+                        or cue_ok
+                        or win_ok
+                        or (include_windowless_candidates_for_selection and ws is None)
+                    )
+                    and not (missing_win_evidence and not cue_ok and cn < 0.20)
+                ):
+                    trig[wi] = "dead_span_silence_starvation"
+
+            # 2. Unbroken voiced entrance after silence (wi == 0, sh <= -0.25s)
+            if wi == 0 and sh <= -0.25 + 1e-6 and trig[wi] is None:
+                f_pre_a = max(0, int(profile.frame_at(max(0.0, ns - 0.32))))
+                f_pre_b = max(f_pre_a + 1, fn + 1)
+                pre_quiet = min(profile.eff_db[f_pre_a:f_pre_b]) <= bfloor + 2.0
+                entry_f: int | None = None
+                for f_cand in range(fn, max(fn, fb - 2)):
+                    if profile.eff_db[f_cand] >= bfloor + 6.0 and profile.f0_voiced[f_cand]:
+                        silent_run = 0
+                        broken = False
+                        for f_chk in range(f_cand, fb):
+                            if profile.eff_db[f_chk] <= bfloor + 0.5:
+                                silent_run += 1
+                                if silent_run >= 2:
+                                    broken = True
+                                    break
+                            else:
+                                silent_run = 0
+                        if not broken and (fb - f_cand) >= 3:
+                            entry_f = f_cand
+                            break
+                if (
+                    pre_quiet
+                    and entry_f is not None
+                    and (
+                        cue_ok
+                        or win_ok
+                        or (cn >= 0.35 and cn >= cb + 0.25)
+                        or include_windowless_candidates_for_selection
+                    )
+                    and cn >= cb + 0.10
+                    and not (missing_win_evidence and not cue_ok and cn < 0.35)
+                ):
+                    snapped_s = round(max(ns, entry_f * p_fs - 0.02), 3)
+                    if round(bs - snapped_s, 4) >= 0.20 and snapped_s < ne - 0.06:
+                        eff_ns[0] = snapped_s
+                        trig[0] = "post_silence_vocal_entrance"
+
+            # 3. Corroborated intra-phrase seam with word-body energy lookahead
+            if (
+                wi >= 1
+                and trig[wi] is None
+                and abs(sh) >= 0.28 - 1e-6
+                and (
+                    (cue_ok and win_ok)
+                    or (not missing_win_evidence and cue_ok and ws is None and cn >= cb + 0.04)
+                    or (win_ok and cue is None and cn >= cb + 0.08)
+                    or (
+                        include_windowless_candidates_for_selection
+                        and ws is None
+                        and (cue_ok or (cue is None and cn >= cb + 0.08))
+                    )
+                )
+            ):
+                trig[wi] = "corroborated_intraphrase_seam"
+
+        wi = 0
+        while wi < m_words:
+            tr_reason = trig[wi]
+            if tr_reason is None:
+                wi += 1
+                continue
+            wa = wb = wi
+            while (
+                wb + 1 < m_words
+                and float(nln.words[wb].end) > float(bln.words[wb + 1].start) - 0.02 + 1e-6  # type: ignore[arg-type]
+            ):
+                if (
+                    strong_att[wb + 1]
+                    and trig[wb + 1] is None
+                    and eff_ns[wb] + 0.08 <= float(bln.words[wb + 1].start) - 0.02 + 1e-6  # type: ignore[arg-type]
+                ):
+                    break
+                wb += 1
+            while wa > 0 and eff_ns[wa] < float(bln.words[wa - 1].start) + 0.08 - 1e-6:  # type: ignore[arg-type]
+                wa -= 1
+
+            if any(veto[k] or (k != wi and strong_att[k]) for k in range(wa, wb + 1)):
+                wi = wb + 1
+                continue
+            if wa > 0 and abs(float(bln.words[wa - 1].end) - (eff_ns[wa] - 0.02)) > 0.80:  # type: ignore[arg-type]
+                wi = wb + 1
+                continue
+
+            left_b = (
+                (float(bln.words[wa - 1].start) + 0.06)  # type: ignore[arg-type]
+                if wa > 0
+                else (
+                    max(0.0, prev_end + 0.02) if (li > 0 and prev_end <= eff_ns[0] + 0.05) else 0.0
+                )
+            )
+            right_b = (
+                (float(bln.words[wb + 1].start) - 0.02)  # type: ignore[arg-type]
+                if (wb + 1 < m_words)
+                else max(next_line_s - 0.02, round(float(bln.words[-1].end), 3))  # type: ignore[arg-type]
+            )
+
+            prop: list[tuple[int, float, float]] = []
+            ok_sp = True
+            pt = left_b
+            for k in range(wa, wb + 1):
+                ks = round(eff_ns[k], 3)
+                ke = round(float(nln.words[k].end), 3)  # type: ignore[arg-type]
+                b_ke = round(float(bln.words[k].end), 3)  # type: ignore[arg-type]
+                if k == m_words - 1:
+                    if trig[k] != "dead_span_silence_starvation" and b_ke >= ks + 0.08:
+                        ke = max(ke, b_ke)
+                elif k == wb:
+                    if ke > right_b and ks + 0.08 <= right_b + 1e-6:
+                        ke = round(right_b, 3)
+                    elif (
+                        trig[k] != "dead_span_silence_starvation"
+                        and b_ke <= right_b + 1e-6
+                        and b_ke > ke
+                    ):
+                        ke = b_ke
+                if ks < pt - 1e-6 or ke > right_b + 1e-6 or round(ke - ks, 4) < 0.05:
+                    ok_sp = False
+                    break
+                if trig[k] != "dead_span_silence_starvation" and abs(b_ke - ke) > 0.80:
+                    ok_sp = False
+                    break
+                prop.append((k, ks, ke))
+                pt = ke
+            if not ok_sp:
+                wi = wb + 1
+                continue
+
+            cand_w = [w.model_copy(deep=True) for w in bln.words]
+            trimmed_record: TrimmedPrecedingRelease | None = None
+            if wa > 0:
+                prev_orig_e = round(float(cand_w[wa - 1].end), 3)  # type: ignore[arg-type]
+                if prev_orig_e > prop[0][1] - 0.01 + 1e-6:
+                    te = round(prop[0][1] - 0.02, 3)
+                    if round(te - float(cand_w[wa - 1].start), 4) < 0.05:  # type: ignore[arg-type]
+                        wi = wb + 1
+                        continue
+                    cand_w[wa - 1].end = te
+                    cand_w[wa - 1].curve = None
+                    trimmed_record = TrimmedPrecedingRelease(
+                        line_idx=li,
+                        word_idx=wa - 1,
+                        word_text=cand_w[wa - 1].text,
+                        original_end_s=prev_orig_e,
+                        trimmed_end_s=te,
+                        caused_by_word_idx=wa,
+                    )
+            for k, ks, ke in prop:
+                cand_w[k].start = ks
+                cand_w[k].end = ke
+                cand_w[k].curve = None
+
+            if ctc_map and not include_windowless_candidates_for_selection:
+                cb_line = compute_word_synchronous_ctc_posterior(bln, ctc_map, p_fs)
+                ca_line = compute_word_synchronous_ctc_posterior(Line(words=cand_w), ctc_map, p_fs)
+                if tr_reason == "dead_span_silence_starvation":
+                    ctc_ok = cb_line is None or ca_line is None or ca_line >= cb_line - 0.015
+                elif tri_consensus[wi]:
+                    ctc_ok = (
+                        cb_line is None
+                        or ca_line is None
+                        or (
+                            ca_line >= cb_line - 0.025
+                            and (orig_line_ctc is None or ca_line >= orig_line_ctc - 0.010)
+                        )
+                    )
+                else:
+                    ctc_ok = cb_line is None or ca_line is None or ca_line >= cb_line + 0.002
+                if not ctc_ok:
+                    wi = wb + 1
+                    continue
+
+            old_words = bln.words
+            bln.words = cand_w
+            if count_dual_lane_overlaps(out) > base_overlaps:
+                bln.words = old_words
+                wi = wb + 1
+                continue
+
+            if trimmed_record is not None:
+                trimmed_rels.append(trimmed_record)
+            for k, ks, ke in prop:
+                edits.append(
+                    IntraPhraseOnsetEdit(
+                        line_idx=li,
+                        word_idx=k,
+                        word_text=cand_w[k].text,
+                        original_start_s=round(float(old_words[k].start), 3),  # type: ignore[arg-type]
+                        original_end_s=round(float(old_words[k].end), 3),  # type: ignore[arg-type]
+                        new_start_s=ks,
+                        new_end_s=ke,
+                        trigger_reason=tr_reason
+                        if k == wi
+                        else f"connected_from_w{wi}_{tr_reason}",
+                    )
+                )
+            wi = wb + 1
+
+    return (out, edits, trimmed_rels)
+
+
 def run_phase62_intraphrase_fusion(
     phase591_lines: list[Line],
     full_nano_lines: list[Line],
@@ -1243,13 +1699,14 @@ def run_phase62_intraphrase_fusion(
     candidate_windows: list[dict[str, Any]] | None = None,
     window_runner: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
     enable_62a_onsets: bool = True,
+    enable_622_early_seams: bool = False,
     enable_62b_releases: bool = True,
     enable_62c_review_queue: bool = True,
 ) -> Phase62IntraPhraseFusionResult:
-    """Execute opt-in Phase 6.2.1 (`6.2.1A` -> `6.2.1B` -> `6.2.1C`) on top of canonical Phase 5.9.1
-    output, sharing identical selective window selection (`select_phase62_disagreement_windows`)
-    between online production (`window_runner`) and offline benchmarks, and verifying zero
-    intra-lane overlaps before returning.
+    """Execute opt-in Phase 6.2.1 (`6.2.1A` -> optional `6.2.2` -> `6.2.1B` -> `6.2.1C`) on top of
+    canonical Phase 5.9.1 output, sharing identical selective window selection
+    (`select_phase62_disagreement_windows`) between online production (`window_runner`) and offline
+    benchmarks, and verifying zero intra-lane overlaps before returning.
     """
     cur_lines = [ln.model_copy(deep=True) for ln in phase591_lines]
     onset_edits: list[IntraPhraseOnsetEdit] = []
@@ -1259,9 +1716,14 @@ def run_phase62_intraphrase_fusion(
 
     sel_wins = (
         select_phase62_disagreement_windows(
-            candidate_windows, cur_lines, full_nano_lines, profile=profile, asr_doc=asr_doc
+            candidate_windows,
+            cur_lines,
+            full_nano_lines,
+            profile=profile,
+            asr_doc=asr_doc,
+            enable_622_early_seams=enable_622_early_seams,
         )
-        if (enable_62a_onsets or enable_62c_review_queue)
+        if (enable_62a_onsets or enable_622_early_seams or enable_62c_review_queue)
         else []
     )
     sel_win_ids = [str(w.get("window_id", "")) for w in sel_wins if w.get("window_id")]
@@ -1291,6 +1753,18 @@ def run_phase62_intraphrase_fusion(
             return_trimmed_releases=True,
         )
         cur_lines, onset_edits, trimmed_rels = res_a  # type: ignore[misc]
+
+    if enable_622_early_seams:
+        cur_lines, eds_622, trims_622 = apply_phase622_early_onset_and_seam_fusion(
+            cur_lines,
+            full_nano_lines,
+            asr_doc,
+            effective_wins,
+            profile,
+            candidate_windows=candidate_windows,
+        )
+        onset_edits = list(onset_edits) + list(eds_622)
+        trimmed_rels = list(trimmed_rels) + list(trims_622)
 
     if enable_62b_releases:
         cur_lines, rel_exts = apply_phase62b_unbroken_sustained_releases(

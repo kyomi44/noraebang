@@ -38,11 +38,12 @@ def validate_phase92_config(cfg: AlignConfig) -> None:
         raise DeepcutsError("Phase 9.2 requires selector, 6.2.1 production, 7.2A+B, and F0.")
     if (
         cfg.use_phase621b_sustained_releases
+        or cfg.use_phase622_early_onset_and_seam_fusion
         or cfg.use_phase82a_corroborated_seam_snap
         or cfg.use_phase82b_phoneme_melisma_releases
         or cfg.use_phase91_learned_refiner
     ):
-        raise DeepcutsError("Phase 9.2 cannot stack with 6.2.1B, 8.2, or 9.1.")
+        raise DeepcutsError("Phase 9.2 cannot stack with 6.2.1B, 6.2.2, 8.2, or 9.1.")
 
 
 def load_phase92_bundle(path: Path) -> tuple[FrozenLearnedRefinerBundle, str, str]:

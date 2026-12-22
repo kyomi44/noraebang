@@ -300,6 +300,7 @@ class Pipeline:
             or acfg_fp.use_dual_lane_alignment
             or acfg_fp.use_phase59_recipe
             or acfg_fp.use_phase621_production_recipe
+            or acfg_fp.use_phase622_early_onset_and_seam_fusion
             or acfg_fp.use_phase91_learned_refiner
             or acfg_fp.use_phase92_learned_refiner
             or acfg_fp.use_phase93_sequence_selector
@@ -467,6 +468,7 @@ class Pipeline:
             if (
                 self.cfg.align.use_phase59_recipe
                 or self.cfg.align.use_phase621_production_recipe
+                or self.cfg.align.use_phase622_early_onset_and_seam_fusion
                 or self.cfg.align.use_phase72a_guarded_phrase_alts
                 or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
                 or self.cfg.align.use_phase82a_corroborated_seam_snap
@@ -485,6 +487,7 @@ class Pipeline:
                 if self.cfg.align.use_dual_lane_alignment:
                     aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
                     repair_note += dl_note
+            aln.clear_ear_verified()
             song.save_alignment(aln)
             song.mark("align", fp)
             self._done(
@@ -498,6 +501,7 @@ class Pipeline:
         if (
             self.cfg.align.use_phase59_recipe
             or self.cfg.align.use_phase621_production_recipe
+            or self.cfg.align.use_phase622_early_onset_and_seam_fusion
             or self.cfg.align.use_phase72a_guarded_phrase_alts
             or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
             or self.cfg.align.use_phase82a_corroborated_seam_snap
@@ -514,6 +518,7 @@ class Pipeline:
             if self.cfg.align.use_dual_lane_alignment:
                 aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
                 repair_note += dl_note
+        aln.clear_ear_verified()
         song.save_alignment(aln)
         song.mark("align", fp)
         detail = f"{aln.aligner}/{aln.strategy}{repair_note}"
@@ -990,9 +995,18 @@ class Pipeline:
 
         p621_res = None
         eff_62a = bool(full_621 or acfg.use_phase621a_intraphrase_onsets)
+        eff_622 = bool(
+            acfg.use_phase622_early_onset_and_seam_fusion
+            or (
+                full_621
+                and not acfg.use_phase92_learned_refiner
+                and not acfg.use_phase93_sequence_selector
+                and not acfg.use_phase82a_corroborated_seam_snap
+            )
+        )
         eff_62b = bool(acfg.use_phase621b_sustained_releases)
         eff_62c = bool(full_621 or acfg.use_phase621c_intraphrase_alt_queue)
-        if eff_62a or eff_62b or eff_62c:
+        if eff_62a or eff_622 or eff_62b or eff_62c:
             from deepcuts.intra_phrase_fusion import run_phase62_intraphrase_fusion
 
             p621_res = run_phase62_intraphrase_fusion(
@@ -1004,6 +1018,7 @@ class Pipeline:
                 candidate_windows=cand_wins,
                 window_runner=_run_needed_windows,
                 enable_62a_onsets=eff_62a,
+                enable_622_early_seams=eff_622,
                 enable_62b_releases=eff_62b,
                 enable_62c_review_queue=eff_62c,
             )
