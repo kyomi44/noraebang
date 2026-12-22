@@ -371,8 +371,13 @@ def generate_singing_ctc_viterbi_line(
         cur_s = int(bt[cur_s, t]) if t > 0 else cur_s
 
     # Extract each word k's active singing span: frames assigned to CHAR(k, *) or HOLD(k) (NOT REST(k)!)
-    out_line = base_line.model_copy(deep=True)
-    prev_end_t = hard_lo - 0.02
+    # Phase 9.3C: Instead of rejecting an entire multi-word line when one word lacks CTC posterior
+    # support and drifts onto a voiced pad, revert only the unsupported word(s) to baseline while
+    # preserving all lexically corroborated words under strict monotonicity and voiced-pad safety.
+    raw_ws: list[float] = []
+    raw_we: list[float] = []
+    pad_rejected: list[bool] = []
+    base_peaks: list[float] = []
     for k in range(m_words):
         fc = word_first_char_state[k]
         hs = word_hold_state[k]
@@ -381,39 +386,90 @@ def generate_singing_ctc_viterbi_line(
             return None
         ws = round((f_lo + active_frames[0]) * fs, 3)
         we = round((f_lo + active_frames[-1] + 1) * fs, 3)
-        ws = max(ws, round(prev_end_t, 3))
-        if we < ws + 0.05:
-            we = round(min(hard_hi, ws + 0.05), 3)
-        if we <= ws + 1e-6 or we > hard_hi + 0.02 + 1e-6:
-            return None
-        out_line.words[k].start = ws
-        out_line.words[k].end = we
-        out_line.words[k].curve = None
-        prev_end_t = we
+        raw_ws.append(ws)
+        raw_we.append(we)
 
-        # Reject unlexicalized voiced-pad drift: if an alphabetic word moves >250ms away from its
-        # baseline span onto an island with near-zero target CTC posterior (<0.05) while the
-        # baseline neighborhood carried real target character emissions (>=0.18), fail closed.
         real_chars = [ch for ch in word_chars[k] if ch and ch in ctc_p_mat]
         b_sk = float(base_line.words[k].start)  # type: ignore[arg-type]
         b_ek = float(base_line.words[k].end)  # type: ignore[arg-type]
+        base_lo = max(0, int(math.floor((b_sk - 0.12) / fs)) - f_lo)
+        base_hi = min(n_win, int(math.ceil((b_ek + 0.12) / fs)) - f_lo)
+        base_peak = (
+            max(float(np.max(ctc_p_mat[ch][base_lo:base_hi])) for ch in real_chars)
+            if (real_chars and base_hi > base_lo)
+            else 0.0
+        )
+        base_peaks.append(base_peak)
+        bad_pad = False
         if real_chars and (abs(ws - b_sk) > 0.25 or abs(we - b_ek) > 0.35):
             dec_lo = max(0, active_frames[0] - 1)
             dec_hi = min(n_win, active_frames[-1] + 2)
-            base_lo = max(0, int(math.floor((b_sk - 0.12) / fs)) - f_lo)
-            base_hi = min(n_win, int(math.ceil((b_ek + 0.12) / fs)) - f_lo)
             dec_peak = (
                 max(float(np.max(ctc_p_mat[ch][dec_lo:dec_hi])) for ch in real_chars)
                 if dec_hi > dec_lo
                 else 0.0
             )
-            base_peak = (
-                max(float(np.max(ctc_p_mat[ch][base_lo:base_hi])) for ch in real_chars)
-                if base_hi > base_lo
+            if dec_peak < 0.05 and base_peak >= 0.18:
+                bad_pad = True
+        pad_rejected.append(bad_pad)
+
+    if all(pad_rejected):
+        return None
+
+    cand_s = [
+        float(base_line.words[k].start) if pad_rejected[k] else raw_ws[k]  # type: ignore[arg-type]
+        for k in range(m_words)
+    ]
+    cand_e = [
+        float(base_line.words[k].end) if pad_rejected[k] else raw_we[k]  # type: ignore[arg-type]
+        for k in range(m_words)
+    ]
+    if any(pad_rejected):
+        upper_bound = hard_hi
+        for k in range(m_words - 1, -1, -1):
+            if not pad_rejected[k]:
+                if cand_s[k] + 0.05 > upper_bound + 1e-6:
+                    return None
+                cand_e[k] = min(cand_e[k], upper_bound)
+                upper_bound = cand_s[k] - 0.01
+            else:
+                if cand_e[k] > upper_bound:
+                    cand_e[k] = upper_bound
+                if cand_s[k] > cand_e[k] - 0.05:
+                    cand_s[k] = cand_e[k] - 0.05
+                upper_bound = cand_s[k] - 0.01
+
+    out_line = base_line.model_copy(deep=True)
+    prev_end_t = hard_lo - 0.02
+    for k in range(m_words):
+        ws = round(max(cand_s[k], round(prev_end_t, 3)), 3)
+        we = round(cand_e[k], 3)
+        if we < ws + 0.05:
+            we = round(min(hard_hi, ws + 0.05), 3)
+        if k + 1 < m_words and not pad_rejected[k + 1]:
+            we = min(we, round(cand_s[k + 1] - 0.01, 3))
+        if we < ws + 0.05 - 1e-6 or we <= ws + 1e-6 or we > hard_hi + 0.02 + 1e-6:
+            return None
+
+        # Re-verify voiced-pad safety after any monotonic clamping
+        real_chars = [ch for ch in word_chars[k] if ch and ch in ctc_p_mat]
+        b_sk = float(base_line.words[k].start)  # type: ignore[arg-type]
+        b_ek = float(base_line.words[k].end)  # type: ignore[arg-type]
+        if real_chars and (abs(ws - b_sk) > 0.25 or abs(we - b_ek) > 0.35):
+            dec_lo = max(0, int(math.floor(ws / fs)) - 1 - f_lo)
+            dec_hi = min(n_win, int(math.ceil(we / fs)) + 1 - f_lo)
+            dec_peak = (
+                max(float(np.max(ctc_p_mat[ch][dec_lo:dec_hi])) for ch in real_chars)
+                if dec_hi > dec_lo
                 else 0.0
             )
-            if dec_peak < 0.05 and base_peak >= 0.18:
+            if dec_peak < 0.05 and base_peaks[k] >= 0.18:
                 return None
+
+        out_line.words[k].start = ws
+        out_line.words[k].end = we
+        out_line.words[k].curve = None
+        prev_end_t = we
 
     return out_line
 

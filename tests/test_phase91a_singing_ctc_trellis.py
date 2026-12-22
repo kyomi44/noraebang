@@ -192,3 +192,34 @@ def test_singing_ctc_trellis_rejects_unrelated_voiced_pad_and_partial_posteriors
     assert p_trunc.ctc_char_log_posteriors is not None
     p_trunc.ctc_char_log_posteriors["s"] = p_trunc.ctc_char_log_posteriors["s"][:40]
     assert generate_singing_ctc_viterbi_line(line, p_trunc) is None
+
+
+def test_phase93c_per_word_fallback_preserves_supported_word_on_mixed_support_line() -> None:
+    """Phase 9.3C: If word 2 drifts onto an unlexicalized voiced pad while word 1 has strong
+    lexical+singing support, word 1 retains its SingingCTCTrellis improvement while word 2
+    safely falls back to baseline instead of discarding the entire line."""
+    p = _make_singing_profile(6.0)
+    # Word 1 ("hold") truly sung at [0.50, 1.24] (draft truncated at 0.86)
+    _paint_sung_word(p, "hold", 0.50, 0.86, 1.24)
+    # Word 2 ("home") truly at [1.40, 1.90], plus a loud unlexicalized voiced pad at [2.50, 3.60]
+    _paint_sung_word(p, "home", 1.40, 1.70, 1.90)
+    _paint_sung_word(p, "z", 2.50, 2.80, 3.60)
+    assert p.ctc_char_log_posteriors is not None
+    # Zero out "home" characters on the far [2.50, 3.60] voiced pad so it is purely unlexicalized
+    for ch in "home":
+        for f in range(int(2.30 / p.frame_s), p.num_frames):
+            p.ctc_char_log_posteriors[ch][f] = -12.0
+
+    draft = Line(
+        words=[
+            Word(text="hold", start=0.52, end=0.86),
+            Word(text="home", start=1.42, end=1.88),
+        ]
+    )
+    cand = generate_singing_ctc_viterbi_line(draft, p)
+    assert cand is not None
+    # Word 1 recovers its full sustained hold (~1.24s)
+    assert float(cand.words[0].end or 0.0) >= 1.16
+    # Word 2 never drifts onto the [2.50, 3.60] unlexicalized pad
+    assert float(cand.words[1].end or 0.0) <= 2.15
+    assert count_dual_lane_overlaps([cand]) == (0, 0)
