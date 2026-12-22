@@ -1,0 +1,26 @@
+{
+  "ear": {
+    "singers": [
+      {
+        "id": "A",
+        "name": "Jonah",
+        "full_name": "Jonah Paz"
+      },
+      {
+        "id": "B",
+        "name": "Yaelle",
+        "full_name": "Yaelle Avtan"
+      }
+    ],
+    "anchors": [
+      {
+        "song": "ear - The Most Dear and The Future",
+        "lines": {
+          "1": "B",
+          "2": "B",
+          "3": "A"
+        }
+      }
+    ]
+  }
+}

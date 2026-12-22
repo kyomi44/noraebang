@@ -1,0 +1,2011 @@
+{
+  "corpus_sha256": "bbd9443c30ff29517ac244c8470a1f8352e57b66a5d7c56cacbc8053c0f8e2e8",
+  "schema_version": 2,
+  "corpus_id": "singer_attribution_ear_provisional_v1",
+  "status": "provisional_ai_draft_pending_human_ear_check",
+  "created_at_utc": "2026-12-22T15:45:00Z",
+  "artist": "ear",
+  "roster": [
+    {
+      "id": "A",
+      "name": "Jonah",
+      "full_name": "Jonah Paz"
+    },
+    {
+      "id": "B",
+      "name": "Yaelle",
+      "full_name": "Yaelle Avtan"
+    }
+  ],
+  "human_confirmed_anchors": {
+    "song": "ear - The Most Dear and The Future",
+    "confirmed_line_count": 3,
+    "lines": {
+      "P01": "Yaelle",
+      "P02": "Yaelle",
+      "P03": "Jonah"
+    }
+  },
+  "excluded_songs": {
+    "ear - Give Way": "Excluded pending separate timing settlement: stale Dec 12 pre-77ec751 alignment.json has lrc_offset=-13.9s (P01 aligned at 33.99s vs LRC 49.12s)."
+  },
+  "provenance_summary": {
+    "chat1_subagent_id": "ce021fbe-9a6f-47d9-bc7f-ffd1086bd7a3",
+    "chat2_subagent_id": "0611e6aa-49cf-4eb9-8927-b772aad8fe04",
+    "human_confirmed_lines": 3,
+    "dual_ai_blind_lines_on_song1": 13,
+    "dual_ai_blind_exact_agreement_on_song1": "12/13",
+    "single_ai_unverified_lines": 97,
+    "label_distribution": {
+      "Both": 20,
+      "Disputed": 4,
+      "Jonah": 48,
+      "Unsure": 5,
+      "Yaelle": 36
+    },
+    "evidence_tier_distribution": {
+      "disputed_f0_conflict_pending_human_ear": 3,
+      "dual_ai_blind_agreed_sure": 12,
+      "dual_ai_blind_disagreed": 1,
+      "human_confirmed_anchor": 3,
+      "single_ai_unverified_not_sure": 20,
+      "single_ai_unverified_sure": 74
+    },
+    "majority_class_baseline": {
+      "always_label": "Jonah",
+      "correct_over_all_lines": "48/113",
+      "correct_over_scorable_lines": "48/104",
+      "accuracy_over_all_lines": 0.4248,
+      "accuracy_over_scorable_lines": 0.4615
+    }
+  },
+  "solo_negative_controls": [
+    "Cameron Winter - $0",
+    "Cameron Winter - Drinking Age",
+    "Cameron Winter - Love Takes Miles",
+    "Cameron Winter - The Rolling Stones"
+  ],
+  "total_songs": 7,
+  "total_unique_lines": 113,
+  "songs": {
+    "ear - Aim": {
+      "line_count": 17,
+      "lines": [
+        {
+          "line_index": 0,
+          "line_id": "P01",
+          "start_s": 9.88,
+          "end_s": 13.72,
+          "text": "This is the last time that I'll be taking off",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "Yaelle upper octave and Jonah warm male lower octave together"
+            }
+          }
+        },
+        {
+          "line_index": 1,
+          "line_id": "P02",
+          "start_s": 15.6,
+          "end_s": 18.74,
+          "text": "You've been a perfect person",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "clear female upper voice and male chest lower voice in octaves"
+            }
+          }
+        },
+        {
+          "line_index": 2,
+          "line_id": "P03",
+          "start_s": 20.12,
+          "end_s": 20.96,
+          "text": "This week",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "both voices clearly audible singing in octaves"
+            }
+          }
+        },
+        {
+          "line_index": 3,
+          "line_id": "P04",
+          "start_s": 26.64,
+          "end_s": 30.36,
+          "text": "And I'm glad now that things are looking up",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "octave duet with Yaelle high and Jonah low chest voice"
+            }
+          }
+        },
+        {
+          "line_index": 4,
+          "line_id": "P05",
+          "start_s": 32.34,
+          "end_s": 35.1,
+          "text": "Wince in a perfect motion",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "airy female upper octave layered over warm male lower octave"
+            }
+          }
+        },
+        {
+          "line_index": 5,
+          "line_id": "P06",
+          "start_s": 36.84,
+          "end_s": 38.04,
+          "text": "It seems",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "both singers together in octaves"
+            }
+          }
+        },
+        {
+          "line_index": 6,
+          "line_id": "P07",
+          "start_s": 41.62,
+          "end_s": 43.26,
+          "text": "I",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "soaring high female head voice with no male low octave"
+            }
+          }
+        },
+        {
+          "line_index": 7,
+          "line_id": "P08",
+          "start_s": 43.8,
+          "end_s": 44.72,
+          "text": "Want",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "pure airy female head voice"
+            }
+          }
+        },
+        {
+          "line_index": 8,
+          "line_id": "P09",
+          "start_s": 45.83,
+          "end_s": 47.04,
+          "text": "You",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "high delicate female head voice"
+            }
+          }
+        },
+        {
+          "line_index": 9,
+          "line_id": "P10",
+          "start_s": 47.94,
+          "end_s": 48.76,
+          "text": "To",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "soft clear solo female vocal"
+            }
+          }
+        },
+        {
+          "line_index": 10,
+          "line_id": "P11",
+          "start_s": 50.04,
+          "end_s": 51.78,
+          "text": "Want to do",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "close-mic solo female vocal with faint delay tail"
+            }
+          }
+        },
+        {
+          "line_index": 11,
+          "line_id": "P12",
+          "start_s": 57.71,
+          "end_s": 59.41,
+          "text": "I",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "soaring high female head voice over ethereal pad"
+            }
+          }
+        },
+        {
+          "line_index": 12,
+          "line_id": "P13",
+          "start_s": 60.54,
+          "end_s": 61.38,
+          "text": "Want",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "high airy female head voice"
+            }
+          }
+        },
+        {
+          "line_index": 13,
+          "line_id": "P14",
+          "start_s": 62.52,
+          "end_s": 63.32,
+          "text": "You",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "delicate high female head voice"
+            }
+          }
+        },
+        {
+          "line_index": 14,
+          "line_id": "P15",
+          "start_s": 64.27,
+          "end_s": 65.66,
+          "text": "To",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "soft clear solo female voice"
+            }
+          }
+        },
+        {
+          "line_index": 15,
+          "line_id": "P16",
+          "start_s": 66.76,
+          "end_s": 68.38,
+          "text": "Want to do",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "intimate solo female vocal"
+            }
+          }
+        },
+        {
+          "line_index": 16,
+          "line_id": "P17",
+          "start_s": 70.96,
+          "end_s": 72.46,
+          "text": "What you want",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "bare dry close-mic solo female voice"
+            }
+          }
+        }
+      ]
+    },
+    "ear - CMYK": {
+      "line_count": 12,
+      "lines": [
+        {
+          "line_index": 0,
+          "line_id": "P01",
+          "start_s": 17.8,
+          "end_s": 21.0,
+          "text": "It's all the same old event",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "warm relaxed low male chest voice, double-tracked"
+            }
+          }
+        },
+        {
+          "line_index": 1,
+          "line_id": "P02",
+          "start_s": 22.42,
+          "end_s": 25.48,
+          "text": "See you when you're drinking",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "double-tracked low-mid male chest vocal"
+            }
+          }
+        },
+        {
+          "line_index": 2,
+          "line_id": "P03",
+          "start_s": 26.92,
+          "end_s": 29.88,
+          "text": "Wanna move to London",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "warm male chest voice in unison double"
+            }
+          }
+        },
+        {
+          "line_index": 3,
+          "line_id": "P04",
+          "start_s": 31.44,
+          "end_s": 34.38,
+          "text": "Touching on my stomach",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "close-mic low male chest voice, double-tracked"
+            }
+          }
+        },
+        {
+          "line_index": 4,
+          "line_id": "P05",
+          "start_s": 35.92,
+          "end_s": 38.92,
+          "text": "Thought I recognized you",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "warm male chest vocal with breathy unison double"
+            }
+          }
+        },
+        {
+          "line_index": 5,
+          "line_id": "P06",
+          "start_s": 40.44,
+          "end_s": 43.4,
+          "text": "Concrete rubs the wrong way",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "low male chest voice, double-tracked"
+            }
+          }
+        },
+        {
+          "line_index": 6,
+          "line_id": "P07",
+          "start_s": 44.36,
+          "end_s": 47.96,
+          "text": "Trust another angel",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "relaxed low male vocal, double-tracked"
+            }
+          }
+        },
+        {
+          "line_index": 7,
+          "line_id": "P08",
+          "start_s": 49.5,
+          "end_s": 52.04,
+          "text": "View me as a woman",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "same low male chest voice despite lyric wording"
+            }
+          }
+        },
+        {
+          "line_index": 8,
+          "line_id": "P09",
+          "start_s": 53.74,
+          "end_s": 57.04,
+          "text": "It's all the same old event",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "Yaelle soaring high octave layered over Jonah low male vocal"
+            }
+          }
+        },
+        {
+          "line_index": 9,
+          "line_id": "P10",
+          "start_s": 57.34,
+          "end_s": 60.84,
+          "text": "See you when you're drinking",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "Yaelle high lead continuing over Jonah lower male octave"
+            }
+          }
+        },
+        {
+          "line_index": 10,
+          "line_id": "P11",
+          "start_s": 62.04,
+          "end_s": 65.06,
+          "text": "Wanna move to London",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "Yaelle mid-register voice layered with Jonah low male voice"
+            }
+          }
+        },
+        {
+          "line_index": 11,
+          "line_id": "P12",
+          "start_s": 66.22,
+          "end_s": 68.02,
+          "text": "Live in your apartment",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "not_sure",
+              "note": "breathy mid female layer blended closely with low male chest voice"
+            }
+          }
+        }
+      ]
+    },
+    "ear - Ceremony": {
+      "line_count": 25,
+      "lines": [
+        {
+          "line_index": 0,
+          "line_id": "P01",
+          "start_s": 1.9,
+          "end_s": 17.24,
+          "text": "Ah, ah, ah",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "high choral female soprano swelling into multi-tracked female harmonies"
+            }
+          }
+        },
+        {
+          "line_index": 1,
+          "line_id": "P02",
+          "start_s": 17.29,
+          "end_s": 18.64,
+          "text": "Ah, ah",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "bright multi-tracked soprano choir stack"
+            }
+          }
+        },
+        {
+          "line_index": 2,
+          "line_id": "P03",
+          "start_s": 18.69,
+          "end_s": 27.84,
+          "text": "Ah, ah",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "not_sure",
+              "note": "high soprano choir on top with dense descending low choral pad underneath"
+            }
+          }
+        },
+        {
+          "line_index": 3,
+          "line_id": "P04",
+          "start_s": 27.84,
+          "end_s": 33.78,
+          "text": "Ah",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "not_sure",
+              "note": "high female soprano \"ah\" resolving into low pulsing vocal-synth drone"
+            }
+          }
+        },
+        {
+          "line_index": 4,
+          "line_id": "P05",
+          "start_s": 33.82,
+          "end_s": 38.31,
+          "text": "You won't change",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "low warm male baritone layered over pulsing drone"
+            }
+          }
+        },
+        {
+          "line_index": 5,
+          "line_id": "P06",
+          "start_s": 38.35,
+          "end_s": 39.88,
+          "text": "At all",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "soft double-tracked male baritone"
+            }
+          }
+        },
+        {
+          "line_index": 6,
+          "line_id": "P07",
+          "start_s": 40.48,
+          "end_s": 43.66,
+          "text": "And I like that",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "double-tracked male chest-mix voice over sustained vocal drone"
+            }
+          }
+        },
+        {
+          "line_index": 7,
+          "line_id": "P08",
+          "start_s": 45.08,
+          "end_s": 48.36,
+          "text": "I decided",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "intimate double-tracked male baritone"
+            }
+          }
+        },
+        {
+          "line_index": 8,
+          "line_id": "P09",
+          "start_s": 50.32,
+          "end_s": 52.68,
+          "text": "When we last spoke on",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Both",
+              "confidence": "not_sure",
+              "note": "prominent low male baritone shadowed by faint airy upper octave"
+            }
+          }
+        },
+        {
+          "line_index": 9,
+          "line_id": "P10",
+          "start_s": 55.2,
+          "end_s": 56.2,
+          "text": "The phone",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "low male baritone and soft airy female octave singing together"
+            }
+          }
+        },
+        {
+          "line_index": 10,
+          "line_id": "P11",
+          "start_s": 59.52,
+          "end_s": 61.32,
+          "text": "Are you waiting",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "dry low male baritone solo"
+            }
+          }
+        },
+        {
+          "line_index": 11,
+          "line_id": "P12",
+          "start_s": 62.04,
+          "end_s": 63.7,
+          "text": "Are you waiting",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "clear airy female soprano solo an octave higher"
+            }
+          }
+        },
+        {
+          "line_index": 12,
+          "line_id": "P13",
+          "start_s": 64.02,
+          "end_s": 65.94,
+          "text": "When I notice",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "dry low male baritone solo"
+            }
+          }
+        },
+        {
+          "line_index": 13,
+          "line_id": "P14",
+          "start_s": 67.55,
+          "end_s": 68.51,
+          "text": "When I noticed that",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "bright breathy female solo"
+            }
+          }
+        },
+        {
+          "line_index": 14,
+          "line_id": "P15",
+          "start_s": 68.51,
+          "end_s": 70.26,
+          "text": "The fan",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "low male baritone over rhythmic breath pulse"
+            }
+          }
+        },
+        {
+          "line_index": 15,
+          "line_id": "P16",
+          "start_s": 73.8,
+          "end_s": 75.38,
+          "text": "Isn't working",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "clear female high octave and male low octave together"
+            }
+          }
+        },
+        {
+          "line_index": 16,
+          "line_id": "P17",
+          "start_s": 84.08,
+          "end_s": 87.44,
+          "text": "Are you waiting",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "brief muffled low hum at start then clear female solo singing the lyric"
+            }
+          }
+        },
+        {
+          "line_index": 17,
+          "line_id": "P18",
+          "start_s": 87.7,
+          "end_s": 89.38,
+          "text": "When I notice",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "low male baritone over rhythmic breath pulse"
+            }
+          }
+        },
+        {
+          "line_index": 18,
+          "line_id": "P19",
+          "start_s": 89.38,
+          "end_s": 90.78,
+          "text": "When I noticed",
+          "provisional_label": "Unsure",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Unsure",
+              "confidence": "not_sure",
+              "note": "lyric barely audible; mostly breath pulse and faint airy onset"
+            }
+          }
+        },
+        {
+          "line_index": 19,
+          "line_id": "P20",
+          "start_s": 91.42,
+          "end_s": 93.0,
+          "text": "When I noticed that",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "clear airy female soprano singing the line"
+            }
+          }
+        },
+        {
+          "line_index": 20,
+          "line_id": "P21",
+          "start_s": 93.02,
+          "end_s": 94.06,
+          "text": "The fan",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "low male baritone over accelerating breath loop"
+            }
+          }
+        },
+        {
+          "line_index": 21,
+          "line_id": "P22",
+          "start_s": 119.64,
+          "end_s": 121.5,
+          "text": "Im logging in",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "soft lightly tuned male baritone"
+            }
+          }
+        },
+        {
+          "line_index": 22,
+          "line_id": "P23",
+          "start_s": 128.5,
+          "end_s": 135.3,
+          "text": "You're better than that",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "not_sure",
+              "note": "emotive male lead in dense harmonized vocal stack"
+            }
+          }
+        },
+        {
+          "line_index": 23,
+          "line_id": "P24",
+          "start_s": 135.94,
+          "end_s": 137.36,
+          "text": "Go to bed",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "dry close-mic multi-tracked male harmony"
+            }
+          }
+        },
+        {
+          "line_index": 24,
+          "line_id": "P25",
+          "start_s": 138.32,
+          "end_s": 139.8,
+          "text": "And try it again",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "dry multi-tracked male baritone harmony"
+            }
+          }
+        }
+      ]
+    },
+    "ear - Dogs": {
+      "line_count": 9,
+      "lines": [
+        {
+          "line_index": 0,
+          "line_id": "P01",
+          "start_s": 23.28,
+          "end_s": 28.74,
+          "text": "Clear triangle",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "not_sure",
+              "note": "male spoken voice with slapback stutter delay after distorted swell"
+            }
+          }
+        },
+        {
+          "line_index": 1,
+          "line_id": "P02",
+          "start_s": 29.58,
+          "end_s": 33.02,
+          "text": "A clear triangle in the sun",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "not_sure",
+              "note": "same delayed male spoken voice followed by raspy shout"
+            }
+          }
+        },
+        {
+          "line_index": 2,
+          "line_id": "P03",
+          "start_s": 33.06,
+          "end_s": 35.94,
+          "text": "Red western realm of happiness",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "not_sure",
+              "note": "monotone male spoken voice with heavy slapback delay"
+            }
+          }
+        },
+        {
+          "line_index": 3,
+          "line_id": "P04",
+          "start_s": 37.36,
+          "end_s": 39.74,
+          "text": "Behind your houses",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "not_sure",
+              "note": "delayed low male spoken voice"
+            }
+          }
+        },
+        {
+          "line_index": 4,
+          "line_id": "P05",
+          "start_s": 43.22,
+          "end_s": 50.16,
+          "text": "Does anyone know about this?",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "not_sure",
+              "note": "drier low male spoken voice heard just before 0:43.2"
+            }
+          }
+        },
+        {
+          "line_index": 5,
+          "line_id": "P06",
+          "start_s": 55.62,
+          "end_s": 63.6,
+          "text": "Hm-hm-hm, hm-hm-hm",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "airy layered female humming and light \"da-da-da\""
+            }
+          }
+        },
+        {
+          "line_index": 6,
+          "line_id": "P07",
+          "start_s": 78.74,
+          "end_s": 91.34,
+          "text": "Da-da-da, da-da-da, da-da-da",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "not_sure",
+              "note": "airy female \"da-da-da\" with mid-phrase octave-down pitch-shifted drops"
+            }
+          }
+        },
+        {
+          "line_index": 7,
+          "line_id": "P08",
+          "start_s": 95.74,
+          "end_s": 112.36,
+          "text": "Da-da-da, da-da-da, da-da-da, da-da-da",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "airy female \"da-da-da\" over returning distorted bass bleed"
+            }
+          }
+        },
+        {
+          "line_index": 8,
+          "line_id": "P09",
+          "start_s": 119.84,
+          "end_s": 122.72,
+          "text": "Yeah",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "not_sure",
+              "note": "lower-register female \"yeah\" motif masked by heavy distorted bleed"
+            }
+          }
+        }
+      ]
+    },
+    "ear - Real Life": {
+      "line_count": 17,
+      "lines": [
+        {
+          "line_index": 0,
+          "line_id": "P01",
+          "start_s": 28.18,
+          "end_s": 30.14,
+          "text": "If I let you in",
+          "provisional_label": "Unsure",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Unsure",
+              "confidence": "not_sure",
+              "note": "breathy high and low octave layers heavily processed together"
+            }
+          }
+        },
+        {
+          "line_index": 1,
+          "line_id": "P02",
+          "start_s": 34.7,
+          "end_s": 36.58,
+          "text": "Will we start again?",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "not_sure",
+              "note": "low male chest resonance dominant under airy octave shadow"
+            }
+          }
+        },
+        {
+          "line_index": 2,
+          "line_id": "P03",
+          "start_s": 41.28,
+          "end_s": 43.3,
+          "text": "I just can't believe",
+          "provisional_label": "Unsure",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Unsure",
+              "confidence": "not_sure",
+              "note": "high pitch-processed vocal ambiguous between falsetto effect and Yaelle"
+            }
+          }
+        },
+        {
+          "line_index": 3,
+          "line_id": "P04",
+          "start_s": 47.96,
+          "end_s": 49.76,
+          "text": "You'd be my friend",
+          "provisional_label": "Unsure",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Unsure",
+              "confidence": "not_sure",
+              "note": "quiet whispered high delivery masks natural vocal tract timbre"
+            }
+          }
+        },
+        {
+          "line_index": 4,
+          "line_id": "P05",
+          "start_s": 54.68,
+          "end_s": 56.64,
+          "text": "I'll bite my tongue",
+          "provisional_label": "Unsure",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Unsure",
+              "confidence": "not_sure",
+              "note": "bright high layer over low layer, unclear if duet or pitch-shifted solo"
+            }
+          }
+        },
+        {
+          "line_index": 5,
+          "line_id": "P06",
+          "start_s": 57.86,
+          "end_s": 59.88,
+          "text": "Waited a ton",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "deep male chest voice with pitched-down sub-octave double"
+            }
+          }
+        },
+        {
+          "line_index": 6,
+          "line_id": "P07",
+          "start_s": 61.14,
+          "end_s": 63.04,
+          "text": "Control myself",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "mid-high male tenor mix with pitched-down low octave double"
+            }
+          }
+        },
+        {
+          "line_index": 7,
+          "line_id": "P08",
+          "start_s": 64.78,
+          "end_s": 66.36,
+          "text": "And return to one",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "male tenor mix doubled with dark sub-octave effect"
+            }
+          }
+        },
+        {
+          "line_index": 8,
+          "line_id": "P09",
+          "start_s": 67.8,
+          "end_s": 69.82,
+          "text": "Say all the time",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "male chest-mix vocal with pitched-down low double"
+            }
+          }
+        },
+        {
+          "line_index": 9,
+          "line_id": "P10",
+          "start_s": 71.14,
+          "end_s": 72.84,
+          "text": "Hate it if I",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "warm male chest voice with sub-octave layer"
+            }
+          }
+        },
+        {
+          "line_index": 10,
+          "line_id": "P11",
+          "start_s": 74.38,
+          "end_s": 76.32,
+          "text": "Controlled myself",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "clear male chest voice with dark pitched-down double"
+            }
+          }
+        },
+        {
+          "line_index": 11,
+          "line_id": "P12",
+          "start_s": 77.92,
+          "end_s": 79.44,
+          "text": "In a real life",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "low male voice with sub-octave layer"
+            }
+          }
+        },
+        {
+          "line_index": 12,
+          "line_id": "P13",
+          "start_s": 97.92,
+          "end_s": 99.7,
+          "text": "And return to one",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "male tenor mix with low double, female ooh only in gap after"
+            }
+          }
+        },
+        {
+          "line_index": 13,
+          "line_id": "P14",
+          "start_s": 101.02,
+          "end_s": 102.76,
+          "text": "Say all the time",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "male chest-mix vocal with low double, brief ooh pad in gap"
+            }
+          }
+        },
+        {
+          "line_index": 14,
+          "line_id": "P15",
+          "start_s": 104.25,
+          "end_s": 105.95,
+          "text": "Hate it if I",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "male chest voice with sub-octave layer"
+            }
+          }
+        },
+        {
+          "line_index": 15,
+          "line_id": "P16",
+          "start_s": 107.7,
+          "end_s": 109.38,
+          "text": "Controlled myself",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "clear low-mid male chest voice with dark double"
+            }
+          }
+        },
+        {
+          "line_index": 16,
+          "line_id": "P17",
+          "start_s": 111.08,
+          "end_s": 112.52,
+          "text": "In a real life",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "low male chest voice with sub-octave layer"
+            }
+          }
+        }
+      ]
+    },
+    "ear - The Most Dear and The Future": {
+      "line_count": 16,
+      "lines": [
+        {
+          "line_index": 0,
+          "line_id": "P01",
+          "start_s": 24.72,
+          "end_s": 26.82,
+          "text": "I wanted to say",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "human_confirmed_anchor",
+          "references": {
+            "human_anchor": {
+              "label": "Yaelle",
+              "confidence": "sure"
+            },
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "confirmed anchor, intimate breathy female vocal"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "confirmed anchor; breathy intimate female solo"
+            }
+          }
+        },
+        {
+          "line_index": 1,
+          "line_id": "P02",
+          "start_s": 27.76,
+          "end_s": 31.7,
+          "text": "I missed you when you walked away",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "human_confirmed_anchor",
+          "references": {
+            "human_anchor": {
+              "label": "Yaelle",
+              "confidence": "sure"
+            },
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "confirmed anchor, airy female voice flipping to head voice"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "confirmed anchor; airy female voice rising to soft head voice"
+            }
+          }
+        },
+        {
+          "line_index": 2,
+          "line_id": "P03",
+          "start_s": 32.62,
+          "end_s": 34.44,
+          "text": "But now that it's fall",
+          "provisional_label": "Jonah",
+          "evidence_tier": "human_confirmed_anchor",
+          "references": {
+            "human_anchor": {
+              "label": "Jonah",
+              "confidence": "sure"
+            },
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "confirmed anchor, warm low male voice with light pitch effect"
+            },
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "confirmed anchor; warm dry male baritone chest voice"
+            }
+          }
+        },
+        {
+          "line_index": 3,
+          "line_id": "P04",
+          "start_s": 35.98,
+          "end_s": 39.76,
+          "text": "You don't cross my mind at all",
+          "provisional_label": "Jonah",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "same warm pitch-corrected male chest voice as P03"
+            },
+            "gemini_blind_chat2": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "double-tracked male chest-mix vocal with no female layer"
+            }
+          }
+        },
+        {
+          "line_index": 4,
+          "line_id": "P05",
+          "start_s": 39.76,
+          "end_s": 41.6,
+          "text": "Turn my head",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "soft airy close-mic female voice"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "close-mic breathy female solo"
+            }
+          }
+        },
+        {
+          "line_index": 5,
+          "line_id": "P06",
+          "start_s": 41.82,
+          "end_s": 43.5,
+          "text": "Coming down",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "delicate breathy female voice"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "soft airy female solo"
+            }
+          }
+        },
+        {
+          "line_index": 6,
+          "line_id": "P07",
+          "start_s": 43.82,
+          "end_s": 45.18,
+          "text": "River bed",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "same soft airy female timbre"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "intimate breathy female solo"
+            }
+          }
+        },
+        {
+          "line_index": 7,
+          "line_id": "P08",
+          "start_s": 45.92,
+          "end_s": 47.18,
+          "text": "Open mouth",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "intimate breathy female delivery"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "delicate breathy female solo"
+            }
+          }
+        },
+        {
+          "line_index": 8,
+          "line_id": "P09",
+          "start_s": 47.9,
+          "end_s": 49.48,
+          "text": "I won't claim",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "fuller double-tracked female lead"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "double-tracked airy female vocal"
+            }
+          }
+        },
+        {
+          "line_index": 9,
+          "line_id": "P10",
+          "start_s": 49.48,
+          "end_s": 51.62,
+          "text": "To recognize",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "double-tracked airy female lead"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "layered breathy female vocal"
+            }
+          }
+        },
+        {
+          "line_index": 10,
+          "line_id": "P11",
+          "start_s": 52.0,
+          "end_s": 53.62,
+          "text": "Endlessness",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "airy female lead over ethereal wordless pad"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "airy female lead over wordless vocal pad"
+            }
+          }
+        },
+        {
+          "line_index": 11,
+          "line_id": "P12",
+          "start_s": 53.7,
+          "end_s": 56.54,
+          "text": "Sleep alone at night",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "double-tracked female lead with soft backing pad"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "layered breathy female lead over soft hummed pad"
+            }
+          }
+        },
+        {
+          "line_index": 12,
+          "line_id": "P13",
+          "start_s": 60.0,
+          "end_s": 61.88,
+          "text": "Waste your breath",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "breathy female lead over ambient wordless vocal loop"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "high airy female lead over ambient vocal pad"
+            }
+          }
+        },
+        {
+          "line_index": 13,
+          "line_id": "P14",
+          "start_s": 61.98,
+          "end_s": 64.6,
+          "text": "Learn to tread the line",
+          "provisional_label": "Disputed",
+          "evidence_tier": "dual_ai_blind_disagreed",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "not_sure",
+              "note": "clear Yaelle lead with brief lower vocal chop underneath"
+            },
+            "gemini_blind_chat2": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "high airy female lead joined by low male baritone octave on \"tread the line\""
+            }
+          },
+          "dispute_note": "Chat 1=Yaelle (not_sure) vs Chat 2=Both (sure)."
+        },
+        {
+          "line_index": 14,
+          "line_id": "P15",
+          "start_s": 64.74,
+          "end_s": 66.82,
+          "text": "I wanted to say",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "bare intimate female vocal matching P01"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "exposed breathy female solo"
+            }
+          }
+        },
+        {
+          "line_index": 15,
+          "line_id": "P16",
+          "start_s": 67.78,
+          "end_s": 70.85,
+          "text": "I missed you when you walked away",
+          "provisional_label": "Yaelle",
+          "evidence_tier": "dual_ai_blind_agreed_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "bare airy female vocal matching P02"
+            },
+            "gemini_blind_chat2": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "airy female solo flipping to head voice"
+            }
+          }
+        }
+      ]
+    },
+    "ear - Theorem": {
+      "line_count": 17,
+      "lines": [
+        {
+          "line_index": 0,
+          "line_id": "P01",
+          "start_s": 1.8,
+          "end_s": 4.38,
+          "text": "I have to figure out",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "dry close-mic low male baritone voice"
+            }
+          }
+        },
+        {
+          "line_index": 1,
+          "line_id": "P02",
+          "start_s": 5.78,
+          "end_s": 8.42,
+          "text": "How I'll get back by eleven",
+          "provisional_label": "Disputed",
+          "evidence_tier": "disputed_f0_conflict_pending_human_ear",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "clear conversational close-mic female voice"
+            }
+          },
+          "dispute_note": "Single AI pass labelled Yaelle solo, but measured F0 is 103-117 Hz (same baritone range as surrounding Jonah lines); held as Disputed until ear-checked."
+        },
+        {
+          "line_index": 2,
+          "line_id": "P03",
+          "start_s": 9.76,
+          "end_s": 12.58,
+          "text": "I've been in this before",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "warm breathy low male chest voice"
+            }
+          }
+        },
+        {
+          "line_index": 3,
+          "line_id": "P04",
+          "start_s": 13.76,
+          "end_s": 16.56,
+          "text": "I'll come around in a second",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "same intimate low male voice continuing from P03"
+            }
+          }
+        },
+        {
+          "line_index": 4,
+          "line_id": "P05",
+          "start_s": 17.66,
+          "end_s": 20.44,
+          "text": "A message played out loud",
+          "provisional_label": "Disputed",
+          "evidence_tier": "disputed_f0_conflict_pending_human_ear",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "bright close-mic solo female voice"
+            }
+          },
+          "dispute_note": "Single AI pass labelled Yaelle solo, but measured F0 is 103-117 Hz (same baritone range as surrounding Jonah lines); held as Disputed until ear-checked."
+        },
+        {
+          "line_index": 5,
+          "line_id": "P06",
+          "start_s": 21.68,
+          "end_s": 24.62,
+          "text": "I dropped my phone by the entrance",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "conversational low male chest vocal"
+            }
+          }
+        },
+        {
+          "line_index": 6,
+          "line_id": "P07",
+          "start_s": 25.78,
+          "end_s": 28.34,
+          "text": "I've seen this scene before",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "breathy intimate low male voice"
+            }
+          }
+        },
+        {
+          "line_index": 7,
+          "line_id": "P08",
+          "start_s": 29.76,
+          "end_s": 32.56,
+          "text": "If that's important to mention",
+          "provisional_label": "Disputed",
+          "evidence_tier": "disputed_f0_conflict_pending_human_ear",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Yaelle",
+              "confidence": "sure",
+              "note": "clear close-mic female vocal"
+            }
+          },
+          "dispute_note": "Single AI pass labelled Yaelle solo, but measured F0 is 103-117 Hz (same baritone range as surrounding Jonah lines); held as Disputed until ear-checked."
+        },
+        {
+          "line_index": 8,
+          "line_id": "P09",
+          "start_s": 33.76,
+          "end_s": 36.5,
+          "text": "I have to figure out",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "low double-tracked male chest voice"
+            }
+          }
+        },
+        {
+          "line_index": 9,
+          "line_id": "P10",
+          "start_s": 37.8,
+          "end_s": 40.48,
+          "text": "If that's you on the couch",
+          "provisional_label": "Jonah",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Jonah",
+              "confidence": "sure",
+              "note": "low male chest vocal on words with faint ooh pad behind end"
+            }
+          }
+        },
+        {
+          "line_index": 10,
+          "line_id": "P11",
+          "start_s": 41.82,
+          "end_s": 44.38,
+          "text": "This doesn't have to end",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "Yaelle bright upper octave entering over Jonah low male vocal"
+            }
+          }
+        },
+        {
+          "line_index": 11,
+          "line_id": "P12",
+          "start_s": 45.74,
+          "end_s": 48.24,
+          "text": "But I should leave right now",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "clear female upper octave and low male voice together"
+            }
+          }
+        },
+        {
+          "line_index": 12,
+          "line_id": "P13",
+          "start_s": 113.68,
+          "end_s": 116.14,
+          "text": "Just name a time and",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "Yaelle upper octave and Jonah lower octave singing together"
+            }
+          }
+        },
+        {
+          "line_index": 13,
+          "line_id": "P14",
+          "start_s": 116.75,
+          "end_s": 117.33,
+          "text": "Place your hands",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "not_sure",
+              "note": "brief window right at phrase gap within the octave duet"
+            }
+          }
+        },
+        {
+          "line_index": 14,
+          "line_id": "P15",
+          "start_s": 117.78,
+          "end_s": 120.36,
+          "text": "Upon my face",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "clear octave duet with female high and male low voices"
+            }
+          }
+        },
+        {
+          "line_index": 15,
+          "line_id": "P16",
+          "start_s": 121.7,
+          "end_s": 124.24,
+          "text": "I'll have you anyway",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "sure",
+              "note": "softer octave duet with Jonah low and airy Yaelle above"
+            }
+          }
+        },
+        {
+          "line_index": 16,
+          "line_id": "P17",
+          "start_s": 125.62,
+          "end_s": 128.22,
+          "text": "I'm worried I'll be late",
+          "provisional_label": "Both",
+          "evidence_tier": "single_ai_unverified_not_sure",
+          "references": {
+            "gemini_blind_chat1": {
+              "label": "Both",
+              "confidence": "not_sure",
+              "note": "Jonah low male voice with very faint airy female upper octave"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
