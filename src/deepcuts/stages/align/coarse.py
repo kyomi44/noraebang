@@ -27,7 +27,7 @@ from pathlib import Path
 
 from deepcuts.models import Line
 from deepcuts.stages.align.islands import Island
-from deepcuts.stages.align.matching import normalize_melisma_word
+from deepcuts.stages.align.matching import is_nonlexical_word, normalize_melisma_word
 from deepcuts.text import is_alignable
 
 log = logging.getLogger(__name__)
@@ -283,6 +283,26 @@ def estimate_lrc_island_offset(
     return round(best_shift, 3)
 
 
+def anchors_for_island_offset(lines: list[Line]) -> list[float]:
+    """Return line anchors for global VAD-island offset estimation.
+
+    Speech-trained neural VAD (`silero_vad`) routinely misses pure non-lexical singing melismas
+    (`"Ooh, ooh"`, `"Ah, ooh"`, `"Mmm"`). When `>= 3` anchored lines contain lexical words,
+    estimate the global LRC offset from lexical anchors only so wordless ad-libs never shift
+    the entire track's sung lyrics off their verified islands.
+    """
+    lex_anchors = [
+        float(ln.anchor)
+        for ln in lines
+        if ln.anchor is not None
+        and ln.words
+        and not all(is_nonlexical_word(w.text) for w in ln.words)
+    ]
+    if len(lex_anchors) >= 3:
+        return lex_anchors
+    return [float(ln.anchor) for ln in lines if ln.anchor is not None]
+
+
 def match_lines_to_islands(
     lines: list[Line],
     islands: list[Island],
@@ -377,19 +397,19 @@ def _match_with_asr(
     if lock_offset and all(line.anchor is not None for line in lines):
         lrc_offset = 0.0
     else:
-        if anchor_deltas:
+        anchored_line_cnt = sum(1 for ln in lines if ln.anchor is not None)
+        min_asr_agree = min(3, max(1, anchored_line_cnt))
+        if len(anchor_deltas) >= min_asr_agree:
             raw_med = float(statistics.median(anchor_deltas))
             agree = sum(1 for d in anchor_deltas if abs(d - raw_med) <= 0.75)
             lrc_offset = (
-                round(raw_med, 3)
-                if (abs(raw_med) >= 0.55 and agree >= min(3, len(anchor_deltas)))
-                else 0.0
+                round(raw_med, 3) if (abs(raw_med) >= 0.55 and agree >= min_asr_agree) else 0.0
             )
         else:
             lrc_offset = None
         if lrc_offset is None and islands and all(line.anchor is not None for line in lines):
             lrc_offset = round(
-                estimate_lrc_island_offset([float(line.anchor) for line in lines], islands),  # type: ignore[arg-type]
+                estimate_lrc_island_offset(anchors_for_island_offset(lines), islands),
                 3,
             )
 
@@ -554,7 +574,11 @@ def _match_without_asr(
     has_anchors = all(line.anchor is not None for line in lines)
     if has_anchors:
         anchors = [float(line.anchor) for line in lines]  # type: ignore[arg-type]
-        offset = 0.0 if lock_offset else estimate_lrc_island_offset(anchors, islands)
+        offset = (
+            0.0
+            if lock_offset
+            else estimate_lrc_island_offset(anchors_for_island_offset(lines), islands)
+        )
         shifted = [a + offset for a in anchors]
         out: list[LineMatch] = []
         max_line_span = 20.0

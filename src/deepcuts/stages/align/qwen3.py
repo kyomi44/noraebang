@@ -21,8 +21,8 @@ from deepcuts.errors import MissingExtra
 from deepcuts.models import Line, Word
 from deepcuts.stages.align.coarse import (
     AlignmentChunk,
+    anchors_for_island_offset,
     build_silent_stanza_chunks,
-    estimate_lrc_island_offset,
     group_into_chunks,
     match_lines_to_islands,
     transcribe_islands,
@@ -272,12 +272,14 @@ def _anchors_verified(lines: list[Line], islands: list[Island]) -> bool:
     vocal islands (allowing 1-2 short ad-lib lines like `Yeah` / `(That's what's up)` without
     throwing away verified LRC anchors for the entire song).
     """
+    from deepcuts.stages.align.coarse import estimate_lrc_island_offset
+
     if not lines or not islands or not all(line.anchor is not None for line in lines):
         return False
     anchors = [float(line.anchor) for line in lines]  # type: ignore[arg-type]
     if any(b < a - 0.05 for a, b in zip(anchors, anchors[1:], strict=False)):
         return False
-    offset = estimate_lrc_island_offset(anchors, islands)
+    offset = estimate_lrc_island_offset(anchors_for_island_offset(lines), islands)
     core_dists: list[float] = []
     for line, a in zip(lines, anchors, strict=True):
         is_adlib = len(line.words) <= 1 or all(is_nonlexical_word(w.text) for w in line.words)
