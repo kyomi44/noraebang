@@ -68,6 +68,11 @@ hf_token_env = "HF_TOKEN"
 num_speakers = 2
 both_ratio = 0.35        # 2nd singer covering >= 35% of a line -> "AB"
 
+[singer_attribution]      # who sings each line: a background file only, never timing or the player
+enabled = false
+backend = "auto"         # "auto" | "acoustic_spectral_viterbi_v1" | "voice_id_v1:eres2net" | ...
+allow_noncommercial = false  # true = "auto" may use the best model (voicepalette, CC BY-NC 4.0)
+
 [render]
 video = true
 width = 1920

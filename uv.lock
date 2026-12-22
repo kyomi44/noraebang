@@ -941,6 +941,8 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pydantic" },
     { name = "rich" },
     { name = "typer" },
@@ -988,6 +990,10 @@ separate = [
     { name = "audio-separator", extra = ["cpu"] },
     { name = "audioread" },
 ]
+singers = [
+    { name = "onnxruntime" },
+    { name = "swift-f0" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -998,6 +1004,8 @@ requires-dist = [
     { name = "faster-whisper", marker = "extra == 'align-qwen'", specifier = ">=1.1" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "modal", marker = "extra == 'modal'", specifier = ">=1.0" },
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "onnxruntime", marker = "extra == 'singers'", specifier = ">=1.17" },
     { name = "pyannote-audio", marker = "extra == 'diarize'", specifier = ">=4.0" },
     { name = "pydantic", specifier = ">=2.6" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
@@ -1007,13 +1015,14 @@ requires-dist = [
     { name = "silero-vad", marker = "extra == 'align-qwen'", specifier = ">=5.1" },
     { name = "swift-f0", marker = "extra == 'align-qwen'", specifier = ">=0.1" },
     { name = "swift-f0", marker = "extra == 'dev'", specifier = ">=0.3.0" },
+    { name = "swift-f0", marker = "extra == 'singers'", specifier = ">=0.3.0" },
     { name = "syncedlyrics", marker = "extra == 'lyrics'", specifier = ">=1.0" },
     { name = "torch", marker = "extra == 'align'", specifier = ">=2.3" },
     { name = "torch", marker = "extra == 'align-qwen'", specifier = ">=2.3" },
     { name = "typer", specifier = ">=0.12" },
     { name = "yt-dlp", marker = "extra == 'download'" },
 ]
-provides-extras = ["separate", "align", "align-qwen", "diarize", "download", "modal", "lyrics", "all", "dev"]
+provides-extras = ["separate", "align", "align-qwen", "singers", "diarize", "download", "modal", "lyrics", "all", "dev"]
 
 [[package]]
 name = "defusedxml"

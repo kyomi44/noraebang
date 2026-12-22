@@ -456,16 +456,23 @@ def test_real_cameron_winter_controls_and_confirmed_ear_anchors(tmp_path: Path) 
             assert all(ln.confidence == "not_sure" for ln in attr_ctrl.lines)
 
     # 2. Pipeline.attribute_singers() (per-song default) passes roster + anchors across ear songs
+    # In a linked copy: always this code's own result, never a sidecar saved earlier by another backend,
+    # and nothing is written into the real library.
+    library = tmp_path / "library"
+    for s_name in sorted(cdoc["songs"]):
+        (library / s_name).mkdir(parents=True)
+        for item in ("alignment.json", "meta.json", "stems"):
+            (library / s_name / item).symlink_to(LOCAL_LIBRARY / s_name / item)
     cfg = with_overrides(
         Config(),
-        library=LOCAL_LIBRARY,
-        **{"singer_attribution.enabled": True},
+        library=library,
+        **{"singer_attribution.enabled": True, "singer_attribution.non_blocking": False},
     )
     pipe = Pipeline(cfg)
     ear_sidecars = {}
     for s_name in sorted(cdoc["songs"]):
-        sd_ear = SongDir(LOCAL_LIBRARY / s_name)
-        assert sd_ear.singer_attribution_path.exists() or pipe.attribute_singers(sd_ear) is not None
+        sd_ear = SongDir(library / s_name)
+        assert pipe.attribute_singers(sd_ear) is not None
         ear_sidecars[s_name] = sd_ear.load_singer_attribution()
         assert ear_sidecars[s_name].diagnosis.is_likely_multi_singer is True
 

@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 from deepcuts.models import Alignment, Line, SongMeta, StemSet
 from deepcuts.stages.align.islands import _load_mono_16k, _swift_f0_track
 
-SingerLabel = Literal["A", "B", "Both", "Other", "Unsure"]
+SingerLabel = Literal["A", "B", "C", "D", "Both", "Other", "Unsure"]
 ConfidenceTier = Literal["sure", "not_sure"]
 
 _SR_16K = 16000
@@ -47,8 +47,12 @@ _TRACT_DIM_SCALES = np.array(
 
 
 def compute_singer_attribution_code_sha256() -> str:
-    """Deterministic SHA-256 of ``singer_attribution.py`` for sidecar provenance."""
-    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    """Deterministic SHA-256 of the singer-attribution code for sidecar provenance."""
+    here = Path(__file__)
+    h = hashlib.sha256()
+    for f in (here.name, "voiceprint.py", "singer_id.py", "voice_sidecar.py"):
+        h.update((here.parent / f).read_bytes())
+    return h.hexdigest()
 
 
 def _sha256_head(path: Path | None, max_bytes: int = 2 * 1024 * 1024) -> str:
@@ -121,6 +125,10 @@ class LineAcousticVoiceEvidence(BaseModel):
     octave_harmony_ratio: float = 0.0
     pedal_lock_score: float = 0.0
     tract_axis_projection: float | None = None
+    voice_margin: float | None = None
+    """How much closer the line is to this voice than to the next one (cosine; `voice_id_v1`)."""
+    sung_together: float | None = None
+    """How far lead and backing move together in loudness (1 = the same words at the same time)."""
 
 
 class LineSingerAttribution(BaseModel):
@@ -131,6 +139,8 @@ class LineSingerAttribution(BaseModel):
     text: str
     predicted_label: SingerLabel
     predicted_singer_name: str | None = None
+    also_heard: str | None = None
+    """A different singer in the backing behind the main one (not singing the line with them)."""
     confidence: ConfidenceTier
     posterior_prob: float
     reason: str
@@ -217,7 +227,22 @@ def register_singer_encoder(
     _ENCODER_REGISTRY[name] = (factory, spec)
 
 
+def resolve_singer_backend(backend_id: str, allow_noncommercial: bool = False) -> str:
+    """``auto`` = the singing-voice model when installed *and permitted*, else the acoustic baseline."""
+    if backend_id != "auto" and backend_id.partition(":")[0] != "voice_id_v1":
+        return backend_id
+    from deepcuts.voice_sidecar import resolve_voice_backend
+
+    return resolve_voice_backend(backend_id, allow_noncommercial) or "acoustic_spectral_viterbi_v1"
+
+
 def get_encoder_thresholds(backend_id: str) -> EncoderThresholdSpec:
+    if backend_id == "auto":
+        backend_id = "acoustic_spectral_viterbi_v1"
+    if (
+        backend_id.partition(":")[0] == "voice_id_v1"
+    ):  # tuned in singer_id.TUNING, not by these thresholds
+        return EncoderThresholdSpec(unanchored_multi_singer_allowed=True)
     if backend_id == "acoustic_spectral_viterbi_v1":
         return _DEFAULT_ACOUSTIC_THRESHOLDS
     if backend_id in _ENCODER_REGISTRY:
@@ -226,13 +251,13 @@ def get_encoder_thresholds(backend_id: str) -> EncoderThresholdSpec:
 
 
 def list_registered_singer_encoders() -> list[str]:
-    return sorted({"acoustic_spectral_viterbi_v1", *_ENCODER_REGISTRY.keys()})
+    return sorted({"acoustic_spectral_viterbi_v1", "voice_id_v1", *_ENCODER_REGISTRY.keys()})
 
 
 def load_artist_roster_and_anchors(
     artist: str,
     rosters_path: Path | None,
-) -> tuple[list[dict[str, str]], dict[str, dict[int, Literal["A", "B"]]]]:
+) -> tuple[list[dict[str, str]], dict[str, dict[int, str]]]:
     """Load human-confirmed singer roster and 0-based anchor line map for ``artist``."""
     if rosters_path is None or not rosters_path.exists():
         return ([], {})
@@ -249,15 +274,15 @@ def load_artist_roster_and_anchors(
             for s in (entry.get("singers") or [])
             if isinstance(s, dict) and "id" in s and "name" in s
         ]
-        anchors_by_song: dict[str, dict[int, Literal["A", "B"]]] = {}
+        anchors_by_song: dict[str, dict[int, str]] = {}
         for anc in entry.get("anchors") or []:
             if not isinstance(anc, dict) or not anc.get("song"):
                 continue
             s_key = str(anc["song"])
-            line_map: dict[int, Literal["A", "B"]] = {}
+            line_map: dict[int, str] = {}
             for one_based_str, role_ab in (anc.get("lines") or {}).items():
                 idx0 = int(one_based_str) - 1
-                if idx0 >= 0 and role_ab in ("A", "B"):
+                if idx0 >= 0 and role_ab in ("A", "B", "C", "D"):
                     line_map[idx0] = role_ab
             if line_map:
                 anchors_by_song[s_key] = line_map
@@ -847,15 +872,39 @@ def compute_song_singer_attribution(
     alignment: Alignment,
     stems: StemSet,
     backend_id: str = "acoustic_spectral_viterbi_v1",
+    allow_noncommercial: bool = False,
     sibling_songs: list[tuple[str, Alignment, StemSet]] | None = None,
     roster: list[dict[str, str]] | None = None,
-    anchor_lines: dict[int, Literal["A", "B"]] | None = None,
-    sibling_anchor_lines: dict[str, dict[int, Literal["A", "B"]]] | None = None,
+    anchor_lines: dict[int, str] | None = None,
+    sibling_anchor_lines: dict[str, dict[int, str]] | None = None,
     existing_references: dict[int, dict[str, dict[str, Any]]] | None = None,
     thresholds_override: EncoderThresholdSpec | None = None,
     stickiness: float = 0.38,
 ) -> SongSingerAttribution:
     """Compute line-level singer attribution sidecar without mutating any alignment or UI file."""
+    backend_id = resolve_singer_backend(backend_id, allow_noncommercial)
+    if backend_id.partition(":")[0] == "voice_id_v1":
+        from deepcuts.voice_sidecar import attribute_by_voice
+
+        return attribute_by_voice(
+            backend_id=backend_id,
+            song_name=song_name,
+            meta=meta,
+            alignment=alignment,
+            stems=stems,
+            siblings=[s for s in sibling_songs or [] if s[0] != song_name and s[2].vocals.exists()],
+            roster=roster or [],
+            anchor_lines=anchor_lines or {},
+            sibling_anchor_lines=sibling_anchor_lines or {},
+            existing_references=existing_references or {},
+        )
+    # The acoustic baseline only knows two singers.
+    anchor_lines = {i: c for i, c in (anchor_lines or {}).items() if c in ("A", "B")} or None
+    sibling_anchor_lines = {
+        n: kept
+        for n, m in (sibling_anchor_lines or {}).items()
+        if (kept := {i: c for i, c in m.items() if c in ("A", "B")})
+    } or None
     encoder: SingerEmbeddingEncoder
     if backend_id == "acoustic_spectral_viterbi_v1":
         encoder = CepstralVocalTractEncoder()

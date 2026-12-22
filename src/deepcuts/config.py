@@ -219,8 +219,12 @@ class SingerAttributionConfig(BaseModel):
     """Opt-in background generation of `singer_attribution.json` after alignment (off by default)."""
     non_blocking: bool = True
     """Never fail `align`, `make`, or `freeze` if optional singer-attribution extraction errors."""
-    backend: str = "acoustic_spectral_viterbi_v1"
-    """Pluggable encoder ID (thresholds are configured per-encoder via EncoderThresholdSpec)."""
+    backend: str = "auto"
+    """'auto' = the singing-voice model when it is installed in ~/.cache/deepcuts/voice-models and
+    `allow_noncommercial` is set, else 'acoustic_spectral_viterbi_v1'. 'voice_id_v1:<model>' asks for
+    one voice model (voicepalette, eres2net, campplus). Or any registered encoder ID."""
+    allow_noncommercial: bool = False
+    """Permit voice models whose weights are licensed for non-commercial use only (CC BY-NC 4.0)."""
     rosters_path: Path = Path("evals/singer_rosters.json")
     """Human-confirmed artist singer rosters and anchor lines (relative to repo root or absolute)."""
     catalog_link: bool = False

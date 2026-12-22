@@ -12,6 +12,7 @@ dependencies = [
   "rich>=13",
   "pydantic>=2.6",
   "httpx>=0.27",
+  "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
@@ -34,6 +35,8 @@ align-qwen = [
   "swift-f0>=0.1",
   "faster-whisper>=1.1",
 ]
+# Who sings each line, from voice fingerprints (model files are installed separately; see config.py).
+singers = ["onnxruntime>=1.17", "swift-f0>=0.3.0"]
 # Duet / call-and-response singer detection (experimental on singing).
 diarize = ["pyannote.audio>=4.0"]
 # Pull audio from a URL (Bandcamp, YouTube, SoundCloud...).

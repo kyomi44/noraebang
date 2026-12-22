@@ -1466,6 +1466,13 @@ def singers(
             help="Pool voiceprints across sibling artist tracks (per-song by default).",
         ),
     ] = None,
+    allow_noncommercial: Annotated[
+        bool | None,
+        typer.Option(
+            "--allow-noncommercial/--no-allow-noncommercial",
+            help="Permit voice models licensed for non-commercial use only (off by default).",
+        ),
+    ] = None,
     benchmark: Annotated[
         bool,
         typer.Option(
@@ -1485,8 +1492,11 @@ def singers(
             "singer_attribution.backend": backend,
             "singer_attribution.non_blocking": False,
             "singer_attribution.catalog_link": catalog_link,
+            "singer_attribution.allow_noncommercial": allow_noncommercial,
         },
     )
+    # Asking for a different method must not show what another one saved earlier.
+    update = refresh or backend is not None or allow_noncommercial is not None
     pipe = Pipeline(cfg, force=("singers",) if refresh else ())
 
     if benchmark:
@@ -1507,7 +1517,7 @@ def singers(
         sidecars = {}
         for s_name in sorted(cdoc["songs"]):
             sd = _song(s_name, cfg)
-            if refresh or not sd.singer_attribution_path.exists():
+            if update or not sd.singer_attribution_path.exists():
                 pipe.attribute_singers(sd)
             sidecars[s_name] = sd.load_singer_attribution()
         solo_sc = {}
@@ -1519,6 +1529,7 @@ def singers(
                 alignment=sd_c.load_alignment(),
                 stems=sd_c.load_stems(),
                 backend_id=cfg.singer_attribution.backend,
+                allow_noncommercial=cfg.singer_attribution.allow_noncommercial,
                 stickiness=cfg.singer_attribution.stickiness,
             )
         report = evaluate_against_provisional_corpus(corpus_p, sidecars, solo_sc)
@@ -1547,7 +1558,7 @@ def singers(
 
     payloads = []
     for sd in targets:
-        if refresh or not sd.singer_attribution_path.exists():
+        if update or not sd.singer_attribution_path.exists():
             pipe.attribute_singers(sd)
         if not sd.singer_attribution_path.exists():
             raise DeepcutsError(f"No singer_attribution.json available for {sd.name!r}")
@@ -1579,6 +1590,8 @@ def singers(
                 else "-"
             )
             pred_str = ln.predicted_singer_name or ln.predicted_label
+            if ln.also_heard:
+                pred_str += f" (+{ln.also_heard} behind)"
             f0_str = f"{ln.evidence.f0_median_hz:.0f}" if ln.evidence.f0_median_hz else "-"
             p_str = (
                 f"{ln.evidence.tract_axis_projection:+.2f}"

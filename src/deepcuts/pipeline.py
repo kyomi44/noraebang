@@ -1321,6 +1321,7 @@ class Pipeline:
                 get_encoder_thresholds,
                 load_artist_roster_and_anchors,
                 load_existing_references,
+                resolve_singer_backend,
             )
 
             stems = stems or (song.load_stems() if song.stems_path.exists() else None)
@@ -1389,7 +1390,13 @@ class Pipeline:
                         continue
 
             siblings = list(siblings_by_name.values())
-            tspec = get_encoder_thresholds(scfg.backend)
+            backend = resolve_singer_backend(scfg.backend, scfg.allow_noncommercial)
+            tspec = get_encoder_thresholds(backend)
+            voice_weights = None
+            if backend.partition(":")[0] == "voice_id_v1":
+                from deepcuts.voice_sidecar import installed_fingerprint
+
+                voice_weights = installed_fingerprint(backend)
 
             fp_inputs: list[Path | None] = [
                 stems.vocals,
@@ -1401,6 +1408,8 @@ class Pipeline:
             params = {
                 "cfg": scfg.model_dump(mode="json"),
                 "thresholds": tspec.model_dump(mode="json"),
+                "backend": backend,
+                "voice_weights": voice_weights,
                 "code_sha256": compute_singer_attribution_code_sha256(),
                 "siblings": [s[0] for s in siblings],
             }
@@ -1420,7 +1429,8 @@ class Pipeline:
                     meta=meta,
                     alignment=aln.model_copy(deep=True),
                     stems=stems,
-                    backend_id=scfg.backend,
+                    backend_id=backend,
+                    allow_noncommercial=scfg.allow_noncommercial,
                     sibling_songs=siblings,
                     roster=roster or None,
                     anchor_lines=anchor_lines,
