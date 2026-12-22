@@ -24,10 +24,12 @@ import numpy as np
 
 from deepcuts.config import Config
 from deepcuts.errors import DeepcutsError
+from deepcuts.models import compute_alignment_timing_sha256
 from deepcuts.preflight import (
     PreflightSongReport,
     alignment_from_room_doc,
     discover_sealed_songs,
+    run_registry_preflight,
     run_room_json_preflight,
 )
 from deepcuts.stages.render import export_studio_room_json, prepared_lines
@@ -120,7 +122,18 @@ def build_publishable_room_json(
             "label": "Official",
             "lines": off_lines,
         }
-    room_doc["versions"] = versions
+    versions_out: dict[str, Any] = {}
+    for v_key, v_val in versions.items():
+        if not isinstance(v_val, dict):
+            continue
+        v_copy = dict(v_val)
+        if isinstance(v_copy.get("lines"), list) and bool(
+            (room_doc.get("meta") or {}).get("ear_verified")  # type: ignore[union-attr]
+        ):
+            v_aln = alignment_from_room_doc({"versions": {v_key: v_copy}}, version_key=v_key)
+            v_copy["ear_verified_timing_sha256"] = v_aln.current_timing_sha256()
+        versions_out[v_key] = v_copy
+    room_doc["versions"] = versions_out
 
     if song.stems_path.exists():
         stems = song.load_stems()
@@ -258,6 +271,8 @@ def sync_live_room_to_library(
     )
     primary_aln.non_vocal_spans = prev_non_vocal
     primary_aln.lrc_offset = prev_lrc_offset
+    if is_ev:
+        primary_aln.stamp_ear_verified()
     song.save_alignment(primary_aln)
 
     synced_official = False
@@ -268,6 +283,8 @@ def sync_live_room_to_library(
             ear_verified_override=True if is_ev else None,
         )
         off_aln.non_vocal_spans = prev_non_vocal
+        if is_ev:
+            off_aln.stamp_ear_verified()
         (song.root / "alignment.official.json").write_text(
             off_aln.model_dump_json(indent=2, exclude_none=True) + "\n",
             encoding="utf-8",
@@ -302,9 +319,153 @@ def sync_live_room_to_library(
         "song": song.name,
         "slug": slug,
         "ear_verified": primary_aln.ear_verified,
+        "ear_verified_timing_sha256": primary_aln.ear_verified_timing_sha256,
         "lines": len(primary_aln.lines),
         "words": sum(len(ln.words) for ln in primary_aln.lines),
         "synced_official": synced_official,
         "lyrics_updated": lyrics_updated,
         "backups_created": backups_created,
+    }
+
+
+def _room_version_timing_hashes(room_doc: dict[str, Any]) -> dict[str, str]:
+    """Return `{version_key: canonical_timing_sha256}` across all versions (and primary `lines`)."""
+    hashes: dict[str, str] = {}
+    versions = room_doc.get("versions")
+    if isinstance(versions, dict) and versions:
+        for vk in sorted(versions.keys()):
+            aln_v = alignment_from_room_doc(
+                room_doc, version_key=str(vk), ear_verified_override=False
+            )
+            hashes[str(vk)] = compute_alignment_timing_sha256(aln_v.lines)
+    if isinstance(room_doc.get("lines"), list):
+        aln_top = alignment_from_room_doc(room_doc, version_key=None, ear_verified_override=False)
+        hashes["__lines__"] = compute_alignment_timing_sha256(aln_top.lines)
+    return hashes
+
+
+def verify_registry_deploy_guard(
+    registry_root: Path,
+    *,
+    baseline_registry_root: Path | None = None,
+    library_root: Path | None = None,
+    allow_overwrite_ear_verified: bool = False,
+    min_uncovered_gap_s: float = 2.3,
+    evals_root: Path | None = None,
+) -> dict[str, Any]:
+    """Pre-deploy gate for `no-rae-web/scripts/deploy.sh`:
+
+    1. Verifies no outgoing room has a stale/mismatched `ear_verified_timing_sha256`.
+    2. When `baseline_registry_root` (e.g. live S3 `registry/` snapshot) is provided, verifies no
+       baseline `ear_verified` room was deleted, downgraded, or had any word timing mutated without
+       `allow_overwrite_ear_verified=True`.
+    3. Runs `run_registry_preflight` across all room JSONs in `registry_root` and raises `DeepcutsError`
+       if any room reports `FAIL`.
+    """
+    tracks_p = registry_root / "tracks.json"
+    if not tracks_p.exists():
+        raise DeepcutsError(f"Registry tracks.json not found: {tracks_p}")
+    tracks_doc = json.loads(tracks_p.read_text(encoding="utf-8"))
+    tracks = tracks_doc.get("tracks") if isinstance(tracks_doc, dict) else None
+    if not isinstance(tracks, list):
+        raise DeepcutsError(f"Invalid tracks.json format in {tracks_p}")
+
+    # 1. Check stale ear_verified_timing_sha256 inside outgoing rooms
+    stale_hash_violations: list[str] = []
+    for t in tracks:
+        if not isinstance(t, dict):
+            continue
+        slug = str(t.get("slug") or "").strip()
+        rp = registry_root / "rooms" / f"{slug}.json"
+        if not rp.exists():
+            continue
+        rdoc = json.loads(rp.read_text(encoding="utf-8"))
+        rmeta = rdoc.get("meta") if isinstance(rdoc, dict) else None
+        if (
+            isinstance(rmeta, dict)
+            and bool(rmeta.get("ear_verified"))
+            and isinstance(rmeta.get("ear_verified_timing_sha256"), str)
+        ):
+            def_ver = str(rdoc.get("default_lyrics_version") or "transcribed")
+            v_dict = rdoc.get("versions") if isinstance(rdoc.get("versions"), dict) else {}
+            p_vkey = def_ver if def_ver in v_dict else None
+            raw_aln = alignment_from_room_doc(rdoc, version_key=p_vkey, ear_verified_override=False)
+            if rmeta["ear_verified_timing_sha256"] != raw_aln.current_timing_sha256():
+                stale_hash_violations.append(
+                    f"{slug}: meta.ear_verified=true does not match ear_verified_timing_sha256"
+                )
+    if stale_hash_violations:
+        raise DeepcutsError(
+            "Deploy blocked by stale ear_verified timing hash(es): "
+            + "; ".join(stale_hash_violations)
+        )
+
+    # 2. Ear-verified overwrite guard against baseline (live S3) registry
+    ev_overwrite_violations: list[str] = []
+    if baseline_registry_root is not None and (baseline_registry_root / "tracks.json").exists():
+        base_tdoc = json.loads((baseline_registry_root / "tracks.json").read_text(encoding="utf-8"))
+        out_by_slug = {
+            str(t.get("slug")): t for t in tracks if isinstance(t, dict) and t.get("slug")
+        }
+        for bt in base_tdoc.get("tracks") or []:
+            if not isinstance(bt, dict) or not bt.get("slug"):
+                continue
+            slug = str(bt["slug"])
+            is_ev, ev_reason = is_live_room_ear_verified(slug, baseline_registry_root)
+            if not is_ev:
+                continue
+            base_rp = baseline_registry_root / "rooms" / f"{slug}.json"
+            out_rp = registry_root / "rooms" / f"{slug}.json"
+            if slug not in out_by_slug or not out_rp.exists():
+                if not allow_overwrite_ear_verified:
+                    ev_overwrite_violations.append(
+                        f"{slug}: ear-verified live room missing in outgoing registry ({ev_reason})"
+                    )
+                continue
+            if base_rp.exists() and not allow_overwrite_ear_verified:
+                base_rdoc = json.loads(base_rp.read_text(encoding="utf-8"))
+                out_rdoc = json.loads(out_rp.read_text(encoding="utf-8"))
+                base_hashes = _room_version_timing_hashes(base_rdoc)
+                out_hashes = _room_version_timing_hashes(out_rdoc)
+                if base_hashes != out_hashes:
+                    ev_overwrite_violations.append(
+                        f"{slug}: outgoing word timings differ from ear-verified live room ({ev_reason})"
+                    )
+                out_ev, _ = is_live_room_ear_verified(slug, registry_root)
+                if not out_ev:
+                    ev_overwrite_violations.append(
+                        f"{slug}: ear_verified flag dropped on ear-verified live room ({ev_reason})"
+                    )
+    if ev_overwrite_violations:
+        raise DeepcutsError(
+            "Deploy blocked by ear-verified room protection: "
+            + "; ".join(ev_overwrite_violations)
+            + " (pass ALLOW_OVERWRITE_EAR_VERIFIED=1 / --force-ear-verified to override explicitly)."
+        )
+
+    # 3. Full room-JSON preflight across outgoing registry
+    preflight_payload = run_registry_preflight(
+        registry_root,
+        library_root=library_root,
+        include_sealed=False,
+        min_uncovered_gap_s=min_uncovered_gap_s,
+        evals_root=evals_root,
+    )
+    if int(preflight_payload["summary"]["fail"]) > 0:
+        failed_details: list[str] = []
+        for s_row in preflight_payload["songs"]:
+            if s_row["status"] == "fail":
+                fails = [i["detail"] for i in s_row["issues"] if i["severity"] == "fail"]
+                failed_details.append(f"{s_row['song']} ({'; '.join(fails)})")
+        raise DeepcutsError(
+            f"Deploy blocked by room-JSON preflight ({preflight_payload['summary']['fail']} FAIL): "
+            + " | ".join(failed_details)
+        )
+
+    return {
+        "ok": True,
+        "registry_root": str(registry_root),
+        "baseline_checked": baseline_registry_root is not None
+        and (baseline_registry_root / "tracks.json").exists(),
+        "preflight": preflight_payload,
     }

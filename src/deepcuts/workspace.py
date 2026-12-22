@@ -113,7 +113,28 @@ class SongDir:
         return Alignment.model_validate_json(self.alignment_path.read_text())
 
     def save_alignment(self, alignment: Alignment) -> None:
-        self.alignment_path.write_text(alignment.model_dump_json(indent=2, exclude_none=True))
+        to_save = alignment.model_copy(deep=True)
+        new_sha = to_save.current_timing_sha256()
+        if to_save.ear_verified:
+            if (
+                to_save.ear_verified_timing_sha256 is not None
+                and to_save.ear_verified_timing_sha256 != new_sha
+            ):
+                to_save.clear_ear_verified()
+            elif self.alignment_path.exists() and to_save.ear_verified_timing_sha256 != new_sha:
+                try:
+                    existing_raw = Alignment.model_validate_json(self.alignment_path.read_text())
+                    if existing_raw.current_timing_sha256() != new_sha:
+                        to_save.clear_ear_verified()
+                    else:
+                        to_save.ear_verified_timing_sha256 = new_sha
+                except Exception:
+                    to_save.clear_ear_verified()
+            else:
+                to_save.ear_verified_timing_sha256 = new_sha
+        else:
+            to_save.ear_verified_timing_sha256 = None
+        self.alignment_path.write_text(to_save.model_dump_json(indent=2, exclude_none=True))
 
     def load_overrides(self) -> Overrides:
         if self.overrides_path.exists():

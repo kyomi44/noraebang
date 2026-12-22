@@ -5,6 +5,10 @@ All times are seconds on the timeline of the song's ingested ``audio.wav``.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
@@ -140,6 +144,36 @@ class StemSet(BaseModel):
     models: list[str] = Field(default_factory=list)
 
 
+def compute_alignment_timing_sha256(lines: list[Line]) -> str:
+    """Compute a domain-decoupled canonical SHA-256 over word texts and `[start, end]` timestamps.
+
+    Strictly invariant to editorial `role`, `audio_route`, `singer`, `acoustic_lane`, `provenance`,
+    `review_*`, and `curve` metadata, while changing deterministically whenever any word's text,
+    count, `start`, or `end` (rounded to 1 ms) is modified.
+    """
+    canonical = [
+        [
+            [
+                str(w.text),
+                (
+                    round(float(w.start), 3)
+                    if (w.start is not None and math.isfinite(float(w.start)))
+                    else None
+                ),
+                (
+                    round(float(w.end), 3)
+                    if (w.end is not None and math.isfinite(float(w.end)))
+                    else None
+                ),
+            ]
+            for w in ln.words
+        ]
+        for ln in lines
+    ]
+    payload = json.dumps(canonical, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
 class Alignment(BaseModel):
     lines: list[Line]
     aligner: str
@@ -157,6 +191,8 @@ class Alignment(BaseModel):
     """True once a human has audited and locked this alignment version by ear."""
     ear_verified_at: str | None = None
     """ISO date (YYYY-MM-DD) when this alignment version was ear-verified and locked."""
+    ear_verified_timing_sha256: str | None = None
+    """Canonical SHA-256 of the verified word texts + `[start, end]` timestamps; mismatch clears `ear_verified`."""
 
     @model_validator(mode="before")
     @classmethod
@@ -169,6 +205,67 @@ class Alignment(BaseModel):
             data = dict(data)
             data["ear_verified_at"] = data["ear_verified_date"]
         return data
+
+    @model_validator(mode="after")
+    def _invalidate_stale_ear_verified_hash(self) -> Alignment:
+        if not self.ear_verified:
+            self.ear_verified_timing_sha256 = None
+            return self
+        if (
+            self.ear_verified_timing_sha256 is not None
+            and self.ear_verified_timing_sha256 != self.current_timing_sha256()
+        ):
+            self.clear_ear_verified()
+        return self
+
+    def current_timing_sha256(self) -> str:
+        return compute_alignment_timing_sha256(self.lines)
+
+    def has_verified_timing_hash(self) -> bool:
+        return bool(
+            self.ear_verified
+            and isinstance(self.ear_verified_timing_sha256, str)
+            and self.ear_verified_timing_sha256 == self.current_timing_sha256()
+        )
+
+    def stamp_ear_verified(self, *, at: str | None = None) -> Alignment:
+        """Explicitly mark the current word timings as ear-verified and bind `ear_verified_timing_sha256`."""
+        self.ear_verified = True
+        if at is not None:
+            self.ear_verified_at = at
+        self.ear_verified_timing_sha256 = self.current_timing_sha256()
+        return self
+
+    def clear_ear_verified(self) -> Alignment:
+        """Clear `ear_verified`, `ear_verified_at`, and `ear_verified_timing_sha256`."""
+        self.ear_verified = False
+        self.ear_verified_at = None
+        self.ear_verified_timing_sha256 = None
+        return self
+
+    def model_copy(
+        self,
+        *,
+        update: Mapping[str, Any] | None = None,
+        deep: bool = False,
+    ) -> Alignment:
+        old_sha = self.ear_verified_timing_sha256 or self.current_timing_sha256()
+        copied = super().model_copy(update=dict(update) if update is not None else None, deep=deep)
+        if copied.ear_verified:
+            new_sha = copied.current_timing_sha256()
+            explicit_restamp = bool(
+                update is not None
+                and update.get("ear_verified") is True
+                and update.get("ear_verified_timing_sha256") == new_sha
+            )
+            if (new_sha != old_sha and not explicit_restamp) or (
+                copied.ear_verified_timing_sha256 is not None
+                and copied.ear_verified_timing_sha256 != new_sha
+            ):
+                copied.clear_ear_verified()
+        else:
+            copied.ear_verified_timing_sha256 = None
+        return copied
 
 
 class Overrides(BaseModel):

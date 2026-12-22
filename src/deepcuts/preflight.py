@@ -40,7 +40,7 @@ from deepcuts.evals import (
     check_uncovered_vocals,
     load_holdout_songs,
 )
-from deepcuts.models import Alignment, Line, Word
+from deepcuts.models import Alignment, Line, Word, compute_alignment_timing_sha256
 from deepcuts.stages.align.coarse import estimate_lrc_island_offset
 from deepcuts.stages.align.islands import (
     Island,
@@ -247,18 +247,42 @@ def alignment_from_room_doc(
             )
         )
 
+    default_ver = str(room_doc.get("default_lyrics_version") or "transcribed")
+    v_meta_sha: str | None = None
+    if version_key is not None and isinstance(room_doc.get("versions"), dict):
+        v_entry = room_doc["versions"].get(version_key)
+        if isinstance(v_entry, dict) and isinstance(v_entry.get("ear_verified_timing_sha256"), str):
+            v_meta_sha = str(v_entry["ear_verified_timing_sha256"])
+    if (
+        v_meta_sha is None
+        and (version_key is None or version_key == default_ver)
+        and isinstance(meta.get("ear_verified_timing_sha256"), str)
+    ):
+        v_meta_sha = str(meta["ear_verified_timing_sha256"])
+
     ev = (
         ear_verified_override
         if ear_verified_override is not None
         else bool(meta.get("ear_verified"))
     )
+    if (
+        ev
+        and v_meta_sha is not None
+        and v_meta_sha != compute_alignment_timing_sha256(parsed_lines)
+    ):
+        ev = False
+        v_meta_sha = None
+
     return Alignment(
         lines=parsed_lines,
         aligner=str(meta.get("aligner") or "room_json"),
         stem=str(meta.get("stem") or "vocals.wav"),
         strategy=str(meta.get("strategy") or "room_json"),
         ear_verified=ev,
-        ear_verified_at=(str(meta["ear_verified_date"]) if meta.get("ear_verified_date") else None),
+        ear_verified_at=(
+            str(meta["ear_verified_date"]) if (ev and meta.get("ear_verified_date")) else None
+        ),
+        ear_verified_timing_sha256=v_meta_sha if ev else None,
     )
 
 
@@ -523,20 +547,7 @@ def _check_global_and_stanza_shifts(
             abs_disc = abs(shift_discrepancy)
             if abs_disc >= 1.5 and inlier_share >= 0.50 and est_hit_share >= 0.65:
                 first_li, _, first_ls, first_ra = anchor_deltas[0]
-                if alignment.ear_verified and in_vocal_share >= 0.85:
-                    issues.append(
-                        PreflightIssue(
-                            code="lrc_edition_offset_note",
-                            severity="info",
-                            line_index=first_li,
-                            start_s=first_ls,
-                            detail=(
-                                f"ear-verified lines sit in vocal audio ({in_vocal_share:.0%}) "
-                                f"but differ from LRC anchors by median {med_shift:+.2f}s"
-                            ),
-                        )
-                    )
-                elif abs_disc >= 3.0:
+                if abs_disc >= 3.0:
                     issues.append(
                         PreflightIssue(
                             code="global_timing_shift",
@@ -577,7 +588,7 @@ def _check_global_and_stanza_shifts(
                 if abs(drift) >= 2.0 and (not run or (drift * (run[-1][1] - med_shift) > 0)):
                     run.append(item)
                 else:
-                    if len(run) >= 3 and not alignment.ear_verified:
+                    if len(run) >= 3:
                         d_med = statistics.median(x[1] - med_shift for x in run)
                         sev: PreflightSeverity = "fail" if abs(d_med) >= 6.5 else "warn"
                         issues.append(
@@ -594,7 +605,7 @@ def _check_global_and_stanza_shifts(
                             )
                         )
                     run = []
-            if len(run) >= 3 and not alignment.ear_verified:
+            if len(run) >= 3:
                 d_med = statistics.median(x[1] - med_shift for x in run)
                 sev = "fail" if abs(d_med) >= 6.5 else "warn"
                 issues.append(
@@ -641,7 +652,7 @@ def _check_global_and_stanza_shifts(
                 and ls <= first_main_entry_s - 3.5
                 and per_line_voc_db.get(li, -100.0) < p95_db - 16.0
             ]
-            if len(premature) >= 2 and not alignment.ear_verified:
+            if len(premature) >= 2:
                 li0, ls0, _ = premature[0]
                 issues.append(
                     PreflightIssue(
@@ -1309,6 +1320,7 @@ def run_song_preflight(
     if not song.meta_path.exists():
         return PreflightSongReport(song=song.name, status="skipped_unaligned")
     meta = song.load_meta()
+    stale_ev_issue: PreflightIssue | None = None
     if alignment is None:
         if not song.alignment_path.exists():
             return PreflightSongReport(
@@ -1317,7 +1329,25 @@ def run_song_preflight(
                 title=meta.title,
                 status="skipped_unaligned",
             )
+        try:
+            raw_aln_doc = json.loads(song.alignment_path.read_text(encoding="utf-8"))
+        except Exception:
+            raw_aln_doc = {}
         aln = song.load_alignment()
+        if (
+            isinstance(raw_aln_doc, dict)
+            and bool(raw_aln_doc.get("ear_verified"))
+            and isinstance(raw_aln_doc.get("ear_verified_timing_sha256"), str)
+            and not aln.ear_verified
+        ):
+            stale_ev_issue = PreflightIssue(
+                code="stale_ear_verified_flag",
+                severity="warn",
+                detail=(
+                    "ear_verified=true invalidated because word timings changed since "
+                    f"ear_verified_timing_sha256={raw_aln_doc['ear_verified_timing_sha256'][:12]}"
+                ),
+            )
     else:
         aln = alignment
 
@@ -1339,6 +1369,8 @@ def run_song_preflight(
         stem_bundle=stem_bundle,
         include_uncovered=True,
     )
+    if stale_ev_issue is not None:
+        issues.insert(0, stale_ev_issue)
 
     has_fail = any(iss.severity == "fail" for iss in issues)
     has_warn = any(iss.severity == "warn" for iss in issues)
@@ -1489,6 +1521,22 @@ def run_room_json_preflight(
             p_in_voc = v_inv
 
     primary_aln = version_targets[0][1]
+    if (
+        bool(meta.get("ear_verified"))
+        and isinstance(meta.get("ear_verified_timing_sha256"), str)
+        and meta["ear_verified_timing_sha256"] != primary_aln.current_timing_sha256()
+    ):
+        all_issues.insert(
+            0,
+            PreflightIssue(
+                code="stale_ear_verified_flag",
+                severity="warn",
+                detail=(
+                    "meta.ear_verified=true invalidated because room timings changed since "
+                    f"ear_verified_timing_sha256={str(meta['ear_verified_timing_sha256'])[:12]}"
+                ),
+            ),
+        )
     has_fail = any(iss.severity == "fail" for iss in all_issues)
     has_warn = any(iss.severity == "warn" for iss in all_issues)
     status: PreflightStatus = "fail" if has_fail else ("warn" if has_warn else "pass")
@@ -1675,7 +1723,21 @@ def run_registry_preflight(
             )
             continue
 
-        ev_override = True if bool(t.get("ear_verified")) else None
+        room_doc_raw: dict[str, Any] = {}
+        try:
+            room_doc_raw = json.loads(room_p.read_text(encoding="utf-8"))
+        except Exception:
+            room_doc_raw = {}
+        rm_meta = room_doc_raw.get("meta") if isinstance(room_doc_raw, dict) else None
+        rm_explicit_false = isinstance(rm_meta, dict) and rm_meta.get("ear_verified") is False
+        rm_has_hash = isinstance(rm_meta, dict) and isinstance(
+            rm_meta.get("ear_verified_timing_sha256"), str
+        )
+        ev_override = (
+            True
+            if (bool(t.get("ear_verified")) and not rm_explicit_false and not rm_has_hash)
+            else None
+        )
         reports.append(
             run_room_json_preflight(
                 room_p,

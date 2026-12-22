@@ -1692,6 +1692,47 @@ def sync_live_room_cmd(
     )
 
 
+@app.command("verify-registry-deploy")
+def verify_registry_deploy_cmd(
+    registry: Annotated[
+        Path,
+        typer.Option("--registry", "-r", help="Outgoing no-rae-web registry directory to deploy."),
+    ],
+    baseline_registry: Annotated[
+        Path | None,
+        typer.Option(
+            "--baseline-registry",
+            "-b",
+            help="Optional live S3 registry snapshot directory to enforce ear-verified overwrite protection.",
+        ),
+    ] = None,
+    force_ear_verified: Annotated[
+        bool,
+        typer.Option(
+            "--force-ear-verified",
+            help="Explicitly allow overwriting ear_verified live room timings.",
+        ),
+    ] = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Pre-deploy gate for `no-rae-web/scripts/deploy.sh`: checks ear-verified protection and room-JSON preflight."""
+    from deepcuts.publish import verify_registry_deploy_guard
+
+    cfg = _cfg(config)
+    res = verify_registry_deploy_guard(
+        registry,
+        baseline_registry_root=baseline_registry,
+        library_root=cfg.library_path,
+        allow_overwrite_ear_verified=force_ear_verified,
+    )
+    s = res["preflight"]["summary"]
+    out.print(
+        f"[green]✓[/] registry deploy preflight passed "
+        f"(evaluated={s['evaluated']}, pass={s['pass']}, warn={s['warn']}, fail={s['fail']}, "
+        f"baseline_checked={res['baseline_checked']})"
+    )
+
+
 @app.command()
 def singers(
     song: Annotated[

@@ -98,6 +98,8 @@ def export_studio_room_json(
     """
     import math
 
+    from deepcuts.models import compute_alignment_timing_sha256
+
     meta = song.load_meta()
     aln = song.load_alignment()
     lines = prepared_lines(song, cfg)
@@ -121,6 +123,13 @@ def export_studio_room_json(
         inst_peaks.append(round(min(0.95, inst), 3))
         vox_peaks.append(round(min(0.95, v), 3))
 
+    raw_sha = aln.current_timing_sha256()
+    prep_sha = compute_alignment_timing_sha256(lines)
+    valid_ev = bool(
+        aln.ear_verified
+        and prep_sha == raw_sha
+        and aln.ear_verified_timing_sha256 in (None, prep_sha)
+    )
     meta_doc: dict[str, object] = {
         "artist": meta.artist,
         "title": meta.title,
@@ -129,10 +138,12 @@ def export_studio_room_json(
         "language": meta.language,
         "aligner": aln.aligner,
         "strategy": aln.strategy,
-        "ear_verified": aln.ear_verified,
+        "ear_verified": valid_ev,
     }
-    if aln.ear_verified_at:
-        meta_doc["ear_verified_date"] = aln.ear_verified_at
+    if valid_ev:
+        meta_doc["ear_verified_timing_sha256"] = prep_sha
+        if aln.ear_verified_at:
+            meta_doc["ear_verified_date"] = aln.ear_verified_at
     return {
         "meta": meta_doc,
         "lines": dumped_lines,
