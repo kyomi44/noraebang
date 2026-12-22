@@ -264,6 +264,18 @@ class Pipeline:
         }
         fp_inputs: list[Path | None] = [lyrics.path, stem]
         acfg_fp = self.cfg.align
+        if acfg_fp.use_phase92_learned_refiner:
+            from deepcuts.acoustic_signals import compute_song_stem_sha256s
+            from deepcuts.phase92_contract import load_phase92_bundle, validate_phase92_config
+
+            validate_phase92_config(acfg_fp)
+            ref92_fp = Path(acfg_fp.phase92_refiner_model)
+            if not ref92_fp.is_absolute():
+                ref92_fp = Path(__file__).resolve().parents[2] / ref92_fp
+            load_phase92_bundle(ref92_fp)
+            params["phase92_stem_sha256s"] = compute_song_stem_sha256s(
+                song.root, lead_wav_override=stems.lead, backing_wav_override=stems.backing
+            )
         if (
             acfg_fp.use_selector
             or acfg_fp.use_phrase_repair
@@ -278,6 +290,10 @@ class Pipeline:
                 fp_inputs.append(stems.lead)
             if stems.backing and stems.backing.exists():
                 fp_inputs.append(stems.backing)
+            if stems.instrumental and stems.instrumental.exists():
+                fp_inputs.append(stems.instrumental)
+            if stem != stems.vocals and stems.vocals.exists():
+                fp_inputs.append(stems.vocals)
             if acfg_fp.use_selector:
                 sp = Path(acfg_fp.selector_model)
                 fp_inputs.append(sp if sp.is_absolute() else (repo_root_fp / sp))
@@ -425,6 +441,7 @@ class Pipeline:
                 or self.cfg.align.use_phase82a_corroborated_seam_snap
                 or self.cfg.align.use_phase82b_phoneme_melisma_releases
                 or self.cfg.align.use_phase91_learned_refiner
+                or self.cfg.align.use_phase92_learned_refiner
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -1131,18 +1148,14 @@ class Pipeline:
 
         p92_res = None
         if bool(acfg.use_phase92_learned_refiner):
-            from pathlib import Path
-
-            from deepcuts.learned_refiner import (
-                FrozenLearnedRefinerBundle,
-                run_canonical_phase92_refinement,
-            )
+            from deepcuts.learned_refiner import run_canonical_phase92_refinement
+            from deepcuts.phase92_contract import load_phase92_bundle
 
             repo_root = Path(__file__).resolve().parents[2]
             ref92_path = Path(acfg.phase92_refiner_model)
             if not ref92_path.is_absolute():
                 ref92_path = repo_root / ref92_path
-            ref92_bundle, _ = FrozenLearnedRefinerBundle.load(ref92_path)
+            ref92_bundle, _, _ = load_phase92_bundle(ref92_path)
             p92_budget_ids = (
                 set(res.p57_bundle.selected_window_ids)
                 | set(res.phase59_selected_window_ids)

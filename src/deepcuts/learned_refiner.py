@@ -1220,8 +1220,24 @@ def apply_learned_refiner_to_song(
                     trial_words[k_idx].end = ke_val
                     trial_words[k_idx].curve = None
 
-                # Verify line monotonicity and neighbor clearance before committing
+                # Verify intra-line monotonicity AND live inter-line clearance against `cur`
                 ok_mono = True
+                live_prev_end = _latest_preceding_word_end(cur, li, dur_total) if li > 0 else -1.0
+                live_next_start = _earliest_subsequent_word_start(
+                    cur,
+                    li,
+                    len(trial_words) - 1,
+                    dur_total,
+                    fallback_on_corrupt_neighbor=float(trial_words[-1].end) + 0.02,  # type: ignore[arg-type]
+                )
+                if li > 0 and float(trial_words[0].start) < live_prev_end + 0.01 - 1e-6:  # type: ignore[arg-type]
+                    ok_mono = False
+                if float(trial_words[-1].end) > live_next_start - 0.01 + 1e-6:  # type: ignore[arg-type]
+                    clamped_last_e = round(live_next_start - 0.02, 3)
+                    if round(clamped_last_e - float(trial_words[-1].start), 4) >= 0.06:  # type: ignore[arg-type]
+                        trial_words[-1].end = clamped_last_e
+                    else:
+                        ok_mono = False
                 for u_w, v_w in zip(trial_words, trial_words[1:], strict=False):
                     if (
                         float(u_w.end) > float(v_w.start) + 1e-6
@@ -1232,7 +1248,11 @@ def apply_learned_refiner_to_song(
                 if not ok_mono:
                     continue
 
+                prev_words_backup = bln.words
                 bln.words = trial_words
+                if count_dual_lane_overlaps(cur) != (0, 0):
+                    bln.words = prev_words_backup
+                    continue
                 used_word_idxs |= touched
                 applied_onsets.append(
                     {
@@ -1592,9 +1612,12 @@ def build_supervised_refiner_examples_for_song(
         if len(vln.words) != len(bln.words):
             continue
 
-        # Evaluate FULL before/after edit across EVERY modified start, end, and preceding trim
+        # Evaluate FULL before/after edit across EVERY modified start, end, and preceding trim,
+        # plus atomic per-word flagged-status (`onset > 160ms or release > 240ms`) change
         on_g100 = on_l100 = on_g_gate = on_l_gate = on_sev_c = on_sev_r = 0
         re_g100 = re_l100 = re_g_gate = re_l_gate = re_sev_c = re_sev_r = 0
+        words_unflagged = 0
+        words_newly_flagged = 0
         delta_on_sum_ms = 0.0
         delta_re_sum_ms = 0.0
         max_worsening_ms = 0.0
@@ -1617,6 +1640,10 @@ def build_supervised_refiner_examples_for_song(
 
             be_err = round(abs(old_ke - ge) * 1000.0, 3)
             ce_err = round(abs(ke_val - ge) * 1000.0, 3)
+            was_flagged = (b_err > 160.0) or (be_err > 240.0)
+            now_flagged = (c_err > 160.0) or (ce_err > 240.0)
+            words_unflagged += int(was_flagged and not now_flagged)
+            words_newly_flagged += int((not was_flagged) and now_flagged)
             if abs(ke_val - old_ke) > 1e-4 or ce_err > 1000.0:
                 re_g100 += int(ce_err <= 100.0 < be_err)
                 re_l100 += int(be_err <= 100.0 < ce_err)
@@ -1630,9 +1657,15 @@ def build_supervised_refiner_examples_for_song(
         span_a = int(getattr(prop, "span_start_idx", prop.proposed_spans[0][0]))
         if prop.trim_prev_end_s is not None and span_a > 0:
             pw_i = span_a - 1
+            gs_p = float(vln.words[pw_i].start or 0.0)
             ge_p = float(vln.words[pw_i].end or 0.0)
+            bon_p = round(abs(float(bln.words[pw_i].start or 0.0) - gs_p) * 1000.0, 3)
             be_err = round(abs(float(bln.words[pw_i].end or 0.0) - ge_p) * 1000.0, 3)
             ce_err = round(abs(prop.trim_prev_end_s - ge_p) * 1000.0, 3)
+            was_p_flagged = (bon_p > 160.0) or (be_err > 240.0)
+            now_p_flagged = (bon_p > 160.0) or (ce_err > 240.0)
+            words_unflagged += int(was_p_flagged and not now_p_flagged)
+            words_newly_flagged += int((not was_p_flagged) and now_p_flagged)
             re_g100 += int(ce_err <= 100.0 < be_err)
             re_l100 += int(be_err <= 100.0 < ce_err)
             re_g_gate += int(ce_err <= 240.0 < be_err)
@@ -1653,6 +1686,8 @@ def build_supervised_refiner_examples_for_song(
         is_risk = (
             (sev_c > 0)
             or (on_l100 > 0)
+            or (words_newly_flagged > words_unflagged)
+            or (words_newly_flagged > 0 and words_unflagged == 0)
             or (tot_l100 > tot_g100)
             or (tot_l_gate > tot_g_gate and re_l_gate >= 2)
             or (max_worsening_ms >= 350.0)
@@ -1661,6 +1696,7 @@ def build_supervised_refiner_examples_for_song(
         is_win = (
             not is_risk
             and sev_c == 0
+            and words_newly_flagged <= words_unflagged
             and (
                 (on_g100 > on_l100 and tot_g100 >= tot_l100)
                 or (on_g100 == on_l100 and on_l100 == 0 and delta_on_sum_ms <= -120.0)

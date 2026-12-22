@@ -127,6 +127,13 @@ def freeze_unseen_song(
     # Enforce all overwrite and ear_verified guards BEFORE importing/invoking any GPU runner!
     validate_blind_freeze_preconditions(song_root, out_freeze_path)
 
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.phase92_contract import load_phase92_bundle
+
+    p92_bundle, p92_bundle_sha, p92_code_sha = load_phase92_bundle(
+        REPO_ROOT / "evals" / "models" / "phase92_learned_refiner_frozen.json"
+    )
+
     from deepcuts.acoustic_signals import (
         compute_song_stem_sha256s,
         extract_label_free_acoustic_profile,
@@ -736,29 +743,19 @@ def freeze_unseen_song(
     )
     assert count_dual_lane_overlaps(p72ab_plus_p82ab_arm.lines) == (0, 0)
 
-    from deepcuts.learned_refiner import (
-        FrozenLearnedRefinerBundle,
-        compute_learned_refiner_code_sha256,
-        run_canonical_phase92_refinement,
-    )
+    from deepcuts.learned_refiner import run_canonical_phase92_refinement
 
-    p92_frozen_path = REPO_ROOT / "evals" / "models" / "phase92_learned_refiner_frozen.json"
-    p92_bundle_sha: str | None = None
-    p92_code_sha = compute_learned_refiner_code_sha256()
-    p72ab_plus_p92_lines: list | None = None
-    if p92_frozen_path.exists():
-        p92_bundle, p92_bundle_sha = FrozenLearnedRefinerBundle.load(p92_frozen_path)
-        p92_arm = run_canonical_phase92_refinement(
-            p72ab_arm.lines,
-            full_nano_lines,
-            asr_doc,
-            p621_sel_wins,
-            prof,
-            p92_bundle,
-            candidate_windows=cand_wins,
-        )
-        assert count_dual_lane_overlaps(p92_arm.lines) == (0, 0)
-        p72ab_plus_p92_lines = p92_arm.lines
+    p92_arm = run_canonical_phase92_refinement(
+        p72ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        p621_sel_wins,
+        prof,
+        p92_bundle,
+        candidate_windows=cand_wins,
+    )
+    if count_dual_lane_overlaps(p92_arm.lines) != (0, 0):
+        raise DeepcutsError("Invalid Phase 9.2 arm with overlapping timings.")
 
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
@@ -886,6 +883,7 @@ def freeze_unseen_song(
         "active_production_control_arm": "p621c_surgical_alt_proposals",
         "promoted_onset_fusion_arm": "p621a_hardened_onsets",
         "pre_registered_phase72_challenger_arm": "p72ab_combined_rescue",
+        "pre_registered_phase92_challenger_arm": "p72ab_plus_p92_learned",
         "pre_registered_phase82_challenger_arm": "p72ab_plus_p82ab_combined",
         "pre_registered_experimental_release_arm": "p621ab_experimental_releases",
         "phase72_challenger_telemetry": {
@@ -995,11 +993,7 @@ def freeze_unseen_song(
             "p72ab_plus_p82a_seams": _lines_dump(p82a_arm.lines),
             "p72ab_plus_p82b_releases": _lines_dump(p82b_arm.lines),
             "p72ab_plus_p82ab_combined": _lines_dump(p72ab_plus_p82ab_arm.lines),
-            **(
-                {"p72ab_plus_p92_learned": _lines_dump(p72ab_plus_p92_lines)}
-                if p72ab_plus_p92_lines is not None
-                else {}
-            ),
+            "p72ab_plus_p92_learned": _lines_dump(p92_arm.lines),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
@@ -1021,6 +1015,16 @@ def freeze_unseen_song(
             "anchor_free_phase60_plus_p59_production": _lines_dump(af_p60_e2e.lines),
         },
     }
+    required = (
+        "p621a_hardened_onsets",
+        "p72ab_combined_rescue",
+        "p72ab_plus_p82ab_combined",
+        "p72ab_plus_p92_learned",
+    )
+    for name in required:
+        arm = freeze_core["frozen_arms"].get(name)
+        if not arm or len(arm) != len(lyrics.lines):
+            raise DeepcutsError(f"Missing or incomplete required freeze arm: {name}")
     canonical_bytes = json.dumps(
         freeze_core, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")

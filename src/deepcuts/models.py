@@ -25,6 +25,8 @@ class Word(BaseModel):
     """Vocal stream assignment ('lead' or 'backing') preserved across Studio & training."""
     audio_route: AudioRoute | None = None
     """Optional karaoke stem routing override ('auto', 'sing', or 'keep'), orthogonal to display role."""
+    acoustic_lane: Literal[0, 1] | None = None
+    """Explicit physical vocal stream lane (0 = primary, 1 = overlapping secondary stem), independent of text formatting."""
     curve: list[tuple[float, float]] | None = None
     """Optional piecewise intra-word syllable wipe keypoints `[(time_s, pct_0_100), ...]`."""
     provenance: str | None = None

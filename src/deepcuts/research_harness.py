@@ -48,9 +48,9 @@ from deepcuts.corrections import (
     lines_have_token_parity,
     score_both_boundaries_corpus,
 )
-from deepcuts.dual_lane import count_dual_lane_overlaps
+from deepcuts.dual_lane import count_evaluation_lane_overlaps
 from deepcuts.errors import DeepcutsError
-from deepcuts.models import Line
+from deepcuts.models import Line, Word
 from deepcuts.phrase_repair import extract_ungated_vocals_profile
 from deepcuts.selector import (
     FrozenSelectorBundle,
@@ -226,10 +226,11 @@ def score_north_star_song_level_metrics(
     def _eval_one_song(
         pred_lns: list[Line], ver_lns: list[Line]
     ) -> tuple[dict[str, Any], list[bool]]:
-        lo, bo = count_dual_lane_overlaps(pred_lns)
+        lo, bo, ov_word_flags = count_evaluation_lane_overlaps(pred_lns, ver_lns)
         ref_words = sum(len(vln.words) for vln in ver_lns)
         matched_w = 0
         unmatched_w = 0
+        has_unmatched_line = False
         onset_misses = 0
         release_misses = 0
         cat_words = 0
@@ -244,23 +245,28 @@ def score_north_star_song_level_metrics(
         word_needs_corr_flags: list[bool] = []
         in_unmatched_line_run = False
 
-        for pln, vln in zip(pred_lns, ver_lns, strict=True):
+        for li, (pln, vln) in enumerate(zip(pred_lns, ver_lns, strict=True)):
             if not lines_have_token_parity(pln, vln):
                 nw = len(vln.words)
-                unmatched_w += nw
-                corr_words += nw
-                if nw > 0:
+                extra_ins = len(pln.words) if (nw == 0 and len(pln.words) > 0) else 0
+                eff_bad_w = nw + extra_ins
+                if eff_bad_w > 0:
+                    has_unmatched_line = True
+                unmatched_w += eff_bad_w
+                corr_words += eff_bad_w
+                if eff_bad_w > 0:
                     corr_lines += 1
                     if not in_unmatched_line_run:
                         transcript_intervention_clusters += 1
                         in_unmatched_line_run = True
-                word_needs_corr_flags.extend([True] * nw)
+                word_needs_corr_flags.extend([True] * eff_bad_w)
                 continue
 
             in_unmatched_line_run = False
             line_bad = False
             in_line_cluster = False
-            for pw, vw in zip(pln.words, vln.words, strict=True):
+            ln_ov_flags = ov_word_flags[li]
+            for wi, (pw, vw) in enumerate(zip(pln.words, vln.words, strict=True)):
                 matched_w += 1
                 gs, ge = float(vw.start or 0.0), float(vw.end or 0.0)
                 pw_valid = (
@@ -268,6 +274,7 @@ def score_north_star_song_level_metrics(
                     and pw.end is not None
                     and math.isfinite(float(pw.start))
                     and math.isfinite(float(pw.end))
+                    and float(pw.start) >= 0.0
                     and float(pw.end) > float(pw.start)
                 )
                 eo = round(abs(float(pw.start) - gs) * 1000.0, 3) if pw_valid else 1e9  # type: ignore[arg-type]
@@ -276,15 +283,16 @@ def score_north_star_song_level_metrics(
                 max_re_ms = max(max_re_ms, er)
                 bad_on = eo > gate.max_onset_error_ms
                 bad_re = er > gate.max_release_error_ms
+                has_ov = bool(gate.require_zero_lane_overlaps and ln_ov_flags[wi])
                 if bad_on:
                     onset_misses += 1
                 if bad_re:
                     release_misses += 1
                 if eo > 1000.0 or er > 1000.0:
                     cat_words += 1
-                if eo > 100.0 or er > 100.0:
+                if eo > 100.0 or er > 100.0 or has_ov:
                     strict_100_fail_words += 1
-                needs_corr = bad_on or bad_re
+                needs_corr = bad_on or bad_re or has_ov
                 word_needs_corr_flags.append(needs_corr)
                 if needs_corr:
                     corr_words += 1
@@ -299,7 +307,9 @@ def score_north_star_song_level_metrics(
                 corr_lines += 1
 
         total_interventions = timing_intervention_clusters + transcript_intervention_clusters
-        coverage_ok = (not gate.require_full_lyric_coverage) or (unmatched_w == 0)
+        coverage_ok = (not gate.require_full_lyric_coverage) or (
+            unmatched_w == 0 and not has_unmatched_line
+        )
         overlaps_ok = (not gate.require_zero_lane_overlaps) or (lo == 0 and bo == 0)
         if not overlaps_ok:
             overlap_defects = lo + bo
@@ -472,8 +482,28 @@ def score_authoritative_alignment_corpus(
             f"and control ({ctrl_mask_sha[:16]})!"
         )
 
+    sanitized_preds: dict[str, list[Line]] = {}
+    for sname, s_lns in preds_by_song.items():
+        clean_lns: list[Line] = []
+        for ln in s_lns:
+            clean_ws: list[Word] = []
+            for pw in ln.words:
+                if (
+                    pw.start is None
+                    or pw.end is None
+                    or not math.isfinite(float(pw.start))
+                    or not math.isfinite(float(pw.end))
+                    or float(pw.start) < 0.0
+                    or float(pw.end) <= float(pw.start)
+                ):
+                    clean_ws.append(pw.model_copy(update={"start": None, "end": None}))
+                else:
+                    clean_ws.append(pw)
+            clean_lns.append(ln.model_copy(update={"words": clean_ws}))
+        sanitized_preds[sname] = clean_lns
+
     sc = score_both_boundaries_corpus(
-        preds_by_song,
+        sanitized_preds,
         clips_by_song,
         fail_on_unexpected_mismatch=True,
     )
@@ -494,7 +524,7 @@ def score_authoritative_alignment_corpus(
         ver_lns = _verified_lines_from_clip_doc(clips_by_song[sname])
         a_lns = preds_by_song[sname]
         c_lns = ctrl[sname]
-        lo, bo = count_dual_lane_overlaps(a_lns)
+        lo, bo, _ = count_evaluation_lane_overlaps(a_lns, ver_lns)
         lead_overlaps += lo
         back_overlaps += bo
 
@@ -503,10 +533,26 @@ def score_authoritative_alignment_corpus(
                 continue
             for vw, aw, cw in zip(vln.words, aln.words, cln.words, strict=True):
                 gs, ge = float(vw.start or 0.0), float(vw.end or 0.0)
-                a_on = round(abs(float(aw.start) - gs) * 1000.0, 3) if aw.start is not None else 1e9
-                c_on = round(abs(float(cw.start) - gs) * 1000.0, 3) if cw.start is not None else 1e9
-                a_re = round(abs(float(aw.end) - ge) * 1000.0, 3) if aw.end is not None else 1e9
-                c_re = round(abs(float(cw.end) - ge) * 1000.0, 3) if cw.end is not None else 1e9
+                aw_ok = (
+                    aw.start is not None
+                    and aw.end is not None
+                    and math.isfinite(float(aw.start))
+                    and math.isfinite(float(aw.end))
+                    and float(aw.start) >= 0.0
+                    and float(aw.end) > float(aw.start)
+                )
+                cw_ok = (
+                    cw.start is not None
+                    and cw.end is not None
+                    and math.isfinite(float(cw.start))
+                    and math.isfinite(float(cw.end))
+                    and float(cw.start) >= 0.0
+                    and float(cw.end) > float(cw.start)
+                )
+                a_on = round(abs(float(aw.start) - gs) * 1000.0, 3) if aw_ok else 1e9  # type: ignore[arg-type]
+                c_on = round(abs(float(cw.start) - gs) * 1000.0, 3) if cw_ok else 1e9  # type: ignore[arg-type]
+                a_re = round(abs(float(aw.end) - ge) * 1000.0, 3) if aw_ok else 1e9  # type: ignore[arg-type]
+                c_re = round(abs(float(cw.end) - ge) * 1000.0, 3) if cw_ok else 1e9  # type: ignore[arg-type]
 
                 on_gained += int(a_on <= 100.0 < c_on)
                 on_lost += int(c_on <= 100.0 < a_on)
@@ -569,9 +615,15 @@ def score_authoritative_alignment_corpus(
         "macro_both_100ms_pct": round(float(sc["macro_both_100ms_pct"]), 2),
         "complete_lines_onsets_100ms": int(sc["entire_line_onsets_100ms_hits"]),
         "complete_lines_both_100ms": int(sc["entire_line_both_100ms_hits"]),
-        "onset_mae_ms": round(float(sc["onset_mae_ms"]), 2),
-        "macro_onset_mae_ms": round(sum(song_onset_maes) / max(1, len(song_onset_maes)), 2),
-        "release_mae_ms": round(float(sc["release_mae_ms"]), 2),
+        "onset_mae_ms": (
+            round(float(sc["onset_mae_ms"]), 2) if sc["onset_mae_ms"] is not None else None
+        ),
+        "macro_onset_mae_ms": (
+            round(sum(song_onset_maes) / len(song_onset_maes), 2) if song_onset_maes else None
+        ),
+        "release_mae_ms": (
+            round(float(sc["release_mae_ms"]), 2) if sc["release_mae_ms"] is not None else None
+        ),
         "onset_errors_gt_1s": int(sc["onset_errors_gt_1s"]),
         "release_errors_gt_1s": int(sc["release_errors_gt_1s"]),
         "severe_onsets_removed": sev_on_removed,

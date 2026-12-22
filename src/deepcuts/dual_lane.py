@@ -102,6 +102,69 @@ def detect_dual_lane_parenthetical_splits(lines: list[Line]) -> list[DualLaneLin
     return splits
 
 
+def resolve_evaluation_acoustic_lanes(
+    pred_line: Line,
+    ref_line: Line | None = None,
+) -> list[int]:
+    """Return per-word lane indices (`0` or `1`) for scoring/oracles WITHOUT inspecting `Word.text`.
+
+    Uses explicit `Word.acoustic_lane` when set by acoustic stem separation, or physical temporal
+    overlap in the verified reference recording `ref_line` (e.g. genuine two-singer polyphony),
+    guaranteeing strict invariance to editorial parentheses and punctuation.
+    """
+    n_w = len(pred_line.words)
+    if any(w.acoustic_lane in (0, 1) for w in pred_line.words):
+        return [int(w.acoustic_lane or 0) for w in pred_line.words]
+    if ref_line is not None and len(ref_line.words) == n_w and n_w >= 2:
+        for idx in range(n_w - 1):
+            rw_a = ref_line.words[idx]
+            rw_b = ref_line.words[idx + 1]
+            if (
+                rw_a.end is not None
+                and rw_b.start is not None
+                and float(rw_a.end) > float(rw_b.start) + 1e-4
+            ):
+                return [0 if k <= idx else 1 for k in range(n_w)]
+    return [0] * n_w
+
+
+def count_evaluation_lane_overlaps(
+    pred_lines: list[Line],
+    ref_lines: list[Line] | None = None,
+    *,
+    tol_s: float = 1e-4,
+) -> tuple[int, int, list[list[bool]]]:
+    """Count `(lead_overlaps, backing_overlaps, per_word_overlap_flags)` invariant to `Word.text`."""
+    lead_ov = 0
+    back_ov = 0
+    prev_lead_end: float | None = None
+    prev_back_end: float | None = None
+    word_flags: list[list[bool]] = []
+
+    for li, ln in enumerate(pred_lines):
+        rln = ref_lines[li] if (ref_lines is not None and li < len(ref_lines)) else None
+        lanes = resolve_evaluation_acoustic_lanes(ln, rln)
+        ln_flags = [False] * len(ln.words)
+        for wi, w in enumerate(ln.words):
+            if w.start is None or w.end is None:
+                continue
+            s, e = float(w.start), float(w.end)
+            if not (s == s and e == e):
+                continue
+            if lanes[wi] == 1:
+                if prev_back_end is not None and s < prev_back_end - tol_s:
+                    back_ov += 1
+                    ln_flags[wi] = True
+                prev_back_end = max(prev_back_end, e) if prev_back_end is not None else e
+            else:
+                if prev_lead_end is not None and s < prev_lead_end - tol_s:
+                    lead_ov += 1
+                    ln_flags[wi] = True
+                prev_lead_end = max(prev_lead_end, e) if prev_lead_end is not None else e
+        word_flags.append(ln_flags)
+    return (lead_ov, back_ov, word_flags)
+
+
 def count_dual_lane_overlaps(lines: list[Line], tol_s: float = 1e-4) -> tuple[int, int]:
     """Count intra-lane non-monotonic overlaps `(lead_overlaps, backing_overlaps)` independently."""
     lead_ov = 0
@@ -110,8 +173,13 @@ def count_dual_lane_overlaps(lines: list[Line], tol_s: float = 1e-4) -> tuple[in
     prev_back_end: float | None = None
 
     for ln in lines:
-        mask = infer_structural_parenthetical_mask(ln)
-        is_mixed = any(mask) and not all(mask)
+        if any(w.acoustic_lane in (0, 1) for w in ln.words):
+            lanes = [int(w.acoustic_lane or 0) for w in ln.words]
+            is_mixed = any(x == 1 for x in lanes) and any(x == 0 for x in lanes)
+            mask = [x == 1 for x in lanes]
+        else:
+            mask = infer_structural_parenthetical_mask(ln)
+            is_mixed = any(mask) and not all(mask)
         for wi, w in enumerate(ln.words):
             if w.start is None or w.end is None:
                 continue
@@ -388,10 +456,13 @@ def apply_dual_lane_stem_alignment(
                 cur_sub, target_span[0], target_span[1], backing_profile, tau_syl
             )
             if placed_sub is not None and len(placed_sub.words) == len(back_ws):
+                for l_idx in sp.lead_indices:
+                    ln.words[l_idx].acoustic_lane = 0
                 for orig_idx, pw in zip(sp.backing_indices, placed_sub.words, strict=True):
                     ln.words[orig_idx].start = pw.start
                     ln.words[orig_idx].end = pw.end
                     ln.words[orig_idx].provenance = "dual_lane_backing"
+                    ln.words[orig_idx].acoustic_lane = 1
                     ln.words[orig_idx].curve = None
                 realigned_backing.append(li)
                 prev_backing_end_s = max(prev_backing_end_s, float(placed_sub.words[-1].end))  # type: ignore[arg-type]
@@ -486,6 +557,10 @@ def apply_dual_lane_stem_alignment(
             w_lead.end = prop_e
             w_lead.provenance = "dual_lane_lead_hold"
             w_lead.curve = None
+            for l_idx in sp.lead_indices:
+                ln.words[l_idx].acoustic_lane = 0
+            for b_idx in sp.backing_indices:
+                ln.words[b_idx].acoustic_lane = 1
             extended_lead.append(li)
 
     ov_l, ov_b = count_dual_lane_overlaps(copied)

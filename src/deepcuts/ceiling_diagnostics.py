@@ -28,7 +28,7 @@ import math
 from typing import Any
 
 from deepcuts.corrections import _verified_lines_from_clip_doc, lines_have_token_parity
-from deepcuts.dual_lane import infer_structural_parenthetical_mask
+from deepcuts.dual_lane import resolve_evaluation_acoustic_lanes
 from deepcuts.errors import DeepcutsError
 from deepcuts.models import Line
 from deepcuts.research_harness import (
@@ -127,6 +127,8 @@ def compute_four_ceiling_diagnostic(
         s_ref = sum(len(v.words) for v in ver_lns)
         ref_words_total += s_ref
         s_matched = 0
+        s_has_unmatched_line = False
+        s_extra_inserted_words = 0
         s_oracle_unrecov_words = 0
         s_sel_recov_words = 0
         lane_recombined: list[list[tuple[tuple[float, float] | None, set[tuple[float, float]]]]] = [
@@ -139,21 +141,24 @@ def compute_four_ceiling_diagnostic(
         ]
 
         for li, (aln, vln) in enumerate(zip(act_lns, ver_lns, strict=True)):
-            speak_mask = infer_structural_parenthetical_mask(aln)
-            if all(speak_mask):
-                speak_mask = [False] * len(speak_mask)
+            lane_assignments = resolve_evaluation_acoustic_lanes(aln, vln)
             if not lines_have_token_parity(aln, vln):
+                if len(vln.words) > 0 or len(aln.words) > 0:
+                    s_has_unmatched_line = True
+                if len(vln.words) == 0 and len(aln.words) > 0:
+                    s_extra_inserted_words += len(aln.words)
                 for wi_u, uw in enumerate(aln.words):
                     uw_ok = (
                         uw.start is not None
                         and uw.end is not None
                         and math.isfinite(float(uw.start))
                         and math.isfinite(float(uw.end))
+                        and float(uw.start) >= 0.0
                         and float(uw.end) > float(uw.start)
                     )
                     if uw_ok:
                         pair_u = {(float(uw.start), float(uw.end))}  # type: ignore[arg-type]
-                        lane_idx = int(speak_mask[wi_u]) if wi_u < len(speak_mask) else 0
+                        lane_idx = lane_assignments[wi_u] if wi_u < len(lane_assignments) else 0
                         lane_recombined[lane_idx].append((None, pair_u))
                         lane_intact[lane_idx].append((None, pair_u))
                 continue
@@ -167,6 +172,7 @@ def compute_four_ceiling_diagnostic(
                     and aw.end is not None
                     and math.isfinite(float(aw.start))
                     and math.isfinite(float(aw.end))
+                    and float(aw.start) >= 0.0
                     and float(aw.end) > float(aw.start)
                 )
                 a_on = round(abs(float(aw.start) - gs) * 1000.0, 3) if aw_valid else 1e9  # type: ignore[arg-type]
@@ -201,6 +207,7 @@ def compute_four_ceiling_diagnostic(
                         and cw.end is not None
                         and math.isfinite(float(cw.start))
                         and math.isfinite(float(cw.end))
+                        and float(cw.start) >= 0.0
                         and float(cw.end) > float(cw.start)
                     )
                     if not cw_valid:
@@ -233,7 +240,7 @@ def compute_four_ceiling_diagnostic(
                         best_on_src = "verbatim_asr_cue"
 
                 recombined_pairs = {(s, e) for s in cand_starts for e in cand_ends if s < e}
-                lane_idx = int(speak_mask[wi]) if wi < len(speak_mask) else 0
+                lane_idx = lane_assignments[wi] if wi < len(lane_assignments) else 0
                 lane_recombined[lane_idx].append(((gs, ge), recombined_pairs))
                 lane_intact[lane_idx].append(((gs, ge), intact_pairs))
 
@@ -285,14 +292,16 @@ def compute_four_ceiling_diagnostic(
         s_intact_dp = sum(_best_monotone_lane_path_hits(ln_items, gate) for ln_items in lane_intact)
         oracle_legal_recombined_dp += s_recomb_dp
         oracle_legal_intact_dp += s_intact_dp
-        if s_matched == s_ref and s_ref > 0:
+        is_complete_transcript = (not s_has_unmatched_line) and (s_matched == s_ref) and (s_ref > 0)
+        if is_complete_transcript:
             complete_transcript_songs += 1
             if s_recomb_dp == s_ref:
                 oracle_legal_full_coverage_songs += 1
+        legal_missing = max(s_oracle_unrecov_words, s_ref - s_recomb_dp)
         eff_unrecov_for_tier = (
-            s_oracle_unrecov_words
-            if (s_matched == s_ref and s_ref > 0)
-            else max(1, s_oracle_unrecov_words + (s_ref - s_matched))
+            legal_missing
+            if is_complete_transcript
+            else max(1, legal_missing + (s_ref - s_matched) + s_extra_inserted_words)
         )
         or_tier = classify_song_perfection_tier(eff_unrecov_for_tier)
         oracle_tiers_by_timing_words[or_tier] += 1
