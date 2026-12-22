@@ -408,7 +408,116 @@ def apply_phase62a_cross_encoder_intraphrase_onsets(
 
         m_words = len(bln.words)
         b_s0, n_s0 = float(bln.words[0].start), float(nln.words[0].start)  # type: ignore[arg-type]
+        b_e0, n_e0 = float(bln.words[0].end), float(nln.words[0].end)  # type: ignore[arg-type]
         b_sl, n_sl = float(bln.words[-1].start), float(nln.words[-1].start)  # type: ignore[arg-type]
+        missing_win_evidence = li in unknown_win_lines
+
+        # CTC-corroborated opening-word tail-release (`wi == 0`):
+        # When Qwen3 stretches a line's first word backward onto the previous line's sustained
+        # vowel tail (`n_s0 - b_s0 in [0.35s, max_shift_s]`) while pushing an interior word
+        # slightly late (causing Phase 5.9B's `all(|d| <= 350ms)` check to abstain even though
+        # the line is not a whole-line forward shift), release W0's premature tail-grab when
+        # Wav2Vec2 CTC first-char evidence decisively supports `n_s0` (`>= 0.50` vs `<= 0.08`)
+        # and windowed Nano or verbatim ASR corroborates `n_s0`.
+        shift_0 = round(n_s0 - b_s0, 4)
+        if (
+            0.35 - 1e-6 <= shift_0 <= max_shift_s + 1e-6
+            and round(abs(b_sl - n_sl), 4) <= max_line_tail_onset_diff_s
+            and round(n_e0 - n_s0, 4) >= 0.08
+            and round(b_e0 - n_s0, 4) >= 0.08
+        ):
+            prev_line_end = (
+                float(out[li - 1].words[-1].end)
+                if (
+                    li > 0
+                    and out[li - 1].words
+                    and _is_finite_valid_span(
+                        out[li - 1].words[-1].start, out[li - 1].words[-1].end, dur_total
+                    )
+                )
+                else 0.0
+            )
+            fwd_interior = sum(
+                1
+                for j in range(1, m_words)
+                if float(nln.words[j].start) - float(bln.words[j].start) >= 0.35  # type: ignore[arg-type]
+            )
+            is_whole_line_fwd = m_words >= 2 and (fwd_interior * 2 >= m_words)
+            if not is_whole_line_fwd and round(n_s0, 3) >= round(prev_line_end, 3) - 1e-6:
+                cue0_raw = cues[li][0]
+                cue0 = (
+                    float(cue0_raw)
+                    if (cue0_raw is not None and math.isfinite(float(cue0_raw)))
+                    else None
+                )
+                ws0_raw = (
+                    wln.words[0].start if (li in cov_set and len(wln.words) == m_words) else None
+                )
+                ws0 = (
+                    float(ws0_raw)
+                    if (ws0_raw is not None and math.isfinite(float(ws0_raw)))
+                    else None
+                )
+                win_or_cue_ok = (
+                    (ws0 is not None and round(abs(n_s0 - ws0), 4) <= 0.15)
+                    or (
+                        not missing_win_evidence
+                        and cue0 is not None
+                        and round(abs(n_s0 - cue0), 4) <= 0.12
+                    )
+                    or (candidate_windows is None and not exec_wins)
+                )
+                cue_consistent = cue0 is None or (
+                    round(abs(b_s0 - cue0), 4) > 0.16 and round(abs(n_s0 - cue0), 4) <= 0.18
+                )
+                win_consistent = ws0 is None or round(abs(n_s0 - ws0), 4) <= 0.15
+                if win_or_cue_ok and cue_consistent and win_consistent:
+                    fb0 = min(n_f - 1, max(0, int(profile.frame_at(b_s0))))
+                    fn0 = min(n_f - 1, max(0, int(profile.frame_at(n_s0))))
+                    db_b0 = max(profile.eff_db[max(0, fb0 - 1) : min(n_f, fb0 + 2)])
+                    db_n0 = max(profile.eff_db[max(0, fn0 - 1) : min(n_f, fn0 + 2)])
+                    ons_b0 = max(profile.onset_strength[max(0, fb0 - 1) : min(n_f, fb0 + 3)])
+                    ons_n0 = max(profile.onset_strength[max(0, fn0 - 1) : min(n_f, fn0 + 3)])
+                    strong_base_0 = (
+                        db_b0 >= bfloor + 6.0 and ons_b0 >= 0.30 and ons_b0 >= ons_n0 + 0.12
+                    )
+                    akey0 = _ascii_alpha_key(bln.words[0].text)
+                    ctc_b0 = (
+                        _ctc_first_char_peak(profile, akey0, b_s0, pre_s=0.06, post_s=0.22)
+                        if akey0
+                        else 0.0
+                    )
+                    ctc_n0 = (
+                        _ctc_first_char_peak(profile, akey0, n_s0, pre_s=0.06, post_s=0.20)
+                        if akey0
+                        else 0.0
+                    )
+                    if (
+                        not strong_base_0
+                        and db_n0 >= bfloor + 3.0
+                        and ctc_n0 >= 0.50
+                        and ctc_b0 <= 0.08
+                        and (ctc_n0 - ctc_b0) >= 0.42
+                    ):
+                        old_s0 = round(b_s0, 3)
+                        old_e0 = round(b_e0, 3)
+                        new_s0 = round(n_s0, 3)
+                        bln.words[0].start = new_s0
+                        bln.words[0].curve = None
+                        b_s0 = new_s0
+                        edits.append(
+                            IntraPhraseOnsetEdit(
+                                line_idx=li,
+                                word_idx=0,
+                                word_text=bln.words[0].text,
+                                original_start_s=old_s0,
+                                original_end_s=old_e0,
+                                new_start_s=new_s0,
+                                new_end_s=old_e0,
+                                trigger_reason="ctc_opening_tail_release",
+                            )
+                        )
+
         if (
             round(abs(b_s0 - n_s0), 4) > max_line_entrance_diff_s
             or round(abs(b_sl - n_sl), 4) > max_line_tail_onset_diff_s
@@ -430,7 +539,6 @@ def apply_phase62a_cross_encoder_intraphrase_onsets(
         bridge_vetoed = [False] * m_words
         strong_uncorroborated_attack = [False] * m_words
         trigger_reasons: list[str | None] = [None] * m_words
-        missing_win_evidence = li in unknown_win_lines
 
         for wi in range(1, m_words):
             bw, nw = bln.words[wi], nln.words[wi]
