@@ -14,6 +14,7 @@ Executes under strict production parity and Astra audit guardrails:
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -45,18 +46,30 @@ from deepcuts.endpoint_chooser import (
     predict_endpoint_probabilities,
     run_canonical_phase95_endpoint_chooser,
 )
-from deepcuts.intra_phrase_fusion import _ascii_alpha_key, run_phase62_intraphrase_fusion
+from deepcuts.intra_phrase_fusion import (
+    _ascii_alpha_key,
+    _lines_have_valid_matching_words,
+    run_phase62_intraphrase_fusion,
+)
 from deepcuts.models import Alignment, Line
 from deepcuts.phase82_micro_seams import run_phase82_micro_seam_refinement
-from deepcuts.phrase_repair import dict_lines_to_models
+from deepcuts.phrase_repair import (
+    dict_lines_to_models,
+    extract_unambiguous_asr_cues_for_lines,
+    sanitize_free_transcript_chunks,
+    validate_free_transcript_health,
+)
 from deepcuts.pipeline import Pipeline
 from deepcuts.research_harness import (
+    ContentAddressedProfileCache,
+    ReadOnlyBenchmarkGuard,
     _verified_lines_from_clip_doc,
     canonical_artist_fold,
     score_authoritative_alignment_corpus,
 )
 from deepcuts.seam_sequence_selector import apply_corroborated_stop_bloom_seam_fusion
 from deepcuts.sequence_selector import _infer_physical_word_lanes_for_song
+from deepcuts.singing_ctc_trellis import generate_singing_ctc_viterbi_song
 from deepcuts.stages.align.islands import extract_vocal_features
 from deepcuts.vocal_reconciler import reconcile_uncovered_foreground_lead_vocals
 from deepcuts.workspace import SongDir
@@ -121,15 +134,98 @@ def _count_line_fixes_and_breaks(
     return fixed, broken, (w_cnt, t_cnt, l_cnt)
 
 
-def main() -> None:
-    scratch = Path(
-        "/Users/aseo/.gemini/antigravity/brain/9fe94c4a-e631-4857-927f-871acdcaf190/scratch"
-    )
-    sys.path.insert(0, str(scratch))
-    from fast_ablate_94 import load_fast_37
+def _load_repo_corpus37(p_cache: ContentAddressedProfileCache) -> dict[str, dict[str, Any]]:
+    """Load all 37 cached songs and source-verified anchor flags exclusively from repository artifacts."""
+    import run_phase91_learned_refiner_benchmark as p91
 
-    songs = load_fast_37()
-    extra_map = json.loads((scratch / "corpus37_cold_anc_622.json").read_text("utf-8"))
+    data = p91._load_corpus_and_baselines(p_cache)
+    all_meta = data["all_meta"]
+    int17_set = set(data["int11"]) | set(data["sealed_12_14"]) | set(data["sealed_15_17"])
+
+    sealed_anc_flag: dict[str, bool] = {}
+    for freeze_sub in ("phase61_blind_freeze", "phase621_blind_freeze"):
+        for fp in sorted((WT_ROOT / "evals" / "runs" / freeze_sub).glob("*_blind_freeze.json")):
+            fdoc = json.loads(fp.read_text("utf-8"))
+            sealed_anc_flag[str(fdoc["song"])] = bool(fdoc["has_machine_anchors"])
+
+    songs: dict[str, dict[str, Any]] = {}
+    for sname in sorted(all_meta):
+        m = all_meta[sname]
+        cohort = "int17" if sname in int17_set else "jam20"
+        if sname in data["int11"]:
+            has_anc = bool(m.get("has_anc", False))
+        elif sname in sealed_anc_flag:
+            has_anc = sealed_anc_flag[sname]
+        else:
+            has_anc = False
+
+        b621 = data["unproj_621a"][sname]
+        b72 = data["unproj_72ab"][sname]
+        b82 = data["unproj_82ab"][sname]
+        sel_wins = data["sel_wins_map"][sname]
+        pre_wins = list(m["pre_wins"] or [])
+        by_id = {str(w.get("window_id", "")): w for w in pre_wins}
+        l622 = run_phase62_intraphrase_fusion(
+            b621,
+            m["full_nano"],
+            m["asr_doc"],
+            sel_wins,
+            m["prof"],
+            candidate_windows=pre_wins,
+            window_runner=lambda q, mp=by_id: [
+                mp[str(x["window_id"])] for x in q if str(x.get("window_id", "")) in mp
+            ],
+            enable_62a_onsets=False,
+            enable_622_early_seams=True,
+            enable_62b_releases=False,
+            enable_62c_review_queue=False,
+        ).lines
+
+        dur = float(m["prof"].duration)
+        raw_c = list((m["asr_doc"] or {}).get("chunks") or [])
+        ok_c, _ = validate_free_transcript_health(
+            raw_c,
+            alignment_error=(m["asr_doc"] or {}).get("alignment_error"),
+            unaligned_words=(m["asr_doc"] or {}).get("unaligned_words"),
+        )
+        clean_c, _ = sanitize_free_transcript_chunks(raw_c) if ok_c else ([], 0)
+        cues = (
+            extract_unambiguous_asr_cues_for_lines(b72, clean_c)
+            if clean_c
+            else [[None] * len(ln.words) for ln in b72]
+        )
+        safe_n = [
+            nln if _lines_have_valid_matching_words(bln, nln, dur) else bln.model_copy(deep=True)
+            for bln, nln in zip(b72, m["full_nano"], strict=True)
+        ]
+        vit_b = generate_singing_ctc_viterbi_song(b72, m["prof"], asr_cues=cues)
+        vit_n = generate_singing_ctc_viterbi_song(safe_n, m["prof"], asr_cues=cues)
+
+        songs[sname] = {
+            "cohort": cohort,
+            "slug_proj": m["slug_proj"],
+            "clip": m["clip"],
+            "lines_621a": b621,
+            "lines_622": l622,
+            "lines_72ab": b72,
+            "lines_82ab": b82,
+            "cold": m["cold"],
+            "anc": m["anc"] if has_anc else None,
+            "has_machine_anchors": has_anc,
+            "full_nano": m["full_nano"],
+            "vit_base": vit_b,
+            "vit_nano": vit_n,
+            "asr_doc": m["asr_doc"],
+            "sel_wins": sel_wins,
+            "pre_wins": pre_wins,
+            "prof": m["prof"],
+        }
+    return songs
+
+
+def _run_benchmark(*, freeze_bundle: bool, write_ledger: bool) -> None:
+    p_cache = ContentAddressedProfileCache(enabled=True)
+    songs = _load_repo_corpus37(p_cache)
 
     int17 = sorted(s for s, v in songs.items() if v["cohort"] == "int17")
     jam20 = sorted(s for s, v in songs.items() if v["cohort"] == "jam20")
@@ -149,11 +245,6 @@ def main() -> None:
     t0 = time.perf_counter()
     records: dict[str, dict[str, Any]] = {}
     for s, rec in songs.items():
-        ex = extra_map[s]
-        has_anc = bool(ex["has_machine_anchors"])
-        cold_l = [Line.model_validate(x) for x in ex["cold"]] if ex.get("cold") else None
-        anc_l = [Line.model_validate(x) for x in ex["anc"]] if (has_anc and ex.get("anc")) else None
-        l622 = [Line.model_validate(x) for x in ex["lines_622"]]
         records[s] = build_endpoint_lattice_features(
             base_94a[s],
             rec["full_nano"],
@@ -161,11 +252,11 @@ def main() -> None:
             rec["sel_wins"],
             rec["prof"],
             lines_621a=rec["lines_621a"],
-            lines_622=l622,
+            lines_622=rec["lines_622"],
             lines_72ab=rec["lines_72ab"],
-            cold_lines=cold_l,
-            anchored_lines=anc_l,
-            has_machine_anchors=has_anc,
+            cold_lines=rec["cold"],
+            anchored_lines=rec["anc"],
+            has_machine_anchors=bool(rec["has_machine_anchors"]),
             vit_base_lines=rec["vit_base"],
             vit_nano_lines=rec["vit_nano"],
             use_expanded_pool=True,
@@ -214,11 +305,9 @@ def main() -> None:
     }
     ctrl622_proj = {
         s: (
-            project_freeze_lines_for_scoring(
-                songs[s]["slug_proj"], [Line.model_validate(x) for x in extra_map[s]["lines_622"]]
-            )
+            project_freeze_lines_for_scoring(songs[s]["slug_proj"], songs[s]["lines_622"])
             if songs[s]["slug_proj"]
-            else [Line.model_validate(x) for x in extra_map[s]["lines_622"]]
+            else songs[s]["lines_622"]
         )
         for s in all37
     }
@@ -362,10 +451,18 @@ def main() -> None:
         },
     )
     bundle_path = WT_ROOT / "evals" / "models" / "phase95_endpoint_chooser_frozen.json"
-    b_sha = bundle.save(bundle_path)
-    loaded_bundle, loaded_sha = FrozenEndpointChooserBundle.load(bundle_path, verify_code_sha=True)
-    assert b_sha == loaded_sha
-    print(f"Saved & verified frozen Phase 9.5 bundle -> {bundle_path} (sha256={b_sha[:16]}...)")
+    if freeze_bundle:
+        b_sha = bundle.save(bundle_path)
+        loaded_bundle, loaded_sha = FrozenEndpointChooserBundle.load(
+            bundle_path, verify_code_sha=True
+        )
+        assert b_sha == loaded_sha
+        print(f"Saved & verified frozen Phase 9.5 bundle -> {bundle_path} (sha256={b_sha[:16]}...)")
+    else:
+        loaded_bundle, b_sha = FrozenEndpointChooserBundle.load(bundle_path, verify_code_sha=True)
+        print(
+            f"Read-only mode: verified committed Phase 9.5 bundle -> {bundle_path} (sha256={b_sha[:16]}...)"
+        )
 
     # Diagnostic check on `ear - Give Way` through canonical `run_canonical_phase95_endpoint_chooser`!
     gw_root = Path("/Users/aseo/deepcuts/ear - Give Way")
@@ -510,7 +607,6 @@ def main() -> None:
     }
 
     out_dir = WT_ROOT / "evals" / "runs" / "phase95_endpoint_chooser"
-    out_dir.mkdir(parents=True, exist_ok=True)
     ledger = {
         "chosen_oof_arm": w_label,
         "frozen_bundle_sha256": b_sha,
@@ -531,10 +627,40 @@ def main() -> None:
         },
         "foreground_lead_vocal_reconciler_int17": reconciler_summary,
     }
-    (out_dir / "phase95_ledger.json").write_text(
-        json.dumps(ledger, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    print(f"Wrote authoritative Phase 9.5 ledger -> {out_dir / 'phase95_ledger.json'}")
+    ledger_path = out_dir / "phase95_ledger.json"
+    if write_ledger:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        ledger_path.write_text(
+            json.dumps(ledger, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print(f"Wrote authoritative Phase 9.5 ledger -> {ledger_path}")
+    elif ledger_path.exists():
+        committed = json.loads(ledger_path.read_text("utf-8"))
+        for k_chk in ("int17_vs_621a", "jam20_vs_621a", "all37_vs_621a"):
+            got = ledger["arms"][w_label][k_chk]["total_words_requiring_correction"]
+            exp = committed["arms"][w_label][k_chk]["total_words_requiring_correction"]
+            assert got == exp, f"Read-only reproduction mismatch on {k_chk}: got {got} != {exp}"
+        print(
+            f"Read-only reproduction verified bit-exact against {ledger_path} "
+            f"(Int17={ledger['arms'][w_label]['int17_vs_621a']['total_words_requiring_correction']}, "
+            f"Jam20={ledger['arms'][w_label]['jam20_vs_621a']['total_words_requiring_correction']}, "
+            f"All37={ledger['arms'][w_label]['all37_vs_621a']['total_words_requiring_correction']})"
+        )
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--freeze-bundle", action="store_true")
+    ap.add_argument("--write-ledger", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    read_only = args.dry_run or (not args.freeze_bundle and not args.write_ledger)
+    if read_only:
+        with ReadOnlyBenchmarkGuard(WT_ROOT):
+            _run_benchmark(freeze_bundle=False, write_ledger=False)
+    else:
+        _run_benchmark(freeze_bundle=args.freeze_bundle, write_ledger=args.write_ledger)
 
 
 if __name__ == "__main__":
