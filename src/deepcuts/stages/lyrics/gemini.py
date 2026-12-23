@@ -444,6 +444,8 @@ def fill_uncovered_vocal_spans(
     bleed_spans_out: list[tuple[float, float]] | None = None,
     mix_wav: Path | None = None,
     instrumental_wav: Path | None = None,
+    lead_wav: Path | None = None,
+    backing_wav: Path | None = None,
 ) -> tuple[str, int]:
     """Second-pass Dual-Clip (`Full Mix` + `Vocal Stem`) + Cross-Stem `SBR` Gemini check over
     uncovered vocal-stem islands.
@@ -491,13 +493,25 @@ def fill_uncovered_vocal_spans(
         }
     ]
 
-    clip_meta: list[tuple[int, float, float, float, float, str, str, float, float]] = []
+    clip_meta: list[tuple[int, float, float, float, float, str, str, float, float, float]] = []
     for idx, (t0, t1, prev_txt, nxt_txt) in enumerate(uncovered_windows, start=1):
         c0 = max(0.0, t0 - 0.15)
         c1 = max(c0 + 0.5, t1 + 0.15)
         sbr_med, sbr_p90 = compute_window_stem_sbr(vocals_wav, instrumental_wav, t0, t1)
+        lead_over_back_p90 = (
+            compute_window_stem_sbr(lead_wav, backing_wav, t0, t1)[1]
+            if (
+                lead_wav is not None
+                and lead_wav.exists()
+                and backing_wav is not None
+                and backing_wav.exists()
+            )
+            else -99.0
+        )
         vox_mp3 = _encode_clip_mp3(vocals_wav, c0, c1)
-        clip_meta.append((idx, t0, t1, c0, c1, prev_txt, nxt_txt, sbr_med, sbr_p90))
+        clip_meta.append(
+            (idx, t0, t1, c0, c1, prev_txt, nxt_txt, sbr_med, sbr_p90, lead_over_back_p90)
+        )
         parts.append(
             {
                 "text": (
@@ -565,7 +579,7 @@ def fill_uncovered_vocal_spans(
         return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
     added = 0
-    for cid, raw_t0, raw_t1, c0, c1, prev_txt, nxt_txt, sbr_med, sbr_p90 in clip_meta:
+    for cid, raw_t0, raw_t1, c0, c1, prev_txt, nxt_txt, sbr_med, sbr_p90, lb_p90 in clip_meta:
         dur = c1 - c0
         c_obj = clips_map.get(cid, {})
         kind = str(c_obj.get("kind", "sung")).lower()
@@ -590,10 +604,13 @@ def fill_uncovered_vocal_spans(
             ):
                 continue
             # Physical SBR veto: if instrumental is >=3.0 dB louder at p90 and >=8.5 dB louder at
-            # median, a pure non-lexical hum ('Mmm'/'Ah') is formant-shaped instrumental bleed.
+            # median AND lead.wav does not clearly dominate backing.wav (>= +4.5 dB), a pure
+            # non-lexical hum ('Mmm'/'Ah') is formant-shaped instrumental bleed (whereas dense
+            # shoegaze mixes with foreground lead singing have lb_p90 >= +4.5 dB and are preserved).
             if (
                 sbr_p90 <= -3.0
                 and sbr_med <= -8.5
+                and lb_p90 < 4.5
                 and all(is_nonlexical_word(w) for w in txt.split())
             ):
                 saw_bleed_hum = True

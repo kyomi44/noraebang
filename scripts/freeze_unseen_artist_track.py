@@ -127,6 +127,10 @@ def freeze_unseen_song(
     # Enforce all overwrite and ear_verified guards BEFORE importing/invoking any GPU runner!
     validate_blind_freeze_preconditions(song_root, out_freeze_path)
 
+    from deepcuts.endpoint_chooser import (
+        FrozenEndpointChooserBundle,
+        run_canonical_phase95_endpoint_chooser,
+    )
     from deepcuts.errors import DeepcutsError
     from deepcuts.phase92_contract import load_phase92_bundle
     from deepcuts.phase93_contract import load_phase93_bundle
@@ -136,6 +140,10 @@ def freeze_unseen_song(
     )
     p93_bundle, p93_bundle_sha, p93_code_sha = load_phase93_bundle(
         REPO_ROOT / "evals" / "models" / "phase93_sequence_selector_frozen.json"
+    )
+    p95_bundle, p95_bundle_sha = FrozenEndpointChooserBundle.load(
+        REPO_ROOT / "evals" / "models" / "phase95_endpoint_chooser_frozen.json",
+        verify_code_sha=True,
     )
 
     from deepcuts.acoustic_signals import (
@@ -775,6 +783,33 @@ def freeze_unseen_song(
     if count_dual_lane_overlaps(p93_arm.lines) != (0, 0):
         raise DeepcutsError("Invalid Phase 9.3 arm with overlapping timings.")
 
+    p622_for_95 = run_phase62_intraphrase_fusion(
+        p621a.lines,
+        full_nano_lines,
+        asr_doc,
+        p621_sel_wins,
+        prof,
+        candidate_windows=cand_wins,
+        enable_62a_onsets=False,
+        enable_622_early_seams=True,
+        enable_62b_releases=False,
+        enable_62c_review_queue=False,
+    )
+    p95_arm = run_canonical_phase95_endpoint_chooser(
+        p72ab_plus_p82ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        p621_sel_wins,
+        prof,
+        p95_bundle,
+        lines_621a=p621a.lines,
+        lines_622=p622_for_95.lines,
+        lines_72ab=p72ab_arm.lines,
+        cold_lines=cold_aln.lines,
+        anchored_lines=anc_aln.lines if has_mach_anc else None,
+        has_machine_anchors=has_mach_anc,
+    )
+
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
     p60_bundle, p60_bundle_sha = FrozenSelectorBundle.load(p60_path, verify_code_sha=True)
@@ -1016,6 +1051,7 @@ def freeze_unseen_song(
             "p72ab_plus_p82ab_combined": _lines_dump(p72ab_plus_p82ab_arm.lines),
             "p72ab_plus_p92_learned": _lines_dump(p92_arm.lines),
             "p72ab_plus_p93_sequence": _lines_dump(p93_arm.lines),
+            "p95_endpoint_chooser": _lines_dump(p95_arm.lines),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
@@ -1043,6 +1079,7 @@ def freeze_unseen_song(
         "p72ab_plus_p82ab_combined",
         "p72ab_plus_p92_learned",
         "p72ab_plus_p93_sequence",
+        "p95_endpoint_chooser",
     )
     for name in required:
         arm = freeze_core["frozen_arms"].get(name)

@@ -231,6 +231,8 @@ class Pipeline:
                 bleed_spans_out=bleed_spans,
                 mix_wav=song.audio if song.audio.exists() else None,
                 instrumental_wav=stems.instrumental if stems.instrumental.exists() else None,
+                lead_wav=stems.lead if (stems.lead and stems.lead.exists()) else None,
+                backing_wav=stems.backing if (stems.backing and stems.backing.exists()) else None,
             )
         if bleed_spans != aln.non_vocal_spans:
             aln.non_vocal_spans = bleed_spans
@@ -476,6 +478,10 @@ class Pipeline:
                 or self.cfg.align.use_phase91_learned_refiner
                 or self.cfg.align.use_phase92_learned_refiner
                 or self.cfg.align.use_phase93_sequence_selector
+                or self.cfg.align.use_phase94_seam_selector
+                or self.cfg.align.use_phase92_learned_refiner
+                or self.cfg.align.use_phase93_sequence_selector
+                or self.cfg.align.use_phase94_seam_selector
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -507,6 +513,9 @@ class Pipeline:
             or self.cfg.align.use_phase82a_corroborated_seam_snap
             or self.cfg.align.use_phase82b_phoneme_melisma_releases
             or self.cfg.align.use_phase91_learned_refiner
+            or self.cfg.align.use_phase92_learned_refiner
+            or self.cfg.align.use_phase93_sequence_selector
+            or self.cfg.align.use_phase94_seam_selector
             or self.cfg.align.use_all_line_sustained_release_repair
             or self.cfg.align.use_ungated_solo_rescue
             or self.cfg.align.use_phase59_opening_repair
@@ -1044,10 +1053,19 @@ class Pipeline:
                 parts_621.append("c")
             p621_tag = f"+phase621_{''.join(parts_621)}"
 
+        lines_621a_saved = list(final_lines)
         p72_tag = ""
         p72_res = None
-        eff_72a = bool(acfg.use_phase72a_guarded_phrase_alts)
-        eff_72b = bool(acfg.use_phase72b_raw_vocal_choir_rescue)
+        eff_72a = bool(
+            acfg.use_phase72a_guarded_phrase_alts
+            or acfg.use_phase94_seam_selector
+            or acfg.use_phase95_endpoint_chooser
+        )
+        eff_72b = bool(
+            acfg.use_phase72b_raw_vocal_choir_rescue
+            or acfg.use_phase94_seam_selector
+            or acfg.use_phase95_endpoint_chooser
+        )
         if eff_72a or eff_72b:
             from deepcuts.evals import _is_lead_globally_gutted
             from deepcuts.phase72_rescue import run_phase72_post_fusion_rescue
@@ -1103,7 +1121,11 @@ class Pipeline:
                 parts_72.append("b")
             p72_tag = f"+phase72_{''.join(parts_72)}"
 
-        if bool(acfg.use_phase92_learned_refiner) and (
+        if (
+            bool(acfg.use_phase92_learned_refiner)
+            or bool(acfg.use_phase93_sequence_selector)
+            or bool(acfg.use_phase94_seam_selector)
+        ) and (
             bool(acfg.use_phase82a_corroborated_seam_snap)
             or bool(acfg.use_phase82b_phoneme_melisma_releases)
             or bool(acfg.use_phase91_learned_refiner)
@@ -1111,14 +1133,37 @@ class Pipeline:
             from deepcuts.errors import DeepcutsError
 
             raise DeepcutsError(
-                "Phase 9.2 refiner replaces Phase 8.2 / 9.1 directly on top of 7.2A+B; "
-                "do not enable use_phase92_learned_refiner alongside Phase 8.2 or 9.1 flags."
+                "Phase 9.2 / 9.3 / 9.4 replace Phase 8.2 / 9.1 directly on top of 7.2A+B; "
+                "do not enable them alongside Phase 8.2 or 9.1 flags."
+            )
+        if bool(acfg.use_phase93_sequence_selector) and bool(acfg.use_phase94_seam_selector):
+            from deepcuts.errors import DeepcutsError
+
+            raise DeepcutsError(
+                "Do not enable use_phase93_sequence_selector and use_phase94_seam_selector together."
             )
 
+        if bool(acfg.use_phase95_endpoint_chooser) and (
+            bool(acfg.use_phase91_learned_refiner)
+            or bool(acfg.use_phase92_learned_refiner)
+            or bool(acfg.use_phase93_sequence_selector)
+            or bool(acfg.use_phase94_seam_selector)
+        ):
+            from deepcuts.errors import DeepcutsError
+
+            raise DeepcutsError(
+                "Do not enable use_phase95_endpoint_chooser alongside Phase 9.1 / 9.2 / 9.3 / 9.4 flags."
+            )
+
+        lines_72ab_saved = list(final_lines)
         p82_tag = ""
         p82_res = None
-        eff_82a = bool(acfg.use_phase82a_corroborated_seam_snap)
-        eff_82b = bool(acfg.use_phase82b_phoneme_melisma_releases)
+        eff_82a = bool(
+            acfg.use_phase82a_corroborated_seam_snap or acfg.use_phase95_endpoint_chooser
+        )
+        eff_82b = bool(
+            acfg.use_phase82b_phoneme_melisma_releases or acfg.use_phase95_endpoint_chooser
+        )
         if eff_82a or eff_82b:
             from deepcuts.phase82_micro_seams import run_phase82_micro_seam_refinement
 
@@ -1153,8 +1198,6 @@ class Pipeline:
         p91_tag = ""
         p91_res = None
         if bool(acfg.use_phase91_learned_refiner):
-            from pathlib import Path
-
             from deepcuts.learned_refiner import (
                 FrozenLearnedRefinerBundle,
                 apply_learned_refiner_to_song,
@@ -1188,7 +1231,11 @@ class Pipeline:
             p91_tag = "+phase91_learned"
 
         p92_res = None
-        if bool(acfg.use_phase92_learned_refiner) or bool(acfg.use_phase93_sequence_selector):
+        if (
+            bool(acfg.use_phase92_learned_refiner)
+            or bool(acfg.use_phase93_sequence_selector)
+            or bool(acfg.use_phase94_seam_selector)
+        ):
             from deepcuts.learned_refiner import run_canonical_phase92_refinement
             from deepcuts.phase92_contract import load_phase92_bundle
 
@@ -1251,6 +1298,131 @@ class Pipeline:
             final_lines = p93_res.lines
             p91_tag = "+phase93a_nano_viterbi"
 
+        p94_res = None
+        if bool(acfg.use_phase94_seam_selector):
+            from deepcuts.seam_sequence_selector import (
+                FrozenSeamSequenceSelectorBundle,
+                run_canonical_phase94_seam_sequence_selection,
+            )
+
+            repo_root = Path(__file__).resolve().parents[2]
+            ref94_path = Path(acfg.phase94_selector_model)
+            if not ref94_path.is_absolute():
+                ref94_path = repo_root / ref94_path
+            ref94_bundle, _ = FrozenSeamSequenceSelectorBundle.load(ref94_path)
+            p94_budget_ids = (
+                set(res.p57_bundle.selected_window_ids)
+                | set(res.phase59_selected_window_ids)
+                | set(p621_res.selected_window_ids if p621_res is not None else [])
+            )
+            p94_sel_wins = [
+                w
+                for w in win_cache_by_bind.values()
+                if str(w.get("window_id", "")) in p94_budget_ids
+            ]
+            p94_res = run_canonical_phase94_seam_sequence_selection(
+                final_lines,
+                full_nano_lines,
+                asr_doc,
+                p94_sel_wins,
+                prof,
+                ref94_bundle,
+                candidate_windows=cand_wins,
+            )
+            final_lines = p94_res.lines
+            p91_tag = "+phase94_seam_viterbi"
+
+        p95_res = None
+        if bool(acfg.use_phase95_endpoint_chooser):
+            from deepcuts.endpoint_chooser import (
+                FrozenEndpointChooserBundle,
+                run_canonical_phase95_endpoint_chooser,
+            )
+            from deepcuts.intra_phrase_fusion import run_phase62_intraphrase_fusion
+            from deepcuts.models import Line
+
+            repo_root = Path(__file__).resolve().parents[2]
+            ref95_path = Path(acfg.phase95_chooser_model)
+            if not ref95_path.is_absolute():
+                ref95_path = repo_root / ref95_path
+            ref95_bundle, _ = FrozenEndpointChooserBundle.load(ref95_path)
+            p95_budget_ids = (
+                set(res.p57_bundle.selected_window_ids)
+                | set(res.phase59_selected_window_ids)
+                | set(p621_res.selected_window_ids if p621_res is not None else [])
+            )
+            p95_sel_wins = [
+                w
+                for w in win_cache_by_bind.values()
+                if str(w.get("window_id", "")) in p95_budget_ids
+            ]
+            p95_622_lines = run_phase62_intraphrase_fusion(
+                lines_621a_saved,
+                full_nano_lines,
+                asr_doc,
+                p95_sel_wins,
+                prof,
+                candidate_windows=cand_wins,
+                enable_62a_onsets=False,
+                enable_622_early_seams=True,
+                enable_62b_releases=False,
+                enable_62c_review_queue=False,
+            ).lines
+            cold_lns = None
+            anc_lns = None
+            has_mach_anc = False
+            snap_p = song.root / "alignment.oneshot_snapshot.json"
+            if snap_p.exists():
+                try:
+                    sdoc = json.loads(snap_p.read_text("utf-8"))
+                    has_mach_anc = bool(sdoc.get("has_machine_anchors", False))
+                    if sdoc.get("cold_lines"):
+                        cold_lns = [Line.model_validate(x) for x in sdoc["cold_lines"]]
+                    if has_mach_anc and sdoc.get("anchored_lines"):
+                        anc_lns = [Line.model_validate(x) for x in sdoc["anchored_lines"]]
+                except Exception:
+                    pass
+            p95_res = run_canonical_phase95_endpoint_chooser(
+                final_lines,
+                full_nano_lines,
+                asr_doc,
+                p95_sel_wins,
+                prof,
+                ref95_bundle,
+                lines_621a=lines_621a_saved,
+                lines_622=p95_622_lines,
+                lines_72ab=lines_72ab_saved,
+                cold_lines=cold_lns,
+                anchored_lines=anc_lns,
+                has_machine_anchors=has_mach_anc,
+            )
+            final_lines = p95_res.lines
+            p91_tag = "+phase95_endpoint_chooser"
+
+        vrec_res = None
+        if (
+            bool(acfg.reconcile_uncovered_lead_vocals)
+            and stems.lead
+            and stems.lead.exists()
+            and stems.backing
+            and stems.backing.exists()
+        ):
+            from deepcuts.stages.align.islands import extract_vocal_features
+            from deepcuts.vocal_reconciler import reconcile_uncovered_foreground_lead_vocals
+
+            lf_r = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+            bf_r = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+            vrec_res = reconcile_uncovered_foreground_lead_vocals(
+                final_lines,
+                prof,
+                lead_levels_db=lf_r.levels_db,
+                backing_levels_db=bf_r.levels_db,
+                stem_frame_s=lf_r.frame_s,
+                asr_doc=asr_doc,
+            )
+            if vrec_res.inserted_lines:
+                final_lines = vrec_res.lines
+
         note = (
             f" + phase59_recipe[sel_p2+dl:{len(res.dual_lane_realigned_backing_lines)}/{len(res.dual_lane_extended_lead_hold_lines)}, "
             f"rel:{len(res.all_line_release_candidates)}, solo:{len(res.solo_rescues)}, "
@@ -1286,6 +1458,18 @@ class Pipeline:
             )
         if p93_res is not None:
             note += f" + phase93[edits:{len(p93_res.selected_word_edits)}]"
+        if p94_res is not None:
+            note += (
+                f" + phase94[edits:{len(p94_res.selected_word_edits)}, "
+                f"rel:{p94_res.sustained_release_extensions_count}]"
+            )
+        if p95_res is not None:
+            note += (
+                f" + phase95[words:{p95_res.changed_words_count}, "
+                f"s:{p95_res.changed_starts_count}, e:{p95_res.changed_ends_count}]"
+            )
+        if vrec_res is not None and vrec_res.inserted_lines:
+            note += f" + vocal_reconciled:{len(vrec_res.inserted_lines)}"
 
         uncovered_spans: list[tuple[float, float]] = list(aln.uncovered_vocal_spans or [])
         if stems.vocals.exists():
