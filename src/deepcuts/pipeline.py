@@ -476,6 +476,10 @@ class Pipeline:
                 or self.cfg.align.use_phase91_learned_refiner
                 or self.cfg.align.use_phase92_learned_refiner
                 or self.cfg.align.use_phase93_sequence_selector
+                or self.cfg.align.use_phase94_seam_selector
+                or self.cfg.align.use_phase92_learned_refiner
+                or self.cfg.align.use_phase93_sequence_selector
+                or self.cfg.align.use_phase94_seam_selector
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -507,6 +511,9 @@ class Pipeline:
             or self.cfg.align.use_phase82a_corroborated_seam_snap
             or self.cfg.align.use_phase82b_phoneme_melisma_releases
             or self.cfg.align.use_phase91_learned_refiner
+            or self.cfg.align.use_phase92_learned_refiner
+            or self.cfg.align.use_phase93_sequence_selector
+            or self.cfg.align.use_phase94_seam_selector
             or self.cfg.align.use_all_line_sustained_release_repair
             or self.cfg.align.use_ungated_solo_rescue
             or self.cfg.align.use_phase59_opening_repair
@@ -995,15 +1002,7 @@ class Pipeline:
 
         p621_res = None
         eff_62a = bool(full_621 or acfg.use_phase621a_intraphrase_onsets)
-        eff_622 = bool(
-            acfg.use_phase622_early_onset_and_seam_fusion
-            or (
-                full_621
-                and not acfg.use_phase92_learned_refiner
-                and not acfg.use_phase93_sequence_selector
-                and not acfg.use_phase82a_corroborated_seam_snap
-            )
-        )
+        eff_622 = bool(acfg.use_phase622_early_onset_and_seam_fusion)
         eff_62b = bool(acfg.use_phase621b_sustained_releases)
         eff_62c = bool(full_621 or acfg.use_phase621c_intraphrase_alt_queue)
         if eff_62a or eff_622 or eff_62b or eff_62c:
@@ -1054,8 +1053,8 @@ class Pipeline:
 
         p72_tag = ""
         p72_res = None
-        eff_72a = bool(acfg.use_phase72a_guarded_phrase_alts)
-        eff_72b = bool(acfg.use_phase72b_raw_vocal_choir_rescue)
+        eff_72a = bool(acfg.use_phase72a_guarded_phrase_alts or acfg.use_phase94_seam_selector)
+        eff_72b = bool(acfg.use_phase72b_raw_vocal_choir_rescue or acfg.use_phase94_seam_selector)
         if eff_72a or eff_72b:
             from deepcuts.evals import _is_lead_globally_gutted
             from deepcuts.phase72_rescue import run_phase72_post_fusion_rescue
@@ -1111,7 +1110,11 @@ class Pipeline:
                 parts_72.append("b")
             p72_tag = f"+phase72_{''.join(parts_72)}"
 
-        if bool(acfg.use_phase92_learned_refiner) and (
+        if (
+            bool(acfg.use_phase92_learned_refiner)
+            or bool(acfg.use_phase93_sequence_selector)
+            or bool(acfg.use_phase94_seam_selector)
+        ) and (
             bool(acfg.use_phase82a_corroborated_seam_snap)
             or bool(acfg.use_phase82b_phoneme_melisma_releases)
             or bool(acfg.use_phase91_learned_refiner)
@@ -1119,8 +1122,14 @@ class Pipeline:
             from deepcuts.errors import DeepcutsError
 
             raise DeepcutsError(
-                "Phase 9.2 refiner replaces Phase 8.2 / 9.1 directly on top of 7.2A+B; "
-                "do not enable use_phase92_learned_refiner alongside Phase 8.2 or 9.1 flags."
+                "Phase 9.2 / 9.3 / 9.4 replace Phase 8.2 / 9.1 directly on top of 7.2A+B; "
+                "do not enable them alongside Phase 8.2 or 9.1 flags."
+            )
+        if bool(acfg.use_phase93_sequence_selector) and bool(acfg.use_phase94_seam_selector):
+            from deepcuts.errors import DeepcutsError
+
+            raise DeepcutsError(
+                "Do not enable use_phase93_sequence_selector and use_phase94_seam_selector together."
             )
 
         p82_tag = ""
@@ -1161,8 +1170,6 @@ class Pipeline:
         p91_tag = ""
         p91_res = None
         if bool(acfg.use_phase91_learned_refiner):
-            from pathlib import Path
-
             from deepcuts.learned_refiner import (
                 FrozenLearnedRefinerBundle,
                 apply_learned_refiner_to_song,
@@ -1196,7 +1203,11 @@ class Pipeline:
             p91_tag = "+phase91_learned"
 
         p92_res = None
-        if bool(acfg.use_phase92_learned_refiner) or bool(acfg.use_phase93_sequence_selector):
+        if (
+            bool(acfg.use_phase92_learned_refiner)
+            or bool(acfg.use_phase93_sequence_selector)
+            or bool(acfg.use_phase94_seam_selector)
+        ):
             from deepcuts.learned_refiner import run_canonical_phase92_refinement
             from deepcuts.phase92_contract import load_phase92_bundle
 
@@ -1259,6 +1270,40 @@ class Pipeline:
             final_lines = p93_res.lines
             p91_tag = "+phase93a_nano_viterbi"
 
+        p94_res = None
+        if bool(acfg.use_phase94_seam_selector):
+            from deepcuts.seam_sequence_selector import (
+                FrozenSeamSequenceSelectorBundle,
+                run_canonical_phase94_seam_sequence_selection,
+            )
+
+            repo_root = Path(__file__).resolve().parents[2]
+            ref94_path = Path(acfg.phase94_selector_model)
+            if not ref94_path.is_absolute():
+                ref94_path = repo_root / ref94_path
+            ref94_bundle, _ = FrozenSeamSequenceSelectorBundle.load(ref94_path)
+            p94_budget_ids = (
+                set(res.p57_bundle.selected_window_ids)
+                | set(res.phase59_selected_window_ids)
+                | set(p621_res.selected_window_ids if p621_res is not None else [])
+            )
+            p94_sel_wins = [
+                w
+                for w in win_cache_by_bind.values()
+                if str(w.get("window_id", "")) in p94_budget_ids
+            ]
+            p94_res = run_canonical_phase94_seam_sequence_selection(
+                final_lines,
+                full_nano_lines,
+                asr_doc,
+                p94_sel_wins,
+                prof,
+                ref94_bundle,
+                candidate_windows=cand_wins,
+            )
+            final_lines = p94_res.lines
+            p91_tag = "+phase94_seam_viterbi"
+
         note = (
             f" + phase59_recipe[sel_p2+dl:{len(res.dual_lane_realigned_backing_lines)}/{len(res.dual_lane_extended_lead_hold_lines)}, "
             f"rel:{len(res.all_line_release_candidates)}, solo:{len(res.solo_rescues)}, "
@@ -1294,6 +1339,11 @@ class Pipeline:
             )
         if p93_res is not None:
             note += f" + phase93[edits:{len(p93_res.selected_word_edits)}]"
+        if p94_res is not None:
+            note += (
+                f" + phase94[edits:{len(p94_res.selected_word_edits)}, "
+                f"rel:{p94_res.sustained_release_extensions_count}]"
+            )
 
         uncovered_spans: list[tuple[float, float]] = list(aln.uncovered_vocal_spans or [])
         if stems.vocals.exists():

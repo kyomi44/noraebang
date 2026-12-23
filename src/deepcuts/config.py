@@ -180,9 +180,9 @@ class AlignConfig(BaseModel):
     use_phase621c_intraphrase_alt_queue: bool = False
     """Phase 6.2.1C (opt-in surgical preview): Attach surgical sub-span `INTRA-PHRASE ALT` proposals in Studio without overriding CTC-vetoed words or untouched word curves."""
     use_phase621_production_recipe: bool = False
-    """Promoted Phase 6.2.1/6.2.2 production recipe: executes canonical Phase 5.9.1 post-selector recipe + `6.2.1A` hardened onset fusion + `6.2.2` dead-span/entrance/seam fusion + `6.2.1C` surgical `INTRA-PHRASE ALT` Studio preview while keeping `6.2.1B` experimental."""
+    """Promoted Phase 6.2.1 production recipe: executes canonical Phase 5.9.1 post-selector recipe + `6.2.1A` hardened onset fusion + `6.2.1C` surgical `INTRA-PHRASE ALT` Studio preview while keeping `6.2.1B` and `6.2.2` explicitly opt-in."""
     use_phase622_early_onset_and_seam_fusion: bool = False
-    """Phase 6.2.2 (opt-in standalone / enabled under `use_phase621_production_recipe` when `9.2`/`9.3` are inactive): General post-vocal dead-span rescue, post-silence vocal-entrance snap, and word-body-aware corroborated intra-phrase seam fusion."""
+    """Phase 6.2.2 (strictly opt-in challenger): General post-vocal dead-span rescue, post-silence vocal-entrance snap, and word-body-aware corroborated intra-phrase seam fusion."""
     use_phase72a_guarded_phrase_alts: bool = False
     """Phase 7.2A (opt-in challenger for prospective batch #18-#20; +37/-1, 0 new severe errors across 37 songs): Promote CTC-verified pre-existing `NANO PHRASE ALT` proposals and clear stale curves."""
     use_phase72b_raw_vocal_choir_rescue: bool = False
@@ -203,6 +203,10 @@ class AlignConfig(BaseModel):
     """Phase 9.3A-nano (opt-in global Viterbi sequence selector challenger; `False` retains 6.2.1A production default): Globally consistent per-lane Viterbi sequence selection over `Phase 9.2` and `Cohere Nano` with 31-feature multi-family protection shields."""
     phase93_selector_model: str = "evals/models/phase93_sequence_selector_frozen.json"
     """Path to the SHA-256-verified FrozenSequenceSelectorBundle JSON used when `use_phase93_sequence_selector=True`."""
+    use_phase94_seam_selector: bool = False
+    """Phase 9.4 (opt-in singing-seam & consonant-bloom Viterbi sequence selector; `False` retains 6.2.1A production default): Adds 220ms word-body SNR admission, monotonic phonetic-onset Free-ASR cues, consonant-cluster CTC, two-word seam phoneme/pitch features, and post-Viterbi coupled legato hold closure on top of `7.2A+B -> 9.2`."""
+    phase94_selector_model: str = "evals/models/phase94_seam_sequence_selector_frozen.json"
+    """Path to the SHA-256-verified FrozenSeamSequenceSelectorBundle JSON used when `use_phase94_seam_selector=True`."""
 
 
 class DiarizeConfig(BaseModel):
