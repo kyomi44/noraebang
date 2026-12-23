@@ -180,9 +180,9 @@ class AlignConfig(BaseModel):
     use_phase621c_intraphrase_alt_queue: bool = False
     """Phase 6.2.1C (opt-in surgical preview): Attach surgical sub-span `INTRA-PHRASE ALT` proposals in Studio without overriding CTC-vetoed words or untouched word curves."""
     use_phase621_production_recipe: bool = False
-    """Promoted Phase 6.2.1/6.2.2 production recipe: executes canonical Phase 5.9.1 post-selector recipe + `6.2.1A` hardened onset fusion + `6.2.2` dead-span/entrance/seam fusion + `6.2.1C` surgical `INTRA-PHRASE ALT` Studio preview while keeping `6.2.1B` experimental."""
+    """Promoted Phase 6.2.1 production recipe: executes canonical Phase 5.9.1 post-selector recipe + `6.2.1A` hardened onset fusion + `6.2.1C` surgical `INTRA-PHRASE ALT` Studio preview while keeping `6.2.1B` and `6.2.2` explicitly opt-in."""
     use_phase622_early_onset_and_seam_fusion: bool = False
-    """Phase 6.2.2 (opt-in standalone / enabled under `use_phase621_production_recipe` when `9.2`/`9.3` are inactive): General post-vocal dead-span rescue, post-silence vocal-entrance snap, and word-body-aware corroborated intra-phrase seam fusion."""
+    """Phase 6.2.2 (strictly opt-in challenger pending prospective blind evaluation): General post-vocal dead-span rescue, post-silence vocal-entrance snap, and word-body-aware corroborated intra-phrase seam fusion."""
     use_phase72a_guarded_phrase_alts: bool = False
     """Phase 7.2A (opt-in challenger for prospective batch #18-#20; +37/-1, 0 new severe errors across 37 songs): Promote CTC-verified pre-existing `NANO PHRASE ALT` proposals and clear stale curves."""
     use_phase72b_raw_vocal_choir_rescue: bool = False

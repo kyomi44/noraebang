@@ -940,7 +940,7 @@ def test_verify_registry_deploy_guard_blocks_stale_hashes_overwrites_and_fails(
     with pytest.raises(DeepcutsError, match="stale ear_verified timing hash"):
         verify_registry_deploy_guard(out_reg, baseline_registry_root=base_reg, evals_root=evals_dir)
 
-    # 2. Re-stamped timing overwrite without allow_overwrite_ear_verified -> blocked
+    # 2. Re-stamped timing overwrite without per-slug allowlist -> blocked
     mut_lines = [ln.model_copy(deep=True) for ln in lines_model]
     mut_lines[0].words[0].start = 5.30
     mut_sha = compute_alignment_timing_sha256(mut_lines)
@@ -955,6 +955,66 @@ def test_verify_registry_deploy_guard_blocks_stale_hashes_overwrites_and_fails(
     (out_reg / "rooms" / "locked-room.json").write_text(json.dumps(mut_doc), encoding="utf-8")
     with pytest.raises(DeepcutsError, match="ear-verified room protection"):
         verify_registry_deploy_guard(out_reg, baseline_registry_root=base_reg, evals_root=evals_dir)
+
+    # 3. Per-slug allowlist unlocks ONLY the named slug while still protecting sibling ear-verified rooms!
+    girls_doc = json.loads(json.dumps(room_doc))
+    girls_doc["meta"]["title"] = "Girls"
+    tracks_two = {
+        "tracks": [
+            *tracks_doc["tracks"],
+            {"slug": "girls", "artist": "Test Artist", "title": "Girls", "ear_verified": True},
+        ]
+    }
+    for reg in (base_reg, out_reg):
+        (reg / "tracks.json").write_text(json.dumps(tracks_two), encoding="utf-8")
+        (reg / "rooms" / "girls.json").write_text(json.dumps(girls_doc), encoding="utf-8")
+    (out_reg / "rooms" / "locked-room.json").write_text(json.dumps(mut_doc), encoding="utf-8")
+
+    ok_allow = verify_registry_deploy_guard(
+        out_reg,
+        baseline_registry_root=base_reg,
+        allowed_overwrite_ear_verified_slugs=("locked-room",),
+        evals_root=evals_dir,
+    )
+    assert ok_allow["ok"] is True
+    assert ok_allow["allowed_overwrite_ear_verified_slugs"] == ["locked-room"]
+
+    # Mutating sibling 'girls' while only 'locked-room' is allowlisted -> BLOCKED!
+    girls_mut = json.loads(json.dumps(mut_doc))
+    girls_mut["meta"]["title"] = "Girls"
+    (out_reg / "rooms" / "girls.json").write_text(json.dumps(girls_mut), encoding="utf-8")
+    with pytest.raises(DeepcutsError, match="girls: outgoing word timings differ"):
+        verify_registry_deploy_guard(
+            out_reg,
+            baseline_registry_root=base_reg,
+            allowed_overwrite_ear_verified_slugs="locked-room",
+            evals_root=evals_dir,
+        )
+
+    # Blanket wildcards ('*', True, '1') -> REJECTED!
+    for bad_token in ("*", "all", "1", True):
+        with pytest.raises(DeepcutsError, match="Blanket ear-verified"):
+            verify_registry_deploy_guard(
+                out_reg,
+                baseline_registry_root=base_reg,
+                allowed_overwrite_ear_verified_slugs=bad_token,
+                evals_root=evals_dir,
+            )
+
+    # 4. Baseline snapshot missing tracks.json -> ABORT (never silently skip ear-verified check!)
+    empty_base = tmp_path / "empty_baseline"
+    empty_base.mkdir()
+    with pytest.raises(DeepcutsError, match="missing tracks.json"):
+        verify_registry_deploy_guard(
+            out_reg, baseline_registry_root=empty_base, evals_root=evals_dir
+        )
+
+    # 5. Phase 6.2.2 flag is strictly opt-in False even when use_phase621_production_recipe=True
+    from deepcuts.config import load_config
+
+    cfg_prod = load_config()
+    cfg_prod.align.use_phase621_production_recipe = True
+    assert cfg_prod.align.use_phase622_early_onset_and_seam_fusion is False
 
 
 def test_phase622_dead_span_post_silence_entrance_and_body_seam_fusion_with_editorial_invariance() -> (

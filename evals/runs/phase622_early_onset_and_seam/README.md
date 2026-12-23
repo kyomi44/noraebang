@@ -3,6 +3,8 @@
 - **Git HEAD at run:** `7a62fb1` · **GPU calls:** `0` · **Read-only guard:** `True` · **Window-parity diffs:** `2`
 - **Honest accounting of `ctc_opening_tail_release` (`8a2aa06`):** `0` triggers across Internal-17 (`3,180` matched / `3,396` ref words) and Jamendo-20 (`+0/-0`); recorded as harmless but unvalidated on the benchmark.
 - **Songs improved / affected by Phase 6.2.2:** `19 / 37` (`10` internal, `9` external Jamendo).
+- **Provenance & scope note:** `Phase 6.2.2` is strictly opt-in (`use_phase622_early_onset_and_seam_fusion=False` by default, decoupled from `use_phase621_production_recipe`) pending prospective blind evaluation on `#18–#20`. Note that `ear - Give Way` (`P04` `"You were right"`, `P07` `"need"`) was named as a diagnostic lead in the audit that motivated `6.2.2` and is therefore an audit-prompted diagnostic target, **not** a zero-shot result.
+- **Known `6.2.2` regressions studied (subsequently addressed in `Phase 9.5` without song-specific rules):** *Cameron Winter — The Rolling Stones* `P27` (`"me and"`), *Faye Wong — Eyes On Me* `P28` (`"your heart"`), and *Sweet Trip — Milk* `P22` (`"will"`).
 
 | Cohort | Arm | Onsets @100ms | Δ Onsets | Releases @100ms | Δ Releases | Correction Words | Severe Onsets (>1s) | Severe Releases (>1s) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|

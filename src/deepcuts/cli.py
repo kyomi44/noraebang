@@ -1706,13 +1706,13 @@ def verify_registry_deploy_cmd(
             help="Optional live S3 registry snapshot directory to enforce ear-verified overwrite protection.",
         ),
     ] = None,
-    force_ear_verified: Annotated[
-        bool,
+    allow_overwrite_ear_verified_slugs: Annotated[
+        str | None,
         typer.Option(
-            "--force-ear-verified",
-            help="Explicitly allow overwriting ear_verified live room timings.",
+            "--allow-overwrite-ear-verified-slugs",
+            help="Comma-separated allowlist of specific ear_verified room slugs permitted to change.",
         ),
-    ] = False,
+    ] = None,
     config: ConfigOpt = None,
 ) -> None:
     """Pre-deploy gate for `no-rae-web/scripts/deploy.sh`: checks ear-verified protection and room-JSON preflight."""
@@ -1723,7 +1723,7 @@ def verify_registry_deploy_cmd(
         registry,
         baseline_registry_root=baseline_registry,
         library_root=cfg.library_path,
-        allow_overwrite_ear_verified=force_ear_verified,
+        allowed_overwrite_ear_verified_slugs=allow_overwrite_ear_verified_slugs or (),
     )
     s = res["preflight"]["summary"]
     out.print(

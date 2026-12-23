@@ -995,15 +995,7 @@ class Pipeline:
 
         p621_res = None
         eff_62a = bool(full_621 or acfg.use_phase621a_intraphrase_onsets)
-        eff_622 = bool(
-            acfg.use_phase622_early_onset_and_seam_fusion
-            or (
-                full_621
-                and not acfg.use_phase92_learned_refiner
-                and not acfg.use_phase93_sequence_selector
-                and not acfg.use_phase82a_corroborated_seam_snap
-            )
-        )
+        eff_622 = bool(acfg.use_phase622_early_onset_and_seam_fusion)
         eff_62b = bool(acfg.use_phase621b_sustained_releases)
         eff_62c = bool(full_621 or acfg.use_phase621c_intraphrase_alt_queue)
         if eff_62a or eff_622 or eff_62b or eff_62c:

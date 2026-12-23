@@ -344,24 +344,52 @@ def _room_version_timing_hashes(room_doc: dict[str, Any]) -> dict[str, str]:
     return hashes
 
 
+def _normalize_ear_verified_override_slugs(
+    slugs: Any,
+) -> set[str]:
+    """Parse and validate an explicit per-slug allowlist; reject blanket wildcards."""
+    if slugs is None or slugs is False:
+        return set()
+    if slugs is True:
+        raise DeepcutsError(
+            "Blanket ear-verified overwrite is prohibited; pass explicit slug(s) via "
+            "allowed_overwrite_ear_verified_slugs / ALLOW_OVERWRITE_EAR_VERIFIED_SLUGS."
+        )
+    items = [slugs] if isinstance(slugs, str) else list(slugs)
+    out: set[str] = set()
+    for raw in items:
+        for tok in str(raw).split(","):
+            s = tok.strip()
+            if not s:
+                continue
+            if s in ("*", "all", "ALL", "1", "true", "TRUE"):
+                raise DeepcutsError(
+                    f"Blanket ear-verified override token {s!r} is prohibited; name specific room slug(s)."
+                )
+            out.add(s)
+    return out
+
+
 def verify_registry_deploy_guard(
     registry_root: Path,
     *,
     baseline_registry_root: Path | None = None,
     library_root: Path | None = None,
-    allow_overwrite_ear_verified: bool = False,
+    allowed_overwrite_ear_verified_slugs: Any = (),
     min_uncovered_gap_s: float = 2.3,
     evals_root: Path | None = None,
 ) -> dict[str, Any]:
     """Pre-deploy gate for `no-rae-web/scripts/deploy.sh`:
 
     1. Verifies no outgoing room has a stale/mismatched `ear_verified_timing_sha256`.
-    2. When `baseline_registry_root` (e.g. live S3 `registry/` snapshot) is provided, verifies no
-       baseline `ear_verified` room was deleted, downgraded, or had any word timing mutated without
-       `allow_overwrite_ear_verified=True`.
+    2. When `baseline_registry_root` (e.g. live S3 `registry/` snapshot) is provided, requires
+       `baseline_registry_root/tracks.json` to exist (aborting if missing!) and verifies no
+       baseline `ear_verified` room was deleted, downgraded, or had any word timing mutated unless
+       its exact slug is listed in `allowed_overwrite_ear_verified_slugs`.
     3. Runs `run_registry_preflight` across all room JSONs in `registry_root` and raises `DeepcutsError`
        if any room reports `FAIL`.
     """
+    allow_slugs = _normalize_ear_verified_override_slugs(allowed_overwrite_ear_verified_slugs)
     tracks_p = registry_root / "tracks.json"
     if not tracks_p.exists():
         raise DeepcutsError(f"Registry tracks.json not found: {tracks_p}")
@@ -402,27 +430,39 @@ def verify_registry_deploy_guard(
 
     # 2. Ear-verified overwrite guard against baseline (live S3) registry
     ev_overwrite_violations: list[str] = []
-    if baseline_registry_root is not None and (baseline_registry_root / "tracks.json").exists():
-        base_tdoc = json.loads((baseline_registry_root / "tracks.json").read_text(encoding="utf-8"))
+    baseline_checked = False
+    if baseline_registry_root is not None:
+        base_tracks_p = baseline_registry_root / "tracks.json"
+        if not base_tracks_p.is_file():
+            raise DeepcutsError(
+                f"Baseline live registry snapshot is missing tracks.json: {base_tracks_p} "
+                "(refusing to skip ear-verified overwrite protection)."
+            )
+        base_tdoc = json.loads(base_tracks_p.read_text(encoding="utf-8"))
+        base_tracks_list = base_tdoc.get("tracks") if isinstance(base_tdoc, dict) else None
+        if not isinstance(base_tracks_list, list):
+            raise DeepcutsError(f"Invalid baseline tracks.json format: {base_tracks_p}")
+        baseline_checked = True
         out_by_slug = {
             str(t.get("slug")): t for t in tracks if isinstance(t, dict) and t.get("slug")
         }
-        for bt in base_tdoc.get("tracks") or []:
+        for bt in base_tracks_list:
             if not isinstance(bt, dict) or not bt.get("slug"):
                 continue
             slug = str(bt["slug"])
             is_ev, ev_reason = is_live_room_ear_verified(slug, baseline_registry_root)
             if not is_ev:
                 continue
+            slug_allowed = slug in allow_slugs
             base_rp = baseline_registry_root / "rooms" / f"{slug}.json"
             out_rp = registry_root / "rooms" / f"{slug}.json"
             if slug not in out_by_slug or not out_rp.exists():
-                if not allow_overwrite_ear_verified:
+                if not slug_allowed:
                     ev_overwrite_violations.append(
                         f"{slug}: ear-verified live room missing in outgoing registry ({ev_reason})"
                     )
                 continue
-            if base_rp.exists() and not allow_overwrite_ear_verified:
+            if base_rp.exists() and not slug_allowed:
                 base_rdoc = json.loads(base_rp.read_text(encoding="utf-8"))
                 out_rdoc = json.loads(out_rp.read_text(encoding="utf-8"))
                 base_hashes = _room_version_timing_hashes(base_rdoc)
@@ -440,7 +480,7 @@ def verify_registry_deploy_guard(
         raise DeepcutsError(
             "Deploy blocked by ear-verified room protection: "
             + "; ".join(ev_overwrite_violations)
-            + " (pass ALLOW_OVERWRITE_EAR_VERIFIED=1 / --force-ear-verified to override explicitly)."
+            + " (pass ALLOW_OVERWRITE_EAR_VERIFIED_SLUGS=<slug> / --allow-overwrite-ear-verified-slugs <slug> to override specific room(s))."
         )
 
     # 3. Full room-JSON preflight across outgoing registry
@@ -465,7 +505,7 @@ def verify_registry_deploy_guard(
     return {
         "ok": True,
         "registry_root": str(registry_root),
-        "baseline_checked": baseline_registry_root is not None
-        and (baseline_registry_root / "tracks.json").exists(),
+        "baseline_checked": baseline_checked,
+        "allowed_overwrite_ear_verified_slugs": sorted(allow_slugs),
         "preflight": preflight_payload,
     }
