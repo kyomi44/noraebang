@@ -219,6 +219,10 @@ class AlignConfig(BaseModel):
     """Phase 9.7 (opt-in vocal-mass-conserving joint span `(S, E)` & inter-word seam `(E_{k-1}, S_k)` Viterbi rescorer; `False` retains 6.2.1A production default): Replaces purely factorized marginal endpoint potentials with learned 2D span and seam dual-head ensembles inside exact bipartite per-lane Viterbi DP."""
     phase97_viterbi_model: str = "evals/models/phase97_joint_span_seam_frozen.json"
     """Path to the SHA-256-verified FrozenJointSpanSeamBundle JSON (cryptographically bound to `phase96_chooser_model`) used when `use_phase97_joint_span_seam_viterbi=True`."""
+    use_phase98_clean_evidence_viterbi: bool = False
+    """Phase 9.8 (opt-in clean-evidence, nested-upstream & inner-3-fold artist-OOF stacked joint span/seam Viterbi chooser; `False` retains 6.2.1A production default): Masks uncovered window evidence (`win=NaN`), unifies strict-141 `6.2.2` + Singing-CTC Viterbi generation across benchmark/freeze/runtime, uses per-stem 15th-percentile gain-invariant breath floors, and calibrates anchor-regime `(tau_anchored, tau_anchor_free)` + `>0.57s` abandoned-voiced hinge."""
+    phase98_viterbi_model: str = "evals/models/phase98_clean_evidence_viterbi_frozen.json"
+    """Path to the self-contained SHA-256-verified FrozenCleanEvidenceViterbiBundle JSON used when `use_phase98_clean_evidence_viterbi=True`."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
 

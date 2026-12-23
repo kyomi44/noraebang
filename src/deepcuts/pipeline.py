@@ -16,7 +16,7 @@ from rich.console import Console
 from deepcuts.audio import require
 from deepcuts.config import Config, expand
 from deepcuts.errors import LyricsNotFound
-from deepcuts.models import Alignment, Lyrics, StemSet
+from deepcuts.models import Alignment, Line, Lyrics, StemSet
 from deepcuts.stages import ingest as ingest_stage
 from deepcuts.stages.align import alignment_stem, resolve_device, run_alignment
 from deepcuts.stages.align.postprocess import low_confidence
@@ -310,6 +310,7 @@ class Pipeline:
             or acfg_fp.use_phase95_endpoint_chooser
             or acfg_fp.use_phase96_acoustic_stem_chooser
             or acfg_fp.use_phase97_joint_span_seam_viterbi
+            or acfg_fp.use_phase98_clean_evidence_viterbi
         ):
             repo_root_fp = Path(__file__).resolve().parents[2]
             if stems.lead and stems.lead.exists():
@@ -374,6 +375,25 @@ class Pipeline:
                 from deepcuts.joint_span_seam_viterbi import compute_joint_span_seam_code_sha256
 
                 params["joint_span_seam_code_sha256"] = compute_joint_span_seam_code_sha256()
+            if acfg_fp.use_phase98_clean_evidence_viterbi:
+                rp98 = Path(acfg_fp.phase98_viterbi_model)
+                fp_inputs.append(rp98 if rp98.is_absolute() else (repo_root_fp / rp98))
+                from deepcuts.clean_evidence_viterbi import (
+                    compute_clean_evidence_viterbi_code_sha256,
+                )
+
+                params["clean_evidence_viterbi_code_sha256"] = (
+                    compute_clean_evidence_viterbi_code_sha256()
+                )
+            if (
+                acfg_fp.use_phase95_endpoint_chooser
+                or acfg_fp.use_phase96_acoustic_stem_chooser
+                or acfg_fp.use_phase97_joint_span_seam_viterbi
+                or acfg_fp.use_phase98_clean_evidence_viterbi
+            ):
+                snap_fp = song.root / "alignment.oneshot_snapshot.json"
+                if snap_fp.exists():
+                    fp_inputs.append(snap_fp)
         fp = fingerprint(fp_inputs, params)
         if not self.forced("align") and song.is_fresh("align", fp) and song.alignment_path.exists():
             aln = song.load_alignment()
@@ -477,7 +497,16 @@ class Pipeline:
                 src_counts[s] = src_counts.get(s, 0) + 1
             src_summary = ", ".join(f"{k}:{v}" for k, v in sorted(src_counts.items()))
             snapshot_path = song.root / "alignment.oneshot_snapshot.json"
-            if not snapshot_path.exists():
+            if (
+                not snapshot_path.exists()
+                or self._load_verified_oneshot_snapshot_arms(
+                    song.root,
+                    sel_res.selected_lines,
+                    lead_override=stems.lead,
+                    backing_override=stems.backing,
+                )[0]
+                is None
+            ):
                 s1_idxs, _, _, _, _ = frozen_bundle.selector.evaluate_gate_masks_and_potentials(
                     m_graph, prof
                 )
@@ -517,6 +546,7 @@ class Pipeline:
                 or self.cfg.align.use_phase95_endpoint_chooser
                 or self.cfg.align.use_phase96_acoustic_stem_chooser
                 or self.cfg.align.use_phase97_joint_span_seam_viterbi
+                or self.cfg.align.use_phase98_clean_evidence_viterbi
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -551,6 +581,10 @@ class Pipeline:
             or self.cfg.align.use_phase92_learned_refiner
             or self.cfg.align.use_phase93_sequence_selector
             or self.cfg.align.use_phase94_seam_selector
+            or self.cfg.align.use_phase95_endpoint_chooser
+            or self.cfg.align.use_phase96_acoustic_stem_chooser
+            or self.cfg.align.use_phase97_joint_span_seam_viterbi
+            or self.cfg.align.use_phase98_clean_evidence_viterbi
             or self.cfg.align.use_all_line_sustained_release_repair
             or self.cfg.align.use_ungated_solo_rescue
             or self.cfg.align.use_phase59_opening_repair
@@ -866,6 +900,59 @@ class Pipeline:
         )
         return (updated, note)
 
+    @staticmethod
+    def _load_verified_oneshot_snapshot_arms(
+        song_root: Path,
+        expected_lines: list[Line],
+        *,
+        lead_override: Path | None = None,
+        backing_override: Path | None = None,
+    ) -> tuple[list[Line] | None, list[Line] | None, bool]:
+        """Load `cold_lines` and `anchored_lines` from `alignment.oneshot_snapshot.json` only if stem SHAs & tokens match."""
+        import json
+
+        from deepcuts.acoustic_signals import compute_song_stem_sha256s
+        from deepcuts.intra_phrase_fusion import _ascii_alpha_key
+        from deepcuts.models import Line
+
+        snap_p = song_root / "alignment.oneshot_snapshot.json"
+        if not snap_p.exists():
+            return (None, None, False)
+        try:
+            sdoc = json.loads(snap_p.read_text("utf-8"))
+            if not isinstance(sdoc, dict):
+                return (None, None, False)
+            snap_shas = sdoc.get("stem_sha256s")
+            if isinstance(snap_shas, dict) and snap_shas:
+                cur_shas = compute_song_stem_sha256s(
+                    song_root,
+                    lead_wav_override=lead_override,
+                    backing_wav_override=backing_override,
+                )
+                for k_st, v_sha in cur_shas.items():
+                    if k_st in snap_shas and str(snap_shas[k_st]) != str(v_sha):
+                        return (None, None, False)
+            exp_sig = [[_ascii_alpha_key(w.text) for w in ln.words] for ln in expected_lines]
+            raw_cold = sdoc.get("cold_lines")
+            if not raw_cold:
+                return (None, None, False)
+            cold_lns = [Line.model_validate(x) for x in raw_cold]
+            if [[_ascii_alpha_key(w.text) for w in ln.words] for ln in cold_lns] != exp_sig:
+                return (None, None, False)
+            has_mach_anc = bool(sdoc.get("has_machine_anchors", False))
+            anc_lns: list[Line] | None = None
+            if has_mach_anc and sdoc.get("anchored_lines"):
+                cand_anc = [Line.model_validate(x) for x in sdoc["anchored_lines"]]
+                if [[_ascii_alpha_key(w.text) for w in ln.words] for ln in cand_anc] == exp_sig:
+                    anc_lns = cand_anc
+                else:
+                    has_mach_anc = False
+            elif has_mach_anc:
+                has_mach_anc = False
+            return (cold_lns, anc_lns, has_mach_anc)
+        except Exception:
+            return (None, None, False)
+
     def _apply_canonical_phase59_recipe(
         self,
         song: SongDir,
@@ -1101,6 +1188,7 @@ class Pipeline:
             or acfg.use_phase95_endpoint_chooser
             or acfg.use_phase96_acoustic_stem_chooser
             or acfg.use_phase97_joint_span_seam_viterbi
+            or acfg.use_phase98_clean_evidence_viterbi
         )
         eff_72b = bool(
             acfg.use_phase72b_raw_vocal_choir_rescue
@@ -1108,6 +1196,7 @@ class Pipeline:
             or acfg.use_phase95_endpoint_chooser
             or acfg.use_phase96_acoustic_stem_chooser
             or acfg.use_phase97_joint_span_seam_viterbi
+            or acfg.use_phase98_clean_evidence_viterbi
         )
         if eff_72a or eff_72b:
             from deepcuts.evals import _is_lead_globally_gutted
@@ -1192,6 +1281,7 @@ class Pipeline:
                 acfg.use_phase95_endpoint_chooser,
                 acfg.use_phase96_acoustic_stem_chooser,
                 acfg.use_phase97_joint_span_seam_viterbi,
+                acfg.use_phase98_clean_evidence_viterbi,
             )
         )
         if n_endpoint_flags > 0 and (
@@ -1203,13 +1293,14 @@ class Pipeline:
             from deepcuts.errors import DeepcutsError
 
             raise DeepcutsError(
-                "Do not enable Phase 9.5 / 9.6 / 9.7 endpoint choosers alongside Phase 9.1 / 9.2 / 9.3 / 9.4 flags."
+                "Do not enable Phase 9.5 / 9.6 / 9.7 / 9.8 endpoint choosers alongside Phase 9.1 / 9.2 / 9.3 / 9.4 flags."
             )
         if n_endpoint_flags > 1:
             from deepcuts.errors import DeepcutsError
 
             raise DeepcutsError(
-                "Enable at most one of use_phase95_endpoint_chooser, use_phase96_acoustic_stem_chooser, and use_phase97_joint_span_seam_viterbi."
+                "Enable at most one of use_phase95_endpoint_chooser, use_phase96_acoustic_stem_chooser, "
+                "use_phase97_joint_span_seam_viterbi, and use_phase98_clean_evidence_viterbi."
             )
 
         lines_72ab_saved = list(final_lines)
@@ -1220,12 +1311,14 @@ class Pipeline:
             or acfg.use_phase95_endpoint_chooser
             or acfg.use_phase96_acoustic_stem_chooser
             or acfg.use_phase97_joint_span_seam_viterbi
+            or acfg.use_phase98_clean_evidence_viterbi
         )
         eff_82b = bool(
             acfg.use_phase82b_phoneme_melisma_releases
             or acfg.use_phase95_endpoint_chooser
             or acfg.use_phase96_acoustic_stem_chooser
             or acfg.use_phase97_joint_span_seam_viterbi
+            or acfg.use_phase98_clean_evidence_viterbi
         )
         if eff_82a or eff_82b:
             from deepcuts.phase82_micro_seams import run_phase82_micro_seam_refinement
@@ -1402,7 +1495,6 @@ class Pipeline:
                 run_canonical_phase95_endpoint_chooser,
             )
             from deepcuts.intra_phrase_fusion import run_phase62_intraphrase_fusion
-            from deepcuts.models import Line
 
             repo_root = Path(__file__).resolve().parents[2]
             ref95_path = Path(acfg.phase95_chooser_model)
@@ -1431,20 +1523,12 @@ class Pipeline:
                 enable_62b_releases=False,
                 enable_62c_review_queue=False,
             ).lines
-            cold_lns = None
-            anc_lns = None
-            has_mach_anc = False
-            snap_p = song.root / "alignment.oneshot_snapshot.json"
-            if snap_p.exists():
-                try:
-                    sdoc = json.loads(snap_p.read_text("utf-8"))
-                    has_mach_anc = bool(sdoc.get("has_machine_anchors", False))
-                    if sdoc.get("cold_lines"):
-                        cold_lns = [Line.model_validate(x) for x in sdoc["cold_lines"]]
-                    if has_mach_anc and sdoc.get("anchored_lines"):
-                        anc_lns = [Line.model_validate(x) for x in sdoc["anchored_lines"]]
-                except Exception:
-                    pass
+            cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                song.root,
+                final_lines,
+                lead_override=stems.lead,
+                backing_override=stems.backing,
+            )
             p95_res = run_canonical_phase95_endpoint_chooser(
                 final_lines,
                 full_nano_lines,
@@ -1469,7 +1553,6 @@ class Pipeline:
                 run_canonical_phase96_acoustic_stem_chooser,
             )
             from deepcuts.intra_phrase_fusion import run_phase62_intraphrase_fusion
-            from deepcuts.models import Line
             from deepcuts.stages.align.islands import extract_vocal_features
 
             repo_root = Path(__file__).resolve().parents[2]
@@ -1499,20 +1582,12 @@ class Pipeline:
                 enable_62b_releases=False,
                 enable_62c_review_queue=False,
             ).lines
-            cold_lns = None
-            anc_lns = None
-            has_mach_anc = False
-            snap_p = song.root / "alignment.oneshot_snapshot.json"
-            if snap_p.exists():
-                try:
-                    sdoc = json.loads(snap_p.read_text("utf-8"))
-                    has_mach_anc = bool(sdoc.get("has_machine_anchors", False))
-                    if sdoc.get("cold_lines"):
-                        cold_lns = [Line.model_validate(x) for x in sdoc["cold_lines"]]
-                    if has_mach_anc and sdoc.get("anchored_lines"):
-                        anc_lns = [Line.model_validate(x) for x in sdoc["anchored_lines"]]
-                except Exception:
-                    pass
+            cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                song.root,
+                final_lines,
+                lead_override=stems.lead,
+                backing_override=stems.backing,
+            )
             l_db = b_db = None
             s_fs = 0.05
             if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
@@ -1548,7 +1623,6 @@ class Pipeline:
                 FrozenJointSpanSeamBundle,
                 run_canonical_phase97_joint_span_seam_viterbi,
             )
-            from deepcuts.models import Line
             from deepcuts.stages.align.islands import extract_vocal_features
 
             repo_root = Path(__file__).resolve().parents[2]
@@ -1584,20 +1658,12 @@ class Pipeline:
                 enable_62b_releases=False,
                 enable_62c_review_queue=False,
             ).lines
-            cold_lns = None
-            anc_lns = None
-            has_mach_anc = False
-            snap_p = song.root / "alignment.oneshot_snapshot.json"
-            if snap_p.exists():
-                try:
-                    sdoc = json.loads(snap_p.read_text("utf-8"))
-                    has_mach_anc = bool(sdoc.get("has_machine_anchors", False))
-                    if sdoc.get("cold_lines"):
-                        cold_lns = [Line.model_validate(x) for x in sdoc["cold_lines"]]
-                    if has_mach_anc and sdoc.get("anchored_lines"):
-                        anc_lns = [Line.model_validate(x) for x in sdoc["anchored_lines"]]
-                except Exception:
-                    pass
+            cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                song.root,
+                final_lines,
+                lead_override=stems.lead,
+                backing_override=stems.backing,
+            )
             l_db = b_db = None
             s_fs = 0.05
             if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
@@ -1625,6 +1691,61 @@ class Pipeline:
             )
             final_lines = p97_res.lines
             p91_tag = "+phase97_joint_span_seam_viterbi"
+
+        p98_res = None
+        if bool(acfg.use_phase98_clean_evidence_viterbi):
+            from deepcuts.clean_evidence_viterbi import (
+                FrozenCleanEvidenceViterbiBundle,
+                run_canonical_phase98_clean_evidence_viterbi,
+            )
+            from deepcuts.stages.align.islands import extract_vocal_features
+
+            repo_root = Path(__file__).resolve().parents[2]
+            ref98_path = Path(acfg.phase98_viterbi_model)
+            if not ref98_path.is_absolute():
+                ref98_path = repo_root / ref98_path
+            ref98_bundle, _ = FrozenCleanEvidenceViterbiBundle.load(ref98_path)
+            p98_budget_ids = (
+                set(res.p57_bundle.selected_window_ids)
+                | set(res.phase59_selected_window_ids)
+                | set(p621_res.selected_window_ids if p621_res is not None else [])
+            )
+            p98_sel_wins = [
+                w
+                for w in win_cache_by_bind.values()
+                if str(w.get("window_id", "")) in p98_budget_ids
+            ]
+            cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                song.root,
+                final_lines,
+                lead_override=stems.lead,
+                backing_override=stems.backing,
+            )
+            l_db = b_db = None
+            s_fs = 0.05
+            if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+                lf_98 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+                bf_98 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+                l_db, b_db, s_fs = lf_98.levels_db, bf_98.levels_db, lf_98.frame_s
+            p98_res = run_canonical_phase98_clean_evidence_viterbi(
+                final_lines,
+                full_nano_lines,
+                asr_doc,
+                p98_sel_wins,
+                prof,
+                ref98_bundle,
+                lines_621a=lines_621a_saved,
+                lines_72ab=lines_72ab_saved,
+                cold_lines=cold_lns,
+                anchored_lines=anc_lns,
+                has_machine_anchors=has_mach_anc,
+                lead_levels_db=l_db,
+                backing_levels_db=b_db,
+                stem_frame_s=s_fs,
+                song_dir_root=song.root,
+            )
+            final_lines = p98_res.lines
+            p91_tag = "+phase98_clean_evidence_viterbi"
 
         vrec_res = None
         if (

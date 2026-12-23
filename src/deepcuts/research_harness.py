@@ -391,6 +391,8 @@ def score_north_star_song_level_metrics(
     total_cat_words = 0
     total_corr_words = 0
     total_matched_timing_corr_words = 0
+    total_pure_matched_timing_corr_words = 0
+    total_structural_overlap_defects = 0
     total_interventions = 0
     total_corr_lines = 0
     locks_gained = locks_lost = 0
@@ -417,6 +419,10 @@ def score_north_star_song_level_metrics(
         total_cat_words += int(a_doc["catastrophic_words_gt_1s"])
         total_corr_words += int(a_doc["words_requiring_correction"])
         total_matched_timing_corr_words += int(a_doc["matched_timing_only_correction_words"])
+        total_pure_matched_timing_corr_words += int(
+            a_doc["pure_matched_timing_only_correction_words"]
+        )
+        total_structural_overlap_defects += int(a_doc["structural_overlap_defect_words"])
         total_interventions += int(a_doc["intervention_clusters_requiring_correction"])
         total_corr_lines += int(a_doc["lines_requiring_correction"])
         tiers_by_words[str(a_doc["perfection_tier_by_words"])] += 1
@@ -452,6 +458,8 @@ def score_north_star_song_level_metrics(
         "catastrophic_words_gt_1s": total_cat_words,
         "total_words_requiring_correction": total_corr_words,
         "total_matched_timing_only_correction_words": total_matched_timing_corr_words,
+        "pure_matched_timing_only_correction_words": total_pure_matched_timing_corr_words,
+        "structural_overlap_defect_words": total_structural_overlap_defects,
         "total_intervention_clusters_requiring_correction": total_interventions,
         "total_lines_requiring_correction": total_corr_lines,
         "zero_correction_songs_gained": locks_gained,
@@ -596,6 +604,10 @@ def score_authoritative_alignment_corpus(
         "total_matched_timing_only_correction_words": int(
             ns["total_matched_timing_only_correction_words"]
         ),
+        "pure_matched_timing_only_correction_words": int(
+            ns["pure_matched_timing_only_correction_words"]
+        ),
+        "structural_overlap_defect_words": int(ns["structural_overlap_defect_words"]),
         "total_intervention_clusters_requiring_correction": int(
             ns["total_intervention_clusters_requiring_correction"]
         ),
