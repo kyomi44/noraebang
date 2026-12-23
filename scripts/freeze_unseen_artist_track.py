@@ -127,6 +127,10 @@ def freeze_unseen_song(
     # Enforce all overwrite and ear_verified guards BEFORE importing/invoking any GPU runner!
     validate_blind_freeze_preconditions(song_root, out_freeze_path)
 
+    from deepcuts.acoustic_stem_chooser import (
+        FrozenAcousticStemChooserBundle,
+        run_canonical_phase96_acoustic_stem_chooser,
+    )
     from deepcuts.endpoint_chooser import (
         FrozenEndpointChooserBundle,
         run_canonical_phase95_endpoint_chooser,
@@ -143,6 +147,10 @@ def freeze_unseen_song(
     )
     p95_bundle, p95_bundle_sha = FrozenEndpointChooserBundle.load(
         REPO_ROOT / "evals" / "models" / "phase95_endpoint_chooser_frozen.json",
+        verify_code_sha=True,
+    )
+    p96_bundle, p96_bundle_sha = FrozenAcousticStemChooserBundle.load(
+        REPO_ROOT / "evals" / "models" / "phase96_acoustic_stem_chooser_frozen.json",
         verify_code_sha=True,
     )
 
@@ -809,6 +817,21 @@ def freeze_unseen_song(
         anchored_lines=anc_aln.lines if has_mach_anc else None,
         has_machine_anchors=has_mach_anc,
     )
+    p96_arm = run_canonical_phase96_acoustic_stem_chooser(
+        p72ab_plus_p82ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        p621_sel_wins,
+        prof,
+        p96_bundle,
+        lines_621a=p621a.lines,
+        lines_622=p622_for_95.lines,
+        lines_72ab=p72ab_arm.lines,
+        cold_lines=cold_aln.lines,
+        anchored_lines=anc_aln.lines if has_mach_anc else None,
+        has_machine_anchors=has_mach_anc,
+        song_dir_root=song.root,
+    )
 
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
@@ -983,6 +1006,9 @@ def freeze_unseen_song(
             "learned_refiner_code_sha256": p92_code_sha,
             "phase93_selector_bundle_sha256": p93_bundle_sha,
             "sequence_selector_code_sha256": p93_code_sha,
+            "phase95_chooser_bundle_sha256": p95_bundle_sha,
+            "phase96_chooser_bundle_sha256": p96_bundle_sha,
+            "acoustic_stem_chooser_code_sha256": p96_bundle.acoustic_stem_chooser_code_sha256,
         },
         "cohere_compute_and_windowing": {
             "cohere_model_id": cohere_model_id,
@@ -1052,6 +1078,7 @@ def freeze_unseen_song(
             "p72ab_plus_p92_learned": _lines_dump(p92_arm.lines),
             "p72ab_plus_p93_sequence": _lines_dump(p93_arm.lines),
             "p95_endpoint_chooser": _lines_dump(p95_arm.lines),
+            "p96_acoustic_stem_chooser": _lines_dump(p96_arm.lines),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
@@ -1080,6 +1107,7 @@ def freeze_unseen_song(
         "p72ab_plus_p92_learned",
         "p72ab_plus_p93_sequence",
         "p95_endpoint_chooser",
+        "p96_acoustic_stem_chooser",
     )
     for name in required:
         arm = freeze_core["frozen_arms"].get(name)
