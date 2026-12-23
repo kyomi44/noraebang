@@ -1,0 +1,2889 @@
+{
+  "challenger_freeze_sha256": "4e6949068e7c6718706994033154ac1adb71cfddd0a596a0cf3cac75f241831b",
+  "schema_version": 1,
+  "frozen_at_utc": "2026-12-23T21:48:43.290895+00:00",
+  "git_commit": "2b46c4d233a45e8ac4c4e692a70d55e90989aaad",
+  "song": "Björk - Crying",
+  "parent_phase82_freeze_file": "crying_blind_freeze.json",
+  "parent_phase82_freeze_file_sha256": "e04fefab46bccf8b515ceb05a1b392f4a5f7e4db4dcff3b5ceda1f438fcaee41",
+  "parent_phase82_payload_sha256": "5d1041f48ae09d71e78dc8a73b36276eb7e9ed260e15640e932c9bc5cc6be953",
+  "has_machine_anchors": true,
+  "active_production_control_arm": "p621a_hardened_onsets",
+  "pre_registered_clean_viterbi_arm": "p98_clean_evidence_viterbi",
+  "pre_registered_primary_challenger_arm": "p99_connected_phrase_optimizer",
+  "production_selective_window_count": 4,
+  "model_provenance": {
+    "phase98_bundle_sha256": "fb347f1f80cbe5a9c7a4da1c350f9f69721173fcef98a7522bf308c27299e560",
+    "phase98_code_sha256": "c9f07a6c26f2ba355587d7c58f75e9f02e58a3bb08d4d5697fcd9f69623c8416",
+    "phase99_bundle_sha256": "52d0e16f9504c54a9ed2d379196bdc8d4258d4ce67410002b8d5390bf1abc5e9",
+    "phase99_code_sha256": "8c05725a8b9ef6d93720e33873f308cf64404a55e4e9a967ae9992e456b9f8f1"
+  },
+  "challenger_telemetry": {
+    "stage94a_prepass_edits": 0,
+    "p98_changed_words": 44,
+    "p98_changed_starts": 19,
+    "p98_changed_ends": 33,
+    "p99_accepted_phrases": 2,
+    "p99_changed_words": 45,
+    "p99_changed_starts": 22,
+    "p99_changed_ends": 34
+  },
+  "frozen_challenger_arms": {
+    "p98_clean_evidence_viterbi": [
+      {
+        "words": [
+          {
+            "text": "I",
+            "start": 14.14,
+            "end": 14.62,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.2142,
+            "onset_prob_100ms": 0.9062,
+            "onset_margin": 0.7282
+          },
+          {
+            "text": "travel",
+            "start": 14.62,
+            "end": 16.32,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.6017,
+            "onset_prob_100ms": 0.5828,
+            "onset_margin": 0.1742
+          }
+        ],
+        "anchor": 15.54,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "All",
+            "start": 19.16,
+            "end": 19.52,
+            "confidence": 0.592,
+            "provenance": "ctc",
+            "onset_entropy": 0.722,
+            "onset_prob_100ms": 0.4529,
+            "onset_margin": 0.0074
+          },
+          {
+            "text": "around",
+            "start": 19.52,
+            "end": 20.32,
+            "confidence": 0.654,
+            "provenance": "ctc",
+            "onset_entropy": 0.7174,
+            "onset_prob_100ms": 0.5881,
+            "onset_margin": 0.0239
+          },
+          {
+            "text": "the",
+            "start": 20.32,
+            "end": 20.5,
+            "confidence": 0.176,
+            "provenance": "ctc",
+            "onset_entropy": 0.7513,
+            "onset_prob_100ms": 0.3979,
+            "onset_margin": 0.0289
+          },
+          {
+            "text": "city",
+            "start": 20.5,
+            "end": 22.0,
+            "confidence": 0.717,
+            "provenance": "ctc",
+            "onset_entropy": 0.744,
+            "onset_prob_100ms": 0.3134,
+            "onset_margin": 0.0281
+          }
+        ],
+        "anchor": 20.52,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "Go",
+            "start": 24.44,
+            "end": 24.84,
+            "confidence": 0.816,
+            "provenance": "ctc",
+            "onset_entropy": 0.7092,
+            "onset_prob_100ms": 0.778,
+            "onset_margin": 0.0303
+          },
+          {
+            "text": "in",
+            "start": 24.84,
+            "end": 26.0,
+            "confidence": 0.968,
+            "provenance": "ctc",
+            "onset_entropy": 0.8707,
+            "onset_prob_100ms": 0.3038,
+            "onset_margin": 0.1744
+          },
+          {
+            "text": "and",
+            "start": 26.0,
+            "end": 27.02,
+            "confidence": 0.956,
+            "provenance": "ctc",
+            "onset_entropy": 0.7863,
+            "onset_prob_100ms": 0.1712,
+            "onset_margin": 0.0784
+          },
+          {
+            "text": "out",
+            "start": 27.02,
+            "end": 27.87,
+            "confidence": 0.818,
+            "provenance": "ctc",
+            "onset_entropy": 0.7571,
+            "onset_prob_100ms": 0.1521,
+            "onset_margin": 0.0584
+          },
+          {
+            "text": "of",
+            "start": 27.92,
+            "end": 28.68,
+            "confidence": 0.665,
+            "provenance": "ctc",
+            "onset_entropy": 0.7393,
+            "onset_prob_100ms": 0.7288,
+            "onset_margin": 0.007
+          }
+        ],
+        "anchor": 25.98,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "Locomotives",
+            "start": 30.02,
+            "end": 32.52,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.7095,
+            "onset_prob_100ms": 0.2327,
+            "onset_margin": 0.0515
+          }
+        ],
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "All",
+            "start": 34.34,
+            "end": 34.73,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.3968,
+            "onset_prob_100ms": 0.5052,
+            "onset_margin": 0.0462
+          },
+          {
+            "text": "alone",
+            "start": 34.73,
+            "end": 36.08,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.7025,
+            "onset_prob_100ms": 0.4131,
+            "onset_margin": 0.0838
+          }
+        ],
+        "anchor": 35.72,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "There's",
+            "start": 40.22,
+            "end": 40.48,
+            "confidence": 0.077,
+            "provenance": "ctc",
+            "onset_entropy": 0.8073,
+            "onset_prob_100ms": 0.4409,
+            "onset_margin": 0.1089
+          },
+          {
+            "text": "no",
+            "start": 40.48,
+            "end": 40.76,
+            "confidence": 0.788,
+            "provenance": "ctc",
+            "onset_entropy": 0.8228,
+            "onset_prob_100ms": 0.4684,
+            "onset_margin": 0.0099
+          },
+          {
+            "text": "one",
+            "start": 40.76,
+            "end": 41.18,
+            "confidence": 0.727,
+            "provenance": "ctc",
+            "onset_entropy": 0.8271,
+            "onset_prob_100ms": 0.2247,
+            "onset_margin": 0.0145
+          },
+          {
+            "text": "here",
+            "start": 41.18,
+            "end": 42.88,
+            "confidence": 0.522,
+            "provenance": "ctc",
+            "onset_entropy": 0.8532,
+            "onset_prob_100ms": 0.2832,
+            "onset_margin": 0.0368
+          }
+        ],
+        "anchor": 41.65,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 44.36,
+            "end": 44.64,
+            "confidence": 0.6,
+            "provenance": "ctc",
+            "onset_entropy": 0.7131,
+            "onset_prob_100ms": 0.59,
+            "onset_margin": 0.031
+          },
+          {
+            "text": "people",
+            "start": 44.64,
+            "end": 45.64,
+            "confidence": 0.743,
+            "provenance": "ctc",
+            "onset_entropy": 0.7316,
+            "onset_prob_100ms": 0.3196,
+            "onset_margin": 0.0039
+          },
+          {
+            "text": "everywhere",
+            "start": 45.64,
+            "end": 47.32,
+            "confidence": 0.662,
+            "provenance": "ctc",
+            "onset_entropy": 0.7838,
+            "onset_prob_100ms": 0.1696,
+            "onset_margin": 0.081
+          }
+        ],
+        "anchor": 45.85,
+        "anchor_end": 51.59,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 54.88,
+            "end": 55.28,
+            "confidence": 0.681,
+            "provenance": "cand_rep_consensus",
+            "onset_entropy": 0.9842,
+            "onset_prob_100ms": 0.4408,
+            "onset_margin": 0.0367
+          },
+          {
+            "text": "'cause",
+            "start": 55.28,
+            "end": 56.16,
+            "confidence": 0.506,
+            "provenance": "ctc",
+            "onset_entropy": 0.9927,
+            "onset_prob_100ms": 0.3569,
+            "onset_margin": 0.0333
+          },
+          {
+            "text": "I",
+            "start": 56.16,
+            "end": 56.64,
+            "confidence": 0.894,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.367,
+            "onset_margin": 0.0001
+          },
+          {
+            "text": "need",
+            "start": 56.64,
+            "end": 57.28,
+            "confidence": 0.645,
+            "provenance": "ctc",
+            "onset_entropy": 0.9906,
+            "onset_prob_100ms": 0.3209,
+            "onset_margin": 0.003
+          },
+          {
+            "text": "you",
+            "start": 57.28,
+            "end": 59.02,
+            "confidence": 0.376,
+            "provenance": "entrance_recovery",
+            "onset_entropy": 0.9615,
+            "onset_prob_100ms": 0.4411,
+            "onset_margin": 0.0109
+          }
+        ],
+        "anchor": 56.31,
+        "stanza": 1
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 59.06,
+            "end": 59.76,
+            "confidence": 0.543,
+            "provenance": "ctc",
+            "onset_entropy": 0.9974,
+            "onset_prob_100ms": 0.5063,
+            "onset_margin": 0.0081
+          },
+          {
+            "text": "I",
+            "start": 59.76,
+            "end": 60.1,
+            "confidence": 0.78,
+            "provenance": "ctc",
+            "onset_entropy": 0.8301,
+            "onset_prob_100ms": 0.2289,
+            "onset_margin": 0.3138
+          },
+          {
+            "text": "can",
+            "start": 60.1,
+            "end": 60.8,
+            "confidence": 0.768,
+            "provenance": "ctc",
+            "onset_entropy": 0.803,
+            "onset_prob_100ms": 0.5762,
+            "onset_margin": 0.0717
+          },
+          {
+            "text": "feel",
+            "start": 60.8,
+            "end": 61.36,
+            "confidence": 0.652,
+            "provenance": "ctc",
+            "onset_entropy": 0.7517,
+            "onset_prob_100ms": 0.5774,
+            "onset_margin": 0.038
+          },
+          {
+            "text": "you",
+            "start": 61.36,
+            "end": 63.46,
+            "confidence": 0.577,
+            "provenance": "ctc",
+            "onset_entropy": 0.7894,
+            "onset_prob_100ms": 0.4951,
+            "onset_margin": 0.0116
+          }
+        ],
+        "anchor": 60.55,
+        "stanza": 1
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 63.56,
+            "end": 64.56,
+            "confidence": 0.592,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "'cause",
+            "start": 64.56,
+            "end": 65.36,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "I",
+            "start": 65.42,
+            "end": 65.5,
+            "confidence": 0.444,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "need",
+            "start": 65.54,
+            "end": 65.96,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "you",
+            "start": 65.96,
+            "end": 67.26,
+            "confidence": 0.6,
+            "provenance": "ctc",
+            "onset_entropy": 0.8455,
+            "onset_prob_100ms": 0.5931,
+            "onset_margin": 0.2083
+          }
+        ],
+        "anchor": 64.69,
+        "stanza": 1
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 67.3,
+            "end": 68.5,
+            "confidence": 0.6,
+            "provenance": "prosody_repair",
+            "onset_entropy": 0.7881,
+            "onset_prob_100ms": 0.5498,
+            "onset_margin": 0.0311
+          },
+          {
+            "text": "'cause",
+            "start": 68.52,
+            "end": 69.64,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "I",
+            "start": 69.64,
+            "end": 70.28,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "care",
+            "start": 70.28,
+            "end": 72.0,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          }
+        ],
+        "anchor": 68.84,
+        "anchor_end": 74.88,
+        "stanza": 1
+      },
+      {
+        "words": [
+          {
+            "text": "It's",
+            "start": 88.46,
+            "end": 88.86,
+            "confidence": 0.648,
+            "provenance": "ctc",
+            "onset_entropy": 0.8851,
+            "onset_prob_100ms": 0.3679,
+            "onset_margin": 0.023
+          },
+          {
+            "text": "a",
+            "start": 88.86,
+            "end": 89.5,
+            "confidence": 0.964,
+            "provenance": "ctc",
+            "onset_entropy": 0.882,
+            "onset_prob_100ms": 0.4864,
+            "onset_margin": 0.0029
+          },
+          {
+            "text": "hot",
+            "start": 89.5,
+            "end": 90.9,
+            "confidence": 0.926,
+            "provenance": "ctc",
+            "onset_entropy": 0.9981,
+            "onset_prob_100ms": 0.3545,
+            "onset_margin": 0.0191
+          },
+          {
+            "text": "day",
+            "start": 90.9,
+            "end": 92.22,
+            "confidence": 0.98,
+            "provenance": "ctc",
+            "onset_entropy": 0.6981,
+            "onset_prob_100ms": 0.0985,
+            "onset_margin": 0.007
+          }
+        ],
+        "anchor": 90.07,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 93.38,
+            "end": 93.86,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.6042,
+            "onset_prob_100ms": 0.4696,
+            "onset_margin": 0.3069
+          },
+          {
+            "text": "I'm",
+            "start": 93.86,
+            "end": 94.32,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.5438,
+            "onset_prob_100ms": 0.4152,
+            "onset_margin": 0.218
+          },
+          {
+            "text": "dressed",
+            "start": 94.32,
+            "end": 96.24,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.5477,
+            "onset_prob_100ms": 0.472,
+            "onset_margin": 0.3885
+          },
+          {
+            "text": "likely",
+            "start": 96.26,
+            "end": 97.94,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.6027,
+            "onset_prob_100ms": 0.3571,
+            "onset_margin": 0.0715
+          }
+        ],
+        "anchor": 94.86,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "I",
+            "start": 98.58,
+            "end": 98.8,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.6315,
+            "onset_prob_100ms": 0.379,
+            "onset_margin": 0.2495
+          },
+          {
+            "text": "move",
+            "start": 98.8,
+            "end": 99.32,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.4293,
+            "onset_prob_100ms": 0.7167,
+            "onset_margin": 0.3455
+          },
+          {
+            "text": "carefully",
+            "start": 99.32,
+            "end": 101.8,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.4939,
+            "onset_prob_100ms": 0.612,
+            "onset_margin": 0.483
+          }
+        ],
+        "anchor": 100.1,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "Through",
+            "start": 102.34,
+            "end": 102.9,
+            "confidence": 0.765,
+            "provenance": "ctc",
+            "onset_entropy": 0.6153,
+            "onset_prob_100ms": 0.7522,
+            "onset_margin": 0.2706
+          },
+          {
+            "text": "the",
+            "start": 102.9,
+            "end": 103.14,
+            "confidence": 0.536,
+            "provenance": "ctc",
+            "onset_entropy": 0.7123,
+            "onset_prob_100ms": 0.3318,
+            "onset_margin": 0.0041
+          },
+          {
+            "text": "crowd",
+            "start": 103.14,
+            "end": 104.52,
+            "confidence": 0.935,
+            "provenance": "ctc",
+            "onset_entropy": 0.7283,
+            "onset_prob_100ms": 0.3998,
+            "onset_margin": 0.0029
+          }
+        ],
+        "anchor": 103.82,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "Here",
+            "start": 106.98,
+            "end": 107.86,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.1819,
+            "onset_prob_100ms": 0.9319,
+            "onset_margin": 0.7013
+          },
+          {
+            "text": "everyone",
+            "start": 107.88,
+            "end": 110.16,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.5642,
+            "onset_prob_100ms": 0.454,
+            "onset_margin": 0.3253
+          }
+        ],
+        "anchor": 108.46,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "Are",
+            "start": 110.58,
+            "end": 110.74,
+            "confidence": 0.35,
+            "provenance": "sibilant_snap",
+            "onset_entropy": 0.7562,
+            "onset_prob_100ms": 0.7251,
+            "onset_margin": 0.3888
+          },
+          {
+            "text": "so",
+            "start": 110.76,
+            "end": 111.52,
+            "confidence": 0.994,
+            "provenance": "sibilant_snap",
+            "onset_entropy": 0.7114,
+            "onset_prob_100ms": 0.3253,
+            "onset_margin": 0.0007
+          },
+          {
+            "text": "vulnerable",
+            "start": 112.03,
+            "end": 113.6,
+            "confidence": 0.699,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3685,
+            "onset_margin": 0.0008
+          }
+        ],
+        "anchor": 112.08,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 116.64,
+            "end": 117.06,
+            "confidence": 0.994,
+            "provenance": "ctc",
+            "onset_entropy": 0.6801,
+            "onset_prob_100ms": 0.6459,
+            "onset_margin": 0.0034
+          },
+          {
+            "text": "I'm",
+            "start": 117.06,
+            "end": 117.44,
+            "confidence": 0.677,
+            "provenance": "ctc",
+            "onset_entropy": 0.7201,
+            "onset_prob_100ms": 0.1204,
+            "onset_margin": 0.0176
+          },
+          {
+            "text": "as",
+            "start": 117.44,
+            "end": 117.7,
+            "confidence": 0.818,
+            "provenance": "ctc",
+            "onset_entropy": 0.7327,
+            "onset_prob_100ms": 0.3047,
+            "onset_margin": 0.0029
+          },
+          {
+            "text": "well",
+            "start": 117.7,
+            "end": 118.58,
+            "confidence": 0.634,
+            "provenance": "ctc",
+            "onset_entropy": 0.7171,
+            "onset_prob_100ms": 0.5499,
+            "onset_margin": 0.001
+          }
+        ],
+        "anchor": 118.15,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "There's",
+            "start": 122.82,
+            "end": 123.06,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.1967,
+            "onset_prob_100ms": 0.9692,
+            "onset_margin": 0.6993
+          },
+          {
+            "text": "no",
+            "start": 123.06,
+            "end": 123.44,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.0851,
+            "onset_prob_100ms": 0.9798,
+            "onset_margin": 0.9229
+          },
+          {
+            "text": "one",
+            "start": 123.46,
+            "end": 123.7,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.4183,
+            "onset_prob_100ms": 0.6087,
+            "onset_margin": 0.1129
+          },
+          {
+            "text": "here",
+            "start": 123.7,
+            "end": 125.48,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.397,
+            "onset_prob_100ms": 0.7256,
+            "onset_margin": 0.386
+          }
+        ],
+        "anchor": 124.27,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 126.98,
+            "end": 127.2,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.0354,
+            "onset_prob_100ms": 0.979,
+            "onset_margin": 0.9527
+          },
+          {
+            "text": "people",
+            "start": 127.2,
+            "end": 128.24,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.2372,
+            "onset_prob_100ms": 0.7964,
+            "onset_margin": 0.2352
+          },
+          {
+            "text": "everywhere",
+            "start": 128.24,
+            "end": 130.32,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.5792,
+            "onset_prob_100ms": 0.2519,
+            "onset_margin": 0.0203
+          }
+        ],
+        "anchor": 128.41,
+        "anchor_end": 134.15,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 137.16,
+            "end": 137.94,
+            "confidence": 0.609,
+            "provenance": "cand_rep_consensus",
+            "onset_entropy": 0.9999,
+            "onset_prob_100ms": 0.5032,
+            "onset_margin": 0.0001
+          },
+          {
+            "text": "'cause",
+            "start": 137.94,
+            "end": 138.72,
+            "confidence": 0.329,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3671,
+            "onset_margin": 0.0006
+          },
+          {
+            "text": "I",
+            "start": 138.74,
+            "end": 139.27,
+            "confidence": 0.81,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3657,
+            "onset_margin": 0.0006
+          },
+          {
+            "text": "need",
+            "start": 139.29,
+            "end": 139.9,
+            "confidence": 0.508,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3634,
+            "onset_margin": 0.0004
+          },
+          {
+            "text": "you",
+            "start": 139.9,
+            "end": 141.62,
+            "confidence": 0.031,
+            "provenance": "ctc",
+            "onset_entropy": 0.9999,
+            "onset_prob_100ms": 0.3744,
+            "onset_margin": 0.0003
+          }
+        ],
+        "anchor": 138.87,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 141.68,
+            "end": 142.16,
+            "confidence": 0.107,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "I",
+            "start": 142.16,
+            "end": 142.32,
+            "confidence": 0.49,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "can",
+            "start": 142.32,
+            "end": 143.38,
+            "confidence": 0.843,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "feel",
+            "start": 143.42,
+            "end": 144.04,
+            "confidence": 0.748,
+            "provenance": "ctc",
+            "onset_entropy": 0.995,
+            "onset_prob_100ms": 0.337,
+            "onset_margin": 0.0153
+          },
+          {
+            "text": "you",
+            "start": 144.04,
+            "end": 145.74,
+            "confidence": 0.635,
+            "provenance": "ctc",
+            "onset_entropy": 0.9784,
+            "onset_prob_100ms": 0.4049,
+            "onset_margin": 0.0098
+          }
+        ],
+        "anchor": 143.14,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 145.78,
+            "end": 146.22,
+            "confidence": 0.6,
+            "provenance": "prosody_repair",
+            "onset_entropy": 0.8002,
+            "onset_prob_100ms": 0.475,
+            "onset_margin": 0.0626
+          },
+          {
+            "text": "'cause",
+            "start": 146.96,
+            "end": 147.58,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "I",
+            "start": 147.66,
+            "end": 148.08,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "need",
+            "start": 148.14,
+            "end": 148.6,
+            "confidence": 0.565,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "you",
+            "start": 148.62,
+            "end": 149.42,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          }
+        ],
+        "anchor": 147.21,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 149.98,
+            "end": 151.8,
+            "confidence": 0.7,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "'cause",
+            "start": 151.82,
+            "end": 153.84,
+            "confidence": 0.789,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3661,
+            "onset_margin": 0.0003
+          },
+          {
+            "text": "I",
+            "start": 153.92,
+            "end": 154.66,
+            "confidence": 0.905,
+            "provenance": "ctc",
+            "onset_entropy": 0.9935,
+            "onset_prob_100ms": 0.3359,
+            "onset_margin": 0.0289
+          },
+          {
+            "text": "care",
+            "start": 155.78,
+            "end": 158.76,
+            "confidence": 0.845,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3667,
+            "onset_margin": 0.0333
+          }
+        ],
+        "anchor": 151.47,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Only",
+            "start": 168.78,
+            "end": 169.1,
+            "confidence": 0.374,
+            "provenance": "ctc",
+            "onset_entropy": 0.791,
+            "onset_prob_100ms": 0.4077,
+            "onset_margin": 0.0014
+          },
+          {
+            "text": "if",
+            "start": 169.1,
+            "end": 169.46,
+            "confidence": 0.453,
+            "provenance": "ctc",
+            "onset_entropy": 0.8108,
+            "onset_prob_100ms": 0.5272,
+            "onset_margin": 0.0013
+          },
+          {
+            "text": "a",
+            "start": 169.46,
+            "end": 169.86,
+            "confidence": 0.972,
+            "provenance": "ctc",
+            "onset_entropy": 0.8736,
+            "onset_prob_100ms": 0.5606,
+            "onset_margin": 0.2631
+          },
+          {
+            "text": "ship",
+            "start": 170.32,
+            "end": 171.34,
+            "confidence": 0.837,
+            "provenance": "ctc",
+            "onset_entropy": 0.9999,
+            "onset_prob_100ms": 0.3623,
+            "onset_margin": 0.0004
+          },
+          {
+            "text": "would",
+            "start": 171.5,
+            "end": 171.68,
+            "confidence": 0.322,
+            "provenance": "ctc",
+            "onset_entropy": 0.8064,
+            "onset_prob_100ms": 0.2275,
+            "onset_margin": 0.3387
+          },
+          {
+            "text": "sail",
+            "start": 171.94,
+            "end": 172.52,
+            "confidence": 0.767,
+            "provenance": "ctc",
+            "onset_entropy": 0.7552,
+            "onset_prob_100ms": 0.1526,
+            "onset_margin": 0.0165
+          },
+          {
+            "text": "in",
+            "start": 172.52,
+            "end": 173.18,
+            "confidence": 0.266,
+            "provenance": "ctc",
+            "onset_entropy": 0.7908,
+            "onset_prob_100ms": 0.5966,
+            "onset_margin": 0.0263
+          }
+        ],
+        "anchor": 170.35,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Or",
+            "start": 173.92,
+            "end": 174.22,
+            "confidence": 0.459,
+            "provenance": "ctc",
+            "onset_entropy": 0.8048,
+            "onset_prob_100ms": 0.6846,
+            "onset_margin": 0.3596
+          },
+          {
+            "text": "just",
+            "start": 174.22,
+            "end": 174.68,
+            "confidence": 0.702,
+            "provenance": "ctc",
+            "onset_entropy": 0.7874,
+            "onset_prob_100ms": 0.171,
+            "onset_margin": 0.003
+          },
+          {
+            "text": "somebody",
+            "start": 174.68,
+            "end": 176.54,
+            "confidence": 0.638,
+            "provenance": "ctc",
+            "onset_entropy": 0.834,
+            "onset_prob_100ms": 0.3204,
+            "onset_margin": 0.1128
+          },
+          {
+            "text": "came",
+            "start": 176.54,
+            "end": 177.42,
+            "confidence": 0.283,
+            "provenance": "ctc",
+            "onset_entropy": 0.7447,
+            "onset_prob_100ms": 0.2837,
+            "onset_margin": 0.0168
+          }
+        ],
+        "anchor": 175.43,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 178.1,
+            "end": 178.38,
+            "confidence": 0.653,
+            "provenance": "ctc",
+            "onset_entropy": 0.7946,
+            "onset_prob_100ms": 0.4567,
+            "onset_margin": 0.0062
+          },
+          {
+            "text": "knocked",
+            "start": 178.4,
+            "end": 179.77,
+            "confidence": 0.391,
+            "provenance": "ctc",
+            "onset_entropy": 0.8449,
+            "onset_prob_100ms": 0.4331,
+            "onset_margin": 0.0047
+          },
+          {
+            "text": "on",
+            "start": 179.85,
+            "end": 180.11,
+            "confidence": 0.014,
+            "provenance": "ctc",
+            "onset_entropy": 0.9916,
+            "onset_prob_100ms": 0.4097,
+            "onset_margin": 0.0424
+          },
+          {
+            "text": "my",
+            "start": 180.18,
+            "end": 180.53,
+            "confidence": 0.186,
+            "provenance": "ctc",
+            "onset_entropy": 0.9917,
+            "onset_prob_100ms": 0.4041,
+            "onset_margin": 0.0421
+          },
+          {
+            "text": "door",
+            "start": 180.58,
+            "end": 180.98,
+            "confidence": 0.028,
+            "provenance": "ctc",
+            "onset_entropy": 0.7764,
+            "onset_prob_100ms": 0.7441,
+            "onset_margin": 0.396
+          }
+        ],
+        "anchor": 179.51,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Or",
+            "start": 181.04,
+            "end": 181.32,
+            "confidence": 0.906,
+            "provenance": "ctc",
+            "onset_entropy": 0.8642,
+            "onset_prob_100ms": 0.5729,
+            "onset_margin": 0.277
+          },
+          {
+            "text": "just,",
+            "start": 181.35,
+            "end": 181.96,
+            "confidence": 0.811,
+            "provenance": "ctc",
+            "onset_entropy": 0.7883,
+            "onset_prob_100ms": 0.3162,
+            "onset_margin": 0.0534
+          },
+          {
+            "text": "or",
+            "start": 182.58,
+            "end": 182.84,
+            "confidence": 0.787,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3659,
+            "onset_margin": 0.0343
+          },
+          {
+            "text": "just",
+            "start": 182.84,
+            "end": 183.66,
+            "confidence": 0.858,
+            "provenance": "ctc",
+            "onset_entropy": 0.819,
+            "onset_prob_100ms": 0.3236,
+            "onset_margin": 0.0095
+          },
+          {
+            "text": "something",
+            "start": 183.66,
+            "end": 187.82,
+            "confidence": 0.842,
+            "provenance": "ctc",
+            "onset_entropy": 0.8145,
+            "onset_prob_100ms": 0.3134,
+            "onset_margin": 0.1429
+          }
+        ],
+        "anchor": 182.55,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 187.88,
+            "end": 188.74,
+            "confidence": 0.6,
+            "provenance": "prosody_repair",
+            "onset_entropy": 0.9139,
+            "onset_prob_100ms": 0.4421,
+            "onset_margin": 0.0082
+          },
+          {
+            "text": "'cause",
+            "start": 188.74,
+            "end": 189.36,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "I",
+            "start": 189.54,
+            "end": 189.7,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "need",
+            "start": 189.82,
+            "end": 190.02,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "you",
+            "start": 190.04,
+            "end": 191.18,
+            "confidence": 0.6,
+            "provenance": "singability_repair",
+            "onset_entropy": 0.9193,
+            "onset_prob_100ms": 0.6162,
+            "onset_margin": 0.0999
+          }
+        ],
+        "anchor": 188.52,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 191.22,
+            "end": 191.76,
+            "confidence": 0.642,
+            "provenance": "ctc",
+            "onset_entropy": 0.8795,
+            "onset_prob_100ms": 0.5552,
+            "onset_margin": 0.1414
+          },
+          {
+            "text": "I",
+            "start": 191.76,
+            "end": 191.94,
+            "confidence": 0.574,
+            "provenance": "ctc",
+            "onset_entropy": 0.8601,
+            "onset_prob_100ms": 0.33,
+            "onset_margin": 0.0653
+          },
+          {
+            "text": "can",
+            "start": 191.94,
+            "end": 192.34,
+            "confidence": 0.719,
+            "provenance": "ctc",
+            "onset_entropy": 0.8512,
+            "onset_prob_100ms": 0.3339,
+            "onset_margin": 0.0292
+          },
+          {
+            "text": "feel",
+            "start": 192.36,
+            "end": 193.57,
+            "confidence": 0.717,
+            "provenance": "ctc",
+            "onset_entropy": 0.8988,
+            "onset_prob_100ms": 0.2906,
+            "onset_margin": 0.2122
+          },
+          {
+            "text": "you",
+            "start": 193.59,
+            "end": 195.04,
+            "confidence": 0.646,
+            "provenance": "ctc",
+            "onset_entropy": 0.8192,
+            "onset_prob_100ms": 0.3655,
+            "onset_margin": 0.0163
+          }
+        ],
+        "anchor": 192.67,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 195.37,
+            "end": 195.74,
+            "confidence": 0.7,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "'cause",
+            "start": 195.74,
+            "end": 196.54,
+            "confidence": 0.541,
+            "provenance": "ctc",
+            "onset_entropy": 0.8977,
+            "onset_prob_100ms": 0.4004,
+            "onset_margin": 0.0837
+          },
+          {
+            "text": "I",
+            "start": 196.56,
+            "end": 197.02,
+            "confidence": 0.929,
+            "provenance": "ctc",
+            "onset_entropy": 0.9321,
+            "onset_prob_100ms": 0.2672,
+            "onset_margin": 0.0094
+          },
+          {
+            "text": "need",
+            "start": 197.02,
+            "end": 197.68,
+            "confidence": 0.675,
+            "provenance": "ctc",
+            "onset_entropy": 0.8716,
+            "onset_prob_100ms": 0.2017,
+            "onset_margin": 0.1157
+          },
+          {
+            "text": "you",
+            "start": 197.7,
+            "end": 199.43,
+            "confidence": 0.447,
+            "provenance": "ctc",
+            "onset_entropy": 0.9274,
+            "onset_prob_100ms": 0.2773,
+            "onset_margin": 0.1672
+          }
+        ],
+        "anchor": 196.82,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 239.52,
+            "end": 239.9,
+            "confidence": 0.146,
+            "provenance": "ctc",
+            "onset_entropy": 0.8029,
+            "onset_prob_100ms": 0.4715,
+            "onset_margin": 0.0232
+          },
+          {
+            "text": "'cause",
+            "start": 239.9,
+            "end": 245.9,
+            "confidence": 0.436,
+            "provenance": "ctc",
+            "onset_entropy": 0.8474,
+            "onset_prob_100ms": 0.4184,
+            "onset_margin": 0.0776
+          },
+          {
+            "text": "I",
+            "start": 246.4,
+            "end": 247.62,
+            "confidence": 0.286,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3672,
+            "onset_margin": 0.0011
+          },
+          {
+            "text": "care",
+            "start": 247.62,
+            "end": 258.28,
+            "confidence": 0.328,
+            "provenance": "ctc",
+            "onset_entropy": 0.9356,
+            "onset_prob_100ms": 0.2593,
+            "onset_margin": 0.0166
+          }
+        ],
+        "stanza": 3
+      }
+    ],
+    "p99_connected_phrase_optimizer": [
+      {
+        "words": [
+          {
+            "text": "I",
+            "start": 14.14,
+            "end": 14.62,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.2142,
+            "onset_prob_100ms": 0.9062,
+            "onset_margin": 0.7282
+          },
+          {
+            "text": "travel",
+            "start": 14.62,
+            "end": 16.32,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.6017,
+            "onset_prob_100ms": 0.5828,
+            "onset_margin": 0.1742
+          }
+        ],
+        "anchor": 15.54,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "All",
+            "start": 19.16,
+            "end": 19.52,
+            "confidence": 0.592,
+            "provenance": "ctc",
+            "onset_entropy": 0.722,
+            "onset_prob_100ms": 0.4529,
+            "onset_margin": 0.0074
+          },
+          {
+            "text": "around",
+            "start": 19.52,
+            "end": 20.32,
+            "confidence": 0.654,
+            "provenance": "ctc",
+            "onset_entropy": 0.7174,
+            "onset_prob_100ms": 0.5881,
+            "onset_margin": 0.0239
+          },
+          {
+            "text": "the",
+            "start": 20.32,
+            "end": 20.5,
+            "confidence": 0.176,
+            "provenance": "ctc",
+            "onset_entropy": 0.7513,
+            "onset_prob_100ms": 0.3979,
+            "onset_margin": 0.0289
+          },
+          {
+            "text": "city",
+            "start": 20.5,
+            "end": 22.0,
+            "confidence": 0.717,
+            "provenance": "ctc",
+            "onset_entropy": 0.744,
+            "onset_prob_100ms": 0.3134,
+            "onset_margin": 0.0281
+          }
+        ],
+        "anchor": 20.52,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "Go",
+            "start": 24.44,
+            "end": 24.84,
+            "confidence": 0.816,
+            "provenance": "ctc",
+            "onset_entropy": 0.7092,
+            "onset_prob_100ms": 0.778,
+            "onset_margin": 0.0303
+          },
+          {
+            "text": "in",
+            "start": 24.84,
+            "end": 26.0,
+            "confidence": 0.968,
+            "provenance": "ctc",
+            "onset_entropy": 0.8707,
+            "onset_prob_100ms": 0.3038,
+            "onset_margin": 0.1744
+          },
+          {
+            "text": "and",
+            "start": 26.0,
+            "end": 27.02,
+            "confidence": 0.956,
+            "provenance": "ctc",
+            "onset_entropy": 0.7863,
+            "onset_prob_100ms": 0.1712,
+            "onset_margin": 0.0784
+          },
+          {
+            "text": "out",
+            "start": 27.02,
+            "end": 27.87,
+            "confidence": 0.818,
+            "provenance": "ctc",
+            "onset_entropy": 0.7571,
+            "onset_prob_100ms": 0.1521,
+            "onset_margin": 0.0584
+          },
+          {
+            "text": "of",
+            "start": 27.92,
+            "end": 28.68,
+            "confidence": 0.665,
+            "provenance": "ctc",
+            "onset_entropy": 0.7393,
+            "onset_prob_100ms": 0.7288,
+            "onset_margin": 0.007
+          }
+        ],
+        "anchor": 25.98,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "Locomotives",
+            "start": 30.02,
+            "end": 32.52,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.7095,
+            "onset_prob_100ms": 0.2327,
+            "onset_margin": 0.0515
+          }
+        ],
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "All",
+            "start": 34.34,
+            "end": 34.73,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.3968,
+            "onset_prob_100ms": 0.5052,
+            "onset_margin": 0.0462
+          },
+          {
+            "text": "alone",
+            "start": 34.73,
+            "end": 36.08,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.7025,
+            "onset_prob_100ms": 0.4131,
+            "onset_margin": 0.0838
+          }
+        ],
+        "anchor": 35.72,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "There's",
+            "start": 40.22,
+            "end": 40.48,
+            "confidence": 0.077,
+            "provenance": "ctc",
+            "onset_entropy": 0.8073,
+            "onset_prob_100ms": 0.4409,
+            "onset_margin": 0.1089
+          },
+          {
+            "text": "no",
+            "start": 40.48,
+            "end": 40.76,
+            "confidence": 0.788,
+            "provenance": "ctc",
+            "onset_entropy": 0.8228,
+            "onset_prob_100ms": 0.4684,
+            "onset_margin": 0.0099
+          },
+          {
+            "text": "one",
+            "start": 40.76,
+            "end": 41.18,
+            "confidence": 0.727,
+            "provenance": "ctc",
+            "onset_entropy": 0.8271,
+            "onset_prob_100ms": 0.2247,
+            "onset_margin": 0.0145
+          },
+          {
+            "text": "here",
+            "start": 41.18,
+            "end": 42.88,
+            "confidence": 0.522,
+            "provenance": "ctc",
+            "onset_entropy": 0.8532,
+            "onset_prob_100ms": 0.2832,
+            "onset_margin": 0.0368
+          }
+        ],
+        "anchor": 41.65,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 44.36,
+            "end": 44.64,
+            "confidence": 0.6,
+            "provenance": "ctc",
+            "onset_entropy": 0.7131,
+            "onset_prob_100ms": 0.59,
+            "onset_margin": 0.031
+          },
+          {
+            "text": "people",
+            "start": 44.64,
+            "end": 45.64,
+            "confidence": 0.743,
+            "provenance": "ctc",
+            "onset_entropy": 0.7316,
+            "onset_prob_100ms": 0.3196,
+            "onset_margin": 0.0039
+          },
+          {
+            "text": "everywhere",
+            "start": 45.64,
+            "end": 47.32,
+            "confidence": 0.662,
+            "provenance": "ctc",
+            "onset_entropy": 0.7838,
+            "onset_prob_100ms": 0.1696,
+            "onset_margin": 0.081
+          }
+        ],
+        "anchor": 45.85,
+        "anchor_end": 51.59,
+        "stanza": 0
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 54.88,
+            "end": 55.28,
+            "confidence": 0.681,
+            "provenance": "cand_rep_consensus",
+            "onset_entropy": 0.9842,
+            "onset_prob_100ms": 0.4408,
+            "onset_margin": 0.0367
+          },
+          {
+            "text": "'cause",
+            "start": 55.28,
+            "end": 56.16,
+            "confidence": 0.506,
+            "provenance": "ctc",
+            "onset_entropy": 0.9927,
+            "onset_prob_100ms": 0.3569,
+            "onset_margin": 0.0333
+          },
+          {
+            "text": "I",
+            "start": 56.16,
+            "end": 56.64,
+            "confidence": 0.894,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.367,
+            "onset_margin": 0.0001
+          },
+          {
+            "text": "need",
+            "start": 56.64,
+            "end": 57.28,
+            "confidence": 0.645,
+            "provenance": "ctc",
+            "onset_entropy": 0.9906,
+            "onset_prob_100ms": 0.3209,
+            "onset_margin": 0.003
+          },
+          {
+            "text": "you",
+            "start": 57.28,
+            "end": 59.02,
+            "confidence": 0.376,
+            "provenance": "entrance_recovery",
+            "onset_entropy": 0.9615,
+            "onset_prob_100ms": 0.4411,
+            "onset_margin": 0.0109
+          }
+        ],
+        "anchor": 56.31,
+        "stanza": 1
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 59.06,
+            "end": 59.76,
+            "confidence": 0.543,
+            "provenance": "ctc",
+            "onset_entropy": 0.9974,
+            "onset_prob_100ms": 0.5063,
+            "onset_margin": 0.0081
+          },
+          {
+            "text": "I",
+            "start": 59.76,
+            "end": 60.1,
+            "confidence": 0.78,
+            "provenance": "ctc",
+            "onset_entropy": 0.8301,
+            "onset_prob_100ms": 0.2289,
+            "onset_margin": 0.3138
+          },
+          {
+            "text": "can",
+            "start": 60.1,
+            "end": 60.8,
+            "confidence": 0.768,
+            "provenance": "ctc",
+            "onset_entropy": 0.803,
+            "onset_prob_100ms": 0.5762,
+            "onset_margin": 0.0717
+          },
+          {
+            "text": "feel",
+            "start": 60.8,
+            "end": 61.36,
+            "confidence": 0.652,
+            "provenance": "ctc",
+            "onset_entropy": 0.7517,
+            "onset_prob_100ms": 0.5774,
+            "onset_margin": 0.038
+          },
+          {
+            "text": "you",
+            "start": 61.36,
+            "end": 63.46,
+            "confidence": 0.577,
+            "provenance": "ctc",
+            "onset_entropy": 0.7894,
+            "onset_prob_100ms": 0.4951,
+            "onset_margin": 0.0116
+          }
+        ],
+        "anchor": 60.55,
+        "stanza": 1
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 63.56,
+            "end": 64.56,
+            "confidence": 0.592,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "'cause",
+            "start": 64.56,
+            "end": 65.36,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "I",
+            "start": 65.42,
+            "end": 65.5,
+            "confidence": 0.444,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "need",
+            "start": 65.54,
+            "end": 65.96,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "you",
+            "start": 65.96,
+            "end": 67.26,
+            "confidence": 0.6,
+            "provenance": "ctc",
+            "onset_entropy": 0.8455,
+            "onset_prob_100ms": 0.5931,
+            "onset_margin": 0.2083
+          }
+        ],
+        "anchor": 64.69,
+        "stanza": 1
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 67.3,
+            "end": 68.5,
+            "confidence": 0.6,
+            "provenance": "prosody_repair",
+            "onset_entropy": 0.7881,
+            "onset_prob_100ms": 0.5498,
+            "onset_margin": 0.0311
+          },
+          {
+            "text": "'cause",
+            "start": 68.52,
+            "end": 69.64,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "I",
+            "start": 69.64,
+            "end": 70.28,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "care",
+            "start": 70.28,
+            "end": 72.0,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          }
+        ],
+        "anchor": 68.84,
+        "anchor_end": 74.88,
+        "stanza": 1
+      },
+      {
+        "words": [
+          {
+            "text": "It's",
+            "start": 88.46,
+            "end": 88.86,
+            "confidence": 0.648,
+            "provenance": "ctc",
+            "onset_entropy": 0.8851,
+            "onset_prob_100ms": 0.3679,
+            "onset_margin": 0.023
+          },
+          {
+            "text": "a",
+            "start": 88.86,
+            "end": 89.5,
+            "confidence": 0.964,
+            "provenance": "ctc",
+            "onset_entropy": 0.882,
+            "onset_prob_100ms": 0.4864,
+            "onset_margin": 0.0029
+          },
+          {
+            "text": "hot",
+            "start": 89.5,
+            "end": 90.9,
+            "confidence": 0.926,
+            "provenance": "ctc",
+            "onset_entropy": 0.9981,
+            "onset_prob_100ms": 0.3545,
+            "onset_margin": 0.0191
+          },
+          {
+            "text": "day",
+            "start": 90.9,
+            "end": 92.22,
+            "confidence": 0.98,
+            "provenance": "ctc",
+            "onset_entropy": 0.6981,
+            "onset_prob_100ms": 0.0985,
+            "onset_margin": 0.007
+          }
+        ],
+        "anchor": 90.07,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 93.38,
+            "end": 93.86,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.6042,
+            "onset_prob_100ms": 0.4696,
+            "onset_margin": 0.3069
+          },
+          {
+            "text": "I'm",
+            "start": 93.86,
+            "end": 94.32,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.5438,
+            "onset_prob_100ms": 0.4152,
+            "onset_margin": 0.218
+          },
+          {
+            "text": "dressed",
+            "start": 94.32,
+            "end": 96.24,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.5477,
+            "onset_prob_100ms": 0.472,
+            "onset_margin": 0.3885
+          },
+          {
+            "text": "likely",
+            "start": 96.26,
+            "end": 97.94,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.6027,
+            "onset_prob_100ms": 0.3571,
+            "onset_margin": 0.0715
+          }
+        ],
+        "anchor": 94.86,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "I",
+            "start": 98.58,
+            "end": 98.8,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.6315,
+            "onset_prob_100ms": 0.379,
+            "onset_margin": 0.2495
+          },
+          {
+            "text": "move",
+            "start": 98.8,
+            "end": 99.32,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.4293,
+            "onset_prob_100ms": 0.7167,
+            "onset_margin": 0.3455
+          },
+          {
+            "text": "carefully",
+            "start": 99.32,
+            "end": 101.8,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.4939,
+            "onset_prob_100ms": 0.612,
+            "onset_margin": 0.483
+          }
+        ],
+        "anchor": 100.1,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "Through",
+            "start": 102.34,
+            "end": 102.9,
+            "confidence": 0.765,
+            "provenance": "ctc",
+            "onset_entropy": 0.6153,
+            "onset_prob_100ms": 0.7522,
+            "onset_margin": 0.2706
+          },
+          {
+            "text": "the",
+            "start": 102.9,
+            "end": 103.14,
+            "confidence": 0.536,
+            "provenance": "ctc",
+            "onset_entropy": 0.7123,
+            "onset_prob_100ms": 0.3318,
+            "onset_margin": 0.0041
+          },
+          {
+            "text": "crowd",
+            "start": 103.14,
+            "end": 104.52,
+            "confidence": 0.935,
+            "provenance": "ctc",
+            "onset_entropy": 0.7283,
+            "onset_prob_100ms": 0.3998,
+            "onset_margin": 0.0029
+          }
+        ],
+        "anchor": 103.82,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "Here",
+            "start": 106.98,
+            "end": 107.86,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.1819,
+            "onset_prob_100ms": 0.9319,
+            "onset_margin": 0.7013
+          },
+          {
+            "text": "everyone",
+            "start": 107.88,
+            "end": 110.16,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.5642,
+            "onset_prob_100ms": 0.454,
+            "onset_margin": 0.3253
+          }
+        ],
+        "anchor": 108.46,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "Are",
+            "start": 110.58,
+            "end": 110.74,
+            "confidence": 0.35,
+            "provenance": "sibilant_snap",
+            "onset_entropy": 0.7562,
+            "onset_prob_100ms": 0.7251,
+            "onset_margin": 0.3888
+          },
+          {
+            "text": "so",
+            "start": 110.76,
+            "end": 111.52,
+            "confidence": 0.994,
+            "provenance": "sibilant_snap",
+            "onset_entropy": 0.7114,
+            "onset_prob_100ms": 0.3253,
+            "onset_margin": 0.0007
+          },
+          {
+            "text": "vulnerable",
+            "start": 112.03,
+            "end": 113.6,
+            "confidence": 0.699,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3685,
+            "onset_margin": 0.0008
+          }
+        ],
+        "anchor": 112.08,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 116.64,
+            "end": 117.06,
+            "confidence": 0.994,
+            "provenance": "ctc",
+            "onset_entropy": 0.6801,
+            "onset_prob_100ms": 0.6459,
+            "onset_margin": 0.0034
+          },
+          {
+            "text": "I'm",
+            "start": 117.06,
+            "end": 117.44,
+            "confidence": 0.677,
+            "provenance": "ctc",
+            "onset_entropy": 0.7201,
+            "onset_prob_100ms": 0.1204,
+            "onset_margin": 0.0176
+          },
+          {
+            "text": "as",
+            "start": 117.44,
+            "end": 117.7,
+            "confidence": 0.818,
+            "provenance": "ctc",
+            "onset_entropy": 0.7327,
+            "onset_prob_100ms": 0.3047,
+            "onset_margin": 0.0029
+          },
+          {
+            "text": "well",
+            "start": 117.7,
+            "end": 118.58,
+            "confidence": 0.634,
+            "provenance": "ctc",
+            "onset_entropy": 0.7171,
+            "onset_prob_100ms": 0.5499,
+            "onset_margin": 0.001
+          }
+        ],
+        "anchor": 118.15,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "There's",
+            "start": 122.82,
+            "end": 123.06,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.1967,
+            "onset_prob_100ms": 0.9692,
+            "onset_margin": 0.6993
+          },
+          {
+            "text": "no",
+            "start": 123.06,
+            "end": 123.44,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.0851,
+            "onset_prob_100ms": 0.9798,
+            "onset_margin": 0.9229
+          },
+          {
+            "text": "one",
+            "start": 123.46,
+            "end": 123.7,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.4183,
+            "onset_prob_100ms": 0.6087,
+            "onset_margin": 0.1129
+          },
+          {
+            "text": "here",
+            "start": 123.7,
+            "end": 125.48,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.397,
+            "onset_prob_100ms": 0.7256,
+            "onset_margin": 0.386
+          }
+        ],
+        "anchor": 124.27,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 126.98,
+            "end": 127.2,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.0354,
+            "onset_prob_100ms": 0.979,
+            "onset_margin": 0.9527
+          },
+          {
+            "text": "people",
+            "start": 127.2,
+            "end": 128.24,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.2372,
+            "onset_prob_100ms": 0.7964,
+            "onset_margin": 0.2352
+          },
+          {
+            "text": "everywhere",
+            "start": 128.24,
+            "end": 130.32,
+            "confidence": 0.85,
+            "provenance": "qwen3",
+            "onset_entropy": 0.5792,
+            "onset_prob_100ms": 0.2519,
+            "onset_margin": 0.0203
+          }
+        ],
+        "anchor": 128.41,
+        "anchor_end": 134.15,
+        "stanza": 2
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 137.49,
+            "end": 137.98,
+            "confidence": 0.609,
+            "provenance": "cand_rep_consensus",
+            "onset_entropy": 0.9999,
+            "onset_prob_100ms": 0.5032,
+            "onset_margin": 0.0001
+          },
+          {
+            "text": "'cause",
+            "start": 137.98,
+            "end": 138.72,
+            "confidence": 0.329,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3671,
+            "onset_margin": 0.0006
+          },
+          {
+            "text": "I",
+            "start": 138.74,
+            "end": 139.27,
+            "confidence": 0.81,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3657,
+            "onset_margin": 0.0006
+          },
+          {
+            "text": "need",
+            "start": 139.29,
+            "end": 139.9,
+            "confidence": 0.508,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3634,
+            "onset_margin": 0.0004
+          },
+          {
+            "text": "you",
+            "start": 139.9,
+            "end": 141.62,
+            "confidence": 0.031,
+            "provenance": "ctc",
+            "onset_entropy": 0.9999,
+            "onset_prob_100ms": 0.3744,
+            "onset_margin": 0.0003
+          }
+        ],
+        "anchor": 138.87,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 141.68,
+            "end": 142.16,
+            "confidence": 0.107,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "I",
+            "start": 142.16,
+            "end": 142.32,
+            "confidence": 0.49,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "can",
+            "start": 142.32,
+            "end": 143.38,
+            "confidence": 0.843,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "feel",
+            "start": 143.42,
+            "end": 144.04,
+            "confidence": 0.748,
+            "provenance": "ctc",
+            "onset_entropy": 0.995,
+            "onset_prob_100ms": 0.337,
+            "onset_margin": 0.0153
+          },
+          {
+            "text": "you",
+            "start": 144.04,
+            "end": 145.74,
+            "confidence": 0.635,
+            "provenance": "ctc",
+            "onset_entropy": 0.9784,
+            "onset_prob_100ms": 0.4049,
+            "onset_margin": 0.0098
+          }
+        ],
+        "anchor": 143.14,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 145.78,
+            "end": 146.18,
+            "confidence": 0.6,
+            "provenance": "prosody_repair",
+            "onset_entropy": 0.8002,
+            "onset_prob_100ms": 0.475,
+            "onset_margin": 0.0626
+          },
+          {
+            "text": "'cause",
+            "start": 146.19,
+            "end": 147.58,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "I",
+            "start": 147.66,
+            "end": 148.08,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "need",
+            "start": 148.14,
+            "end": 148.6,
+            "confidence": 0.565,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "you",
+            "start": 148.62,
+            "end": 149.42,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          }
+        ],
+        "anchor": 147.21,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 149.98,
+            "end": 151.8,
+            "confidence": 0.7,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "'cause",
+            "start": 151.82,
+            "end": 153.84,
+            "confidence": 0.789,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3661,
+            "onset_margin": 0.0003
+          },
+          {
+            "text": "I",
+            "start": 153.92,
+            "end": 154.66,
+            "confidence": 0.905,
+            "provenance": "ctc",
+            "onset_entropy": 0.9935,
+            "onset_prob_100ms": 0.3359,
+            "onset_margin": 0.0289
+          },
+          {
+            "text": "care",
+            "start": 155.78,
+            "end": 158.76,
+            "confidence": 0.845,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3667,
+            "onset_margin": 0.0333
+          }
+        ],
+        "anchor": 151.47,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Only",
+            "start": 168.78,
+            "end": 169.1,
+            "confidence": 0.374,
+            "provenance": "ctc",
+            "onset_entropy": 0.791,
+            "onset_prob_100ms": 0.4077,
+            "onset_margin": 0.0014
+          },
+          {
+            "text": "if",
+            "start": 169.1,
+            "end": 169.46,
+            "confidence": 0.453,
+            "provenance": "ctc",
+            "onset_entropy": 0.8108,
+            "onset_prob_100ms": 0.5272,
+            "onset_margin": 0.0013
+          },
+          {
+            "text": "a",
+            "start": 169.46,
+            "end": 169.86,
+            "confidence": 0.972,
+            "provenance": "ctc",
+            "onset_entropy": 0.8736,
+            "onset_prob_100ms": 0.5606,
+            "onset_margin": 0.2631
+          },
+          {
+            "text": "ship",
+            "start": 170.32,
+            "end": 171.34,
+            "confidence": 0.837,
+            "provenance": "ctc",
+            "onset_entropy": 0.9999,
+            "onset_prob_100ms": 0.3623,
+            "onset_margin": 0.0004
+          },
+          {
+            "text": "would",
+            "start": 171.5,
+            "end": 171.68,
+            "confidence": 0.322,
+            "provenance": "ctc",
+            "onset_entropy": 0.8064,
+            "onset_prob_100ms": 0.2275,
+            "onset_margin": 0.3387
+          },
+          {
+            "text": "sail",
+            "start": 171.94,
+            "end": 172.52,
+            "confidence": 0.767,
+            "provenance": "ctc",
+            "onset_entropy": 0.7552,
+            "onset_prob_100ms": 0.1526,
+            "onset_margin": 0.0165
+          },
+          {
+            "text": "in",
+            "start": 172.52,
+            "end": 173.18,
+            "confidence": 0.266,
+            "provenance": "ctc",
+            "onset_entropy": 0.7908,
+            "onset_prob_100ms": 0.5966,
+            "onset_margin": 0.0263
+          }
+        ],
+        "anchor": 170.35,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Or",
+            "start": 173.92,
+            "end": 174.22,
+            "confidence": 0.459,
+            "provenance": "ctc",
+            "onset_entropy": 0.8048,
+            "onset_prob_100ms": 0.6846,
+            "onset_margin": 0.3596
+          },
+          {
+            "text": "just",
+            "start": 174.22,
+            "end": 174.68,
+            "confidence": 0.702,
+            "provenance": "ctc",
+            "onset_entropy": 0.7874,
+            "onset_prob_100ms": 0.171,
+            "onset_margin": 0.003
+          },
+          {
+            "text": "somebody",
+            "start": 174.68,
+            "end": 176.54,
+            "confidence": 0.638,
+            "provenance": "ctc",
+            "onset_entropy": 0.834,
+            "onset_prob_100ms": 0.3204,
+            "onset_margin": 0.1128
+          },
+          {
+            "text": "came",
+            "start": 176.54,
+            "end": 177.42,
+            "confidence": 0.283,
+            "provenance": "ctc",
+            "onset_entropy": 0.7447,
+            "onset_prob_100ms": 0.2837,
+            "onset_margin": 0.0168
+          }
+        ],
+        "anchor": 175.43,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "And",
+            "start": 178.1,
+            "end": 178.38,
+            "confidence": 0.653,
+            "provenance": "ctc",
+            "onset_entropy": 0.7946,
+            "onset_prob_100ms": 0.4567,
+            "onset_margin": 0.0062
+          },
+          {
+            "text": "knocked",
+            "start": 178.4,
+            "end": 179.77,
+            "confidence": 0.391,
+            "provenance": "ctc",
+            "onset_entropy": 0.8449,
+            "onset_prob_100ms": 0.4331,
+            "onset_margin": 0.0047
+          },
+          {
+            "text": "on",
+            "start": 179.85,
+            "end": 180.11,
+            "confidence": 0.014,
+            "provenance": "ctc",
+            "onset_entropy": 0.9916,
+            "onset_prob_100ms": 0.4097,
+            "onset_margin": 0.0424
+          },
+          {
+            "text": "my",
+            "start": 180.18,
+            "end": 180.53,
+            "confidence": 0.186,
+            "provenance": "ctc",
+            "onset_entropy": 0.9917,
+            "onset_prob_100ms": 0.4041,
+            "onset_margin": 0.0421
+          },
+          {
+            "text": "door",
+            "start": 180.58,
+            "end": 180.98,
+            "confidence": 0.028,
+            "provenance": "ctc",
+            "onset_entropy": 0.7764,
+            "onset_prob_100ms": 0.7441,
+            "onset_margin": 0.396
+          }
+        ],
+        "anchor": 179.51,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Or",
+            "start": 181.04,
+            "end": 181.32,
+            "confidence": 0.906,
+            "provenance": "ctc",
+            "onset_entropy": 0.8642,
+            "onset_prob_100ms": 0.5729,
+            "onset_margin": 0.277
+          },
+          {
+            "text": "just,",
+            "start": 181.35,
+            "end": 181.96,
+            "confidence": 0.811,
+            "provenance": "ctc",
+            "onset_entropy": 0.7883,
+            "onset_prob_100ms": 0.3162,
+            "onset_margin": 0.0534
+          },
+          {
+            "text": "or",
+            "start": 182.58,
+            "end": 182.84,
+            "confidence": 0.787,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3659,
+            "onset_margin": 0.0343
+          },
+          {
+            "text": "just",
+            "start": 182.84,
+            "end": 183.66,
+            "confidence": 0.858,
+            "provenance": "ctc",
+            "onset_entropy": 0.819,
+            "onset_prob_100ms": 0.3236,
+            "onset_margin": 0.0095
+          },
+          {
+            "text": "something",
+            "start": 183.66,
+            "end": 187.82,
+            "confidence": 0.842,
+            "provenance": "ctc",
+            "onset_entropy": 0.8145,
+            "onset_prob_100ms": 0.3134,
+            "onset_margin": 0.1429
+          }
+        ],
+        "anchor": 182.55,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 187.88,
+            "end": 188.74,
+            "confidence": 0.6,
+            "provenance": "prosody_repair",
+            "onset_entropy": 0.9139,
+            "onset_prob_100ms": 0.4421,
+            "onset_margin": 0.0082
+          },
+          {
+            "text": "'cause",
+            "start": 188.74,
+            "end": 189.36,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "I",
+            "start": 189.54,
+            "end": 189.7,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "need",
+            "start": 189.82,
+            "end": 190.02,
+            "confidence": 0.6,
+            "provenance": "prosody_repair"
+          },
+          {
+            "text": "you",
+            "start": 190.04,
+            "end": 191.18,
+            "confidence": 0.6,
+            "provenance": "singability_repair",
+            "onset_entropy": 0.9193,
+            "onset_prob_100ms": 0.6162,
+            "onset_margin": 0.0999
+          }
+        ],
+        "anchor": 188.52,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 191.22,
+            "end": 191.76,
+            "confidence": 0.642,
+            "provenance": "ctc",
+            "onset_entropy": 0.8795,
+            "onset_prob_100ms": 0.5552,
+            "onset_margin": 0.1414
+          },
+          {
+            "text": "I",
+            "start": 191.76,
+            "end": 191.94,
+            "confidence": 0.574,
+            "provenance": "ctc",
+            "onset_entropy": 0.8601,
+            "onset_prob_100ms": 0.33,
+            "onset_margin": 0.0653
+          },
+          {
+            "text": "can",
+            "start": 191.94,
+            "end": 192.34,
+            "confidence": 0.719,
+            "provenance": "ctc",
+            "onset_entropy": 0.8512,
+            "onset_prob_100ms": 0.3339,
+            "onset_margin": 0.0292
+          },
+          {
+            "text": "feel",
+            "start": 192.36,
+            "end": 193.57,
+            "confidence": 0.717,
+            "provenance": "ctc",
+            "onset_entropy": 0.8988,
+            "onset_prob_100ms": 0.2906,
+            "onset_margin": 0.2122
+          },
+          {
+            "text": "you",
+            "start": 193.59,
+            "end": 195.04,
+            "confidence": 0.646,
+            "provenance": "ctc",
+            "onset_entropy": 0.8192,
+            "onset_prob_100ms": 0.3655,
+            "onset_margin": 0.0163
+          }
+        ],
+        "anchor": 192.67,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 195.37,
+            "end": 195.74,
+            "confidence": 0.7,
+            "provenance": "entrance_recovery"
+          },
+          {
+            "text": "'cause",
+            "start": 195.74,
+            "end": 196.54,
+            "confidence": 0.541,
+            "provenance": "ctc",
+            "onset_entropy": 0.8977,
+            "onset_prob_100ms": 0.4004,
+            "onset_margin": 0.0837
+          },
+          {
+            "text": "I",
+            "start": 196.56,
+            "end": 197.02,
+            "confidence": 0.929,
+            "provenance": "ctc",
+            "onset_entropy": 0.9321,
+            "onset_prob_100ms": 0.2672,
+            "onset_margin": 0.0094
+          },
+          {
+            "text": "need",
+            "start": 197.02,
+            "end": 197.68,
+            "confidence": 0.675,
+            "provenance": "ctc",
+            "onset_entropy": 0.8716,
+            "onset_prob_100ms": 0.2017,
+            "onset_margin": 0.1157
+          },
+          {
+            "text": "you",
+            "start": 197.7,
+            "end": 199.43,
+            "confidence": 0.447,
+            "provenance": "ctc",
+            "onset_entropy": 0.9274,
+            "onset_prob_100ms": 0.2773,
+            "onset_margin": 0.1672
+          }
+        ],
+        "anchor": 196.82,
+        "stanza": 3
+      },
+      {
+        "words": [
+          {
+            "text": "Crying",
+            "start": 239.52,
+            "end": 239.9,
+            "confidence": 0.146,
+            "provenance": "ctc",
+            "onset_entropy": 0.8029,
+            "onset_prob_100ms": 0.4715,
+            "onset_margin": 0.0232
+          },
+          {
+            "text": "'cause",
+            "start": 239.9,
+            "end": 245.9,
+            "confidence": 0.436,
+            "provenance": "ctc",
+            "onset_entropy": 0.8474,
+            "onset_prob_100ms": 0.4184,
+            "onset_margin": 0.0776
+          },
+          {
+            "text": "I",
+            "start": 246.4,
+            "end": 247.62,
+            "confidence": 0.286,
+            "provenance": "ctc",
+            "onset_entropy": 1.0,
+            "onset_prob_100ms": 0.3672,
+            "onset_margin": 0.0011
+          },
+          {
+            "text": "care",
+            "start": 247.62,
+            "end": 258.28,
+            "confidence": 0.328,
+            "provenance": "ctc",
+            "onset_entropy": 0.9356,
+            "onset_prob_100ms": 0.2593,
+            "onset_margin": 0.0166
+          }
+        ],
+        "stanza": 3
+      }
+    ]
+  }
+}
