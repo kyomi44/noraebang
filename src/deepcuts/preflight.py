@@ -148,16 +148,44 @@ def discover_sealed_songs(
     for h_name in sorted(load_holdout_songs(ev_root)):
         sealed[h_name] = "permanent_holdout"
 
+    manifest_p = ev_root / "sealed_prospective_tracks.json"
+    if manifest_p.is_file():
+        try:
+            mdoc = json.loads(manifest_p.read_text(encoding="utf-8"))
+        except Exception:
+            mdoc = {}
+        for s_raw in mdoc.get("prospective_tracks", []) if isinstance(mdoc, dict) else []:
+            s_name = str(s_raw).strip()
+            if not s_name or s_name in sealed:
+                continue
+            is_verified = False
+            if library_root is not None:
+                aln_p = library_root / s_name / "alignment.json"
+                if aln_p.exists():
+                    try:
+                        aln_doc = json.loads(aln_p.read_text(encoding="utf-8"))
+                        is_verified = bool(
+                            isinstance(aln_doc, dict) and aln_doc.get("ear_verified")
+                        )
+                    except Exception:
+                        is_verified = False
+            if not is_verified:
+                sealed[s_name] = "prospective_blind_freeze:manifest"
+        return sealed
+
     runs_dir = ev_root / "runs"
     if runs_dir.exists():
+        import re
+
+        song_re = re.compile(r'"song(?:_name)?"\s*:\s*"([^"]+)"')
         for freeze_p in sorted(runs_dir.glob("*/*_blind_freeze.json")):
             try:
-                raw = json.loads(freeze_p.read_text(encoding="utf-8"))
+                with freeze_p.open("r", encoding="utf-8") as fh:
+                    head_txt = fh.read(2048)
             except Exception:
                 continue
-            if not isinstance(raw, dict):
-                continue
-            s_name = raw.get("song") or raw.get("song_name")
+            m_song = song_re.search(head_txt)
+            s_name = m_song.group(1).encode("utf-8").decode("unicode_escape") if m_song else None
             if not isinstance(s_name, str) or not s_name.strip() or s_name in sealed:
                 continue
             s_name = s_name.strip()

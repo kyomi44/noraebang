@@ -398,7 +398,24 @@ def verify_registry_deploy_guard(
     if not isinstance(tracks, list):
         raise DeepcutsError(f"Invalid tracks.json format in {tracks_p}")
 
-    # 1. Check stale ear_verified_timing_sha256 inside outgoing rooms
+    # 0. Reject unlisted room JSON payloads in outgoing registry/rooms/*.json not indexed in tracks.json
+    indexed_out_slugs = {
+        str(t.get("slug") or "").strip()
+        for t in tracks
+        if isinstance(t, dict) and str(t.get("slug") or "").strip()
+    }
+    out_rooms_dir = registry_root / "rooms"
+    if out_rooms_dir.is_dir():
+        unlisted_out = sorted(
+            p.stem for p in out_rooms_dir.glob("*.json") if p.stem not in indexed_out_slugs
+        )
+        if unlisted_out:
+            raise DeepcutsError(
+                "Deploy blocked by unlisted room JSON payload(s) missing from tracks.json: "
+                + ", ".join(unlisted_out)
+            )
+
+    # 1. Check stale ear_verified_timing_sha256 inside outgoing rooms (every version & meta stamp!)
     stale_hash_violations: list[str] = []
     for t in tracks:
         if not isinstance(t, dict):
@@ -409,19 +426,30 @@ def verify_registry_deploy_guard(
             continue
         rdoc = json.loads(rp.read_text(encoding="utf-8"))
         rmeta = rdoc.get("meta") if isinstance(rdoc, dict) else None
+        v_dict = rdoc.get("versions") if isinstance(rdoc.get("versions"), dict) else {}
         if (
             isinstance(rmeta, dict)
             and bool(rmeta.get("ear_verified"))
             and isinstance(rmeta.get("ear_verified_timing_sha256"), str)
         ):
             def_ver = str(rdoc.get("default_lyrics_version") or "transcribed")
-            v_dict = rdoc.get("versions") if isinstance(rdoc.get("versions"), dict) else {}
             p_vkey = def_ver if def_ver in v_dict else None
             raw_aln = alignment_from_room_doc(rdoc, version_key=p_vkey, ear_verified_override=False)
             if rmeta["ear_verified_timing_sha256"] != raw_aln.current_timing_sha256():
                 stale_hash_violations.append(
                     f"{slug}: meta.ear_verified=true does not match ear_verified_timing_sha256"
                 )
+        for v_key, v_entry in sorted(v_dict.items()):
+            if isinstance(v_entry, dict) and isinstance(
+                v_entry.get("ear_verified_timing_sha256"), str
+            ):
+                raw_v_aln = alignment_from_room_doc(
+                    rdoc, version_key=str(v_key), ear_verified_override=False
+                )
+                if v_entry["ear_verified_timing_sha256"] != raw_v_aln.current_timing_sha256():
+                    stale_hash_violations.append(
+                        f"{slug}[{v_key}]: version ear_verified_timing_sha256 is stale"
+                    )
     if stale_hash_violations:
         raise DeepcutsError(
             "Deploy blocked by stale ear_verified timing hash(es): "
@@ -443,6 +471,21 @@ def verify_registry_deploy_guard(
         if not isinstance(base_tracks_list, list):
             raise DeepcutsError(f"Invalid baseline tracks.json format: {base_tracks_p}")
         baseline_checked = True
+        indexed_base_slugs = {
+            str(bt.get("slug")).strip()
+            for bt in base_tracks_list
+            if isinstance(bt, dict) and str(bt.get("slug") or "").strip()
+        }
+        base_rooms_dir = baseline_registry_root / "rooms"
+        if base_rooms_dir.is_dir():
+            orphan_base_rooms = sorted(
+                p.stem for p in base_rooms_dir.glob("*.json") if p.stem not in indexed_base_slugs
+            )
+            if orphan_base_rooms:
+                raise DeepcutsError(
+                    "Incomplete/inconsistent baseline registry snapshot: room file(s) exist on disk "
+                    "without baseline tracks.json index entries: " + ", ".join(orphan_base_rooms)
+                )
         out_by_slug = {
             str(t.get("slug")): t for t in tracks if isinstance(t, dict) and t.get("slug")
         }
@@ -456,13 +499,18 @@ def verify_registry_deploy_guard(
             slug_allowed = slug in allow_slugs
             base_rp = baseline_registry_root / "rooms" / f"{slug}.json"
             out_rp = registry_root / "rooms" / f"{slug}.json"
+            if not base_rp.is_file():
+                ev_overwrite_violations.append(
+                    f"{slug}: baseline snapshot is missing ear-verified room file {base_rp} ({ev_reason})"
+                )
+                continue
             if slug not in out_by_slug or not out_rp.exists():
                 if not slug_allowed:
                     ev_overwrite_violations.append(
                         f"{slug}: ear-verified live room missing in outgoing registry ({ev_reason})"
                     )
                 continue
-            if base_rp.exists() and not slug_allowed:
+            if not slug_allowed:
                 base_rdoc = json.loads(base_rp.read_text(encoding="utf-8"))
                 out_rdoc = json.loads(out_rp.read_text(encoding="utf-8"))
                 base_hashes = _room_version_timing_hashes(base_rdoc)
@@ -491,6 +539,16 @@ def verify_registry_deploy_guard(
         min_uncovered_gap_s=min_uncovered_gap_s,
         evals_root=evals_root,
     )
+    skipped_sealed_songs = [
+        f"{s_row['song']} ({s_row.get('sealed_reason') or 'sealed'})"
+        for s_row in preflight_payload["songs"]
+        if s_row["status"] == "skipped_sealed"
+    ]
+    if skipped_sealed_songs:
+        raise DeepcutsError(
+            "Deploy blocked: sealed holdout / unverified prospective room(s) cannot be deployed: "
+            + " | ".join(skipped_sealed_songs)
+        )
     if int(preflight_payload["summary"]["fail"]) > 0:
         failed_details: list[str] = []
         for s_row in preflight_payload["songs"]:

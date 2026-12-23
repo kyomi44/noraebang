@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "description": "Name-only administrative manifest of unverified sealed prospective tracks so preflight/deploy guards never open blind-freeze prediction files.",
+  "prospective_tracks": [
+    "Björk - Crying",
+    "Charli XCX - Sympathy is a knife",
+    "David Bowie - Ziggy Stardust"
+  ]
+}

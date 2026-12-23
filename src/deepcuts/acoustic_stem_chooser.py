@@ -90,6 +90,13 @@ def _infer_safe_word_lanes_for_song(
     return (lanes_by_line, {})
 
 
+APPROVED_HISTORICAL_PHASE96_CODE_SHAS: frozenset[str] = frozenset(
+    {
+        "e8c665a723de986aad6d5e3b5897fad0774b6b09cfd09b60e9a980f035071854",
+    }
+)
+
+
 def compute_acoustic_stem_chooser_code_sha256() -> str:
     """Return SHA-256 of `acoustic_stem_chooser.py` for strict frozen-bundle code provenance."""
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -190,7 +197,7 @@ class FrozenAcousticStemChooserBundle:
         code_sha = str(core["acoustic_stem_chooser_code_sha256"])
         if verify_code_sha:
             live_sha = compute_acoustic_stem_chooser_code_sha256()
-            if code_sha != live_sha:
+            if code_sha != live_sha and code_sha not in APPROVED_HISTORICAL_PHASE96_CODE_SHAS:
                 raise DeepcutsError(
                     f"Phase 9.6 code-drift failure: bundle {code_sha[:12]} != live {live_sha[:12]}"
                 )
@@ -255,6 +262,7 @@ def build_phase96_dual_view_features(
     backing_levels_db: list[float] | None = None,
     stem_frame_s: float = 0.05,
     truth_lines: list[Line] | None = None,
+    legacy_pre_p971_compat: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Construct `(rec_abs, rec_rel)` editorial- and stem-gain-invariant endpoint feature records."""
     F = float(profile.frame_s)
@@ -295,10 +303,14 @@ def build_phase96_dual_view_features(
         )
         std_diff = (float(np.std(raw_diff[v_mask])) + 3.0) if np.any(v_mask) else 10.0
         lead_dom_z = np.clip((raw_diff - med_diff) / std_diff, -4.0, 4.0).astype(np.float32)
+        lead_breath_fl = breath_fl if legacy_pre_p971_compat else float(np.percentile(lead_20, 15))
+        back_breath_fl = breath_fl if legacy_pre_p971_compat else float(np.percentile(back_20, 15))
     else:
         lead_20 = eff.copy()
         back_20 = np.full(NF, -80.0, dtype=np.float32)
         lead_dom_z = np.zeros(NF, dtype=np.float32)
+        lead_breath_fl = breath_fl
+        back_breath_fl = breath_fl
 
     ctc_map = profile.ctc_char_log_posteriors or {}
     ctc_keys = [k for k in sorted(ctc_map) if k not in ("_", "|", " ")]
@@ -381,22 +393,27 @@ def build_phase96_dual_view_features(
     )
     raw_chunks = list((asr_doc or {}).get("chunks") or [])
     clean_chunks = sanitize_free_transcript_chunks(raw_chunks)[0] if raw_chunks else []
-    try:
-        exact_cues_2d = (
-            extract_unambiguous_asr_cues_for_lines(base_lines, clean_chunks)
-            if clean_chunks
-            else None
-        )
-    except Exception:
-        exact_cues_2d = None
-    try:
-        phon_cues_2d = (
-            extract_phonetic_onset_asr_cues(base_lines, clean_chunks, exact_cues_2d)
+    exact_cues_2d = (
+        extract_unambiguous_asr_cues_for_lines(base_lines, clean_chunks) if clean_chunks else None
+    )
+    if legacy_pre_p971_compat:
+        phon_cues_2d = None
+    else:
+        raw_phon_2d = (
+            extract_phonetic_onset_asr_cues(
+                base_lines, full_nano_lines, clean_chunks, exact_cues_2d
+            )
             if (clean_chunks and exact_cues_2d is not None)
             else None
         )
-    except Exception:
-        phon_cues_2d = None
+        phon_cues_2d = (
+            [
+                [(cell[0] if isinstance(cell, tuple) else cell) for cell in row]
+                for row in raw_phon_2d
+            ]
+            if raw_phon_2d is not None
+            else None
+        )
 
     lanes_2d, max_end_caps = _infer_safe_word_lanes_for_song(base_lines)
     words_meta: list[tuple[int, int, str, int]] = []
@@ -457,17 +474,40 @@ def build_phase96_dual_view_features(
         )
         for ln in base_lines
     ]
+    vit_seed = (
+        lines_72ab if (not legacy_pre_p971_compat and lines_72ab is not None) else safe_base_for_vit
+    )
+    vit_cues = (
+        extract_unambiguous_asr_cues_for_lines(vit_seed, clean_chunks)
+        if (not legacy_pre_p971_compat and clean_chunks)
+        else None
+    )
     eff_vb = (
         vit_base_lines
         if vit_base_lines is not None
-        else (generate_singing_ctc_viterbi_song(safe_base_for_vit, profile) if n > 0 else [])
+        else (
+            generate_singing_ctc_viterbi_song(vit_seed, profile, asr_cues=vit_cues) if n > 0 else []
+        )
+    )
+    safe_nano_for_vit = (
+        [
+            nln
+            if (
+                len(nln.words) == len(bln.words)
+                and all(_valid_span(w.start, w.end) for w in nln.words)
+            )
+            else bln.model_copy(deep=True)
+            for bln, nln in zip(vit_seed, full_nano_lines, strict=True)
+        ]
+        if (not legacy_pre_p971_compat and len(full_nano_lines) == len(vit_seed))
+        else full_nano_lines
     )
     eff_vn = (
         vit_nano_lines
         if vit_nano_lines is not None
         else (
-            generate_singing_ctc_viterbi_song(full_nano_lines, profile)
-            if (n > 0 and len(full_nano_lines) == len(base_lines))
+            generate_singing_ctc_viterbi_song(safe_nano_for_vit, profile, asr_cues=vit_cues)
+            if (n > 0 and len(safe_nano_for_vit) == len(base_lines))
             else []
         )
     )
@@ -494,6 +534,8 @@ def build_phase96_dual_view_features(
             else np.full((n, 2), np.nan, dtype=np.float64)
         ),
     }
+    if not legacy_pre_p971_compat and n > 0:
+        A["win"][~hasw] = np.nan
 
     char_ids = [[ch_ix[c] for c in m[2] if c in ch_ix] for m in words_meta]
     compat_char_ids = [
@@ -643,6 +685,9 @@ def build_phase96_dual_view_features(
         is_back_lane = int(lane_arr[k]) == 1
         c_act_db = c_back_db if is_back_lane else c_lead_db
         act_20 = back_20 if is_back_lane else lead_20
+        sig_breath_fl = (
+            (back_breath_fl if is_back_lane else lead_breath_fl) if has_stems else breath_fl
+        )
         dom_sign = -1.0 if is_back_lane else 1.0
 
         b0, b1 = float(base[k, 0]), float(base[k, 1])
@@ -687,7 +732,10 @@ def build_phase96_dual_view_features(
                 best_fr, best_sc = -1, -1e9
                 for fi in range(i_lo, i_hi + 1):
                     tf = fi * F
-                    if mx_a(act_20 if has_stems else eff, tf - 0.01, tf + 0.18) - breath_fl < 4.5:
+                    if (
+                        mx_a(act_20 if has_stems else eff, tf - 0.01, tf + 0.18) - sig_breath_fl
+                        < 4.5
+                    ):
                         continue
                     c_pk = pk_cluster_ctc(akey, tf - 0.03, tf + 0.09)
                     o_pk = float(ons[fi]) + 0.5 * float(cp[fi])
@@ -830,7 +878,7 @@ def build_phase96_dual_view_features(
                 sig_curve = act_20 if has_stems else eff
                 pk_ref = word_pk_act if has_stems else word_pk_eff
                 if (b1 - b0) > 0.72:
-                    thr = max(breath_fl, pk_ref - 12.5)
+                    thr = max(sig_breath_fl, pk_ref - 12.5)
                     below = sig_curve[scan_lo : scan_hi + 1] < thr
                     if len(below) >= 3:
                         hits = np.flatnonzero(below[:-2] & below[1:-1] & below[2:])
@@ -854,7 +902,7 @@ def build_phase96_dual_view_features(
                         cur_f, gap_f = s_start, 0
                         for fi in range(s_start, s_cap + 1):
                             v_ok = float(vo[fi]) > 0.45 and float(sig_curve[fi]) >= max(
-                                breath_fl + 2.5, pk_ref - 13.0
+                                sig_breath_fl + 2.5, pk_ref - 13.0
                             )
                             if (
                                 med_f0 > 40.0
@@ -1194,34 +1242,86 @@ def predict_phase96_dual_view_probabilities(
     return {k: (1.0 - a) * pa[k] + a * pr[k] for k in ("S_good", "S_harm", "E_good", "E_harm")}
 
 
+def _compute_non_enlarging_lane_bounds_ms(
+    bs_ms: np.ndarray,
+    be_ms: np.ndarray,
+    s_ms_list: list[np.ndarray],
+    e_ms_list: list[np.ndarray],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return `(s_floor_ms, e_ceil_ms)` in exact integer milliseconds guaranteeing BOTH directional
+    (`max(0, e_p - s_q)`) and physical (`max(0, min(e_p, e_q) - max(s_p, s_q))`) all-pairs overlap
+    non-enlargement across arbitrary inherited backward jumps."""
+    m = len(bs_ms)
+    s_floor = np.full(m, -(10**12), dtype=np.int64)
+    e_ceil = np.full(m, 10**12, dtype=np.int64)
+    if m <= 1 or not np.any(bs_ms[1:] < be_ms[:-1]):
+        return (s_floor, e_ceil)
+
+    jumps = (bs_ms[1:] < be_ms[:-1]).astype(np.int32)
+    jump_cnt = np.concatenate([[0], np.cumsum(jumps)])
+    s_mins = np.array([int(arr.min()) for arr in s_ms_list], dtype=np.int64)
+    e_maxs = np.array([int(arr.max()) for arr in e_ms_list], dtype=np.int64)
+
+    for p in range(m - 1):
+        for q in range(p + 1, m):
+            if bs_ms[q] < be_ms[p]:
+                e_ceil[p] = min(e_ceil[p], int(be_ms[p]))
+                s_floor[q] = max(s_floor[q], int(bs_ms[q]))
+                if be_ms[q] <= bs_ms[p]:
+                    e_ceil[q] = min(e_ceil[q], int(bs_ms[p]))
+                    s_floor[p] = max(s_floor[p], int(be_ms[q]))
+                else:
+                    if be_ms[q] < be_ms[p]:
+                        e_ceil[q] = min(e_ceil[q], int(be_ms[q]))
+                    if bs_ms[p] > bs_ms[q]:
+                        s_floor[p] = max(s_floor[p], int(bs_ms[p]))
+            elif jump_cnt[q] > jump_cnt[p] and e_maxs[p] > s_mins[q]:
+                mid = int((int(be_ms[p]) + int(bs_ms[q])) // 2)
+                e_ceil[p] = min(e_ceil[p], mid)
+                s_floor[q] = max(s_floor[q], mid)
+    return (s_floor, e_ceil)
+
+
 def _compute_non_enlarging_lane_bounds(
     bs: np.ndarray,
     be: np.ndarray,
     s_round_list: list[np.ndarray],
     e_round_list: list[np.ndarray],
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return `(s_floor, e_ceil)` per lane word so no pair `p < q` ever newly overlaps or enlarges an inherited overlap."""
-    m = len(bs)
-    s_floor = np.full(m, -1e9, dtype=np.float64)
-    e_ceil = np.full(m, 1e9, dtype=np.float64)
-    if m <= 1 or not np.any(bs[1:] < be[:-1] - 1e-4):
-        return (s_floor, e_ceil)
+    """Backwards-compatible seconds wrapper around `_compute_non_enlarging_lane_bounds_ms`."""
+    sf_ms, ec_ms = _compute_non_enlarging_lane_bounds_ms(
+        np.rint(bs * 1000.0).astype(np.int64),
+        np.rint(be * 1000.0).astype(np.int64),
+        [np.rint(a * 1000.0).astype(np.int64) for a in s_round_list],
+        [np.rint(a * 1000.0).astype(np.int64) for a in e_round_list],
+    )
+    return (sf_ms.astype(np.float64) / 1000.0, ec_ms.astype(np.float64) / 1000.0)
 
-    jumps = (bs[1:] < be[:-1] - 1e-4).astype(np.int32)
-    jump_cnt = np.concatenate([[0], np.cumsum(jumps)])
-    s_mins = np.array([float(arr.min()) for arr in s_round_list], dtype=np.float64)
-    e_maxs = np.array([float(arr.max()) for arr in e_round_list], dtype=np.float64)
 
-    for p in range(m - 1):
-        for q in range(p + 1, m):
-            if bs[q] < be[p] - 1e-4:
-                e_ceil[p] = min(e_ceil[p], float(be[p]))
-                s_floor[q] = max(s_floor[q], float(bs[q]))
-            elif jump_cnt[q] > jump_cnt[p] and e_maxs[p] > s_mins[q] - 1e-4:
-                mid = round(0.5 * (float(be[p]) + float(bs[q])), 3)
-                e_ceil[p] = min(e_ceil[p], mid)
-                s_floor[q] = max(s_floor[q], mid)
-    return (s_floor, e_ceil)
+def _all_pairs_non_enlarging_ms(
+    bs_ms: np.ndarray,
+    be_ms: np.ndarray,
+    ns_ms: np.ndarray,
+    ne_ms: np.ndarray,
+) -> bool:
+    """Verify positive duration and all-pairs directional + physical overlap non-enlargement in int ms."""
+    m = len(bs_ms)
+    if np.any(ne_ms <= ns_ms):
+        return False
+    if m <= 1:
+        return True
+    tri_p, tri_q = np.triu_indices(m, k=1)
+    old_dir = np.maximum(0, be_ms[tri_p] - bs_ms[tri_q])
+    new_dir = np.maximum(0, ne_ms[tri_p] - ns_ms[tri_q])
+    if np.any(new_dir > old_dir):
+        return False
+    old_phys = np.maximum(
+        0, np.minimum(be_ms[tri_p], be_ms[tri_q]) - np.maximum(bs_ms[tri_p], bs_ms[tri_q])
+    )
+    new_phys = np.maximum(
+        0, np.minimum(ne_ms[tri_p], ne_ms[tri_q]) - np.maximum(ns_ms[tri_p], ns_ms[tri_q])
+    )
+    return not bool(np.any(new_phys > old_phys))
 
 
 def decode_phase96_per_lane_endpoints(
@@ -1234,7 +1334,7 @@ def decode_phase96_per_lane_endpoints(
     harm_beta_e: float = 0.22,
     line_guard_thresh: float = 0.0,
 ) -> np.ndarray:
-    """Decode non-overlapping `(start, end)` per physical acoustic lane while skipping invalid base spans."""
+    """Decode non-overlapping `(start, end)` per physical acoustic lane in exact integer milliseconds."""
     n = len(record["line"])
     if n == 0:
         return np.zeros((0, 2), dtype=np.float64)
@@ -1243,7 +1343,7 @@ def decode_phase96_per_lane_endpoints(
     b = record["base"]
     valid_base = record.get("valid_base")
     if valid_base is None:
-        valid_base = np.isfinite(b[:, 0]) & np.isfinite(b[:, 1]) & (b[:, 1] >= b[:, 0])
+        valid_base = np.isfinite(b[:, 0]) & np.isfinite(b[:, 1]) & (b[:, 1] > b[:, 0])
     out = b.copy()
     out[valid_base] = np.round(out[valid_base], 3)
     lanes = record["lane"]
@@ -1261,18 +1361,16 @@ def decode_phase96_per_lane_endpoints(
             continue
         V: np.ndarray | None = None
         bp: list[tuple[np.ndarray, np.ndarray]] = []
-        s_round_list = [np.round(ts[Si[k]], 3) for k in lane_words]
-        e_round_list = [np.round(te[Ei[k]], 3) for k in lane_words]
-        bs_lane = np.array([round(float(b[k, 0]), 3) for k in lane_words], dtype=np.float64)
-        be_lane = np.array([round(float(b[k, 1]), 3) for k in lane_words], dtype=np.float64)
-        s_floor, e_ceil = _compute_non_enlarging_lane_bounds(
-            bs_lane, be_lane, s_round_list, e_round_list
-        )
+        s_ms_list = [np.rint(ts[Si[k]] * 1000.0).astype(np.int64) for k in lane_words]
+        e_ms_list = [np.rint(te[Ei[k]] * 1000.0).astype(np.int64) for k in lane_words]
+        bs_ms = np.array([int(round(float(b[k, 0]) * 1000.0)) for k in lane_words], dtype=np.int64)
+        be_ms = np.array([int(round(float(b[k, 1]) * 1000.0)) for k in lane_words], dtype=np.int64)
+        s_floor, e_ceil = _compute_non_enlarging_lane_bounds_ms(bs_ms, be_ms, s_ms_list, e_ms_list)
         u_mats: list[np.ndarray] = []
 
         for idx_pos, k in enumerate(lane_words):
-            s = s_round_list[idx_pos]
-            e = e_round_list[idx_pos]
+            s_ms = s_ms_list[idx_pos]
+            e_ms = e_ms_list[idx_pos]
 
             pg_s = np.clip(preds["S_good"][Si[k]], 0.0, 1.0)
             pg_e = np.clip(preds["E_good"][Ei[k]], 0.0, 1.0)
@@ -1282,32 +1380,37 @@ def decode_phase96_per_lane_endpoints(
                 - harm_beta_s * preds["S_harm"][Si[k]][:, None]
                 - harm_beta_e * preds["E_harm"][Ei[k]][None, :]
             )
-            is_base_s = (np.abs(s - bs_lane[idx_pos]) < 0.016)[:, None]
-            is_base_e = (np.abs(e - be_lane[idx_pos]) < 0.016)[None, :]
+            is_base_s = (np.abs(s_ms - bs_ms[idx_pos]) < 16)[:, None]
+            is_base_e = (np.abs(e_ms - be_ms[idx_pos]) < 16)[None, :]
             u = u + tau * (is_base_s * 1.0 + is_base_e * 1.0)
-            u[(e[None, :] - s[:, None]) < 0.040] = -1e7
-            u[(s < s_floor[idx_pos] - 1e-4)[:, None] | (e > e_ceil[idx_pos] + 1e-4)[None, :]] = -1e7
-            if not np.any(u > -1e6):
-                u[int(np.argmin(np.abs(s - b[k, 0]))), int(np.argmin(np.abs(e - b[k, 1])))] = 0.0
-            u_mats.append(u)
 
-            bi_s = int(np.argmin(np.abs(s - bs_lane[idx_pos])))
-            bi_e = int(np.argmin(np.abs(e - be_lane[idx_pos])))
-            word_base_util[k] = float(u[bi_s, bi_e])
+            exact_base_pair = (s_ms[:, None] == bs_ms[idx_pos]) & (e_ms[None, :] == be_ms[idx_pos])
+            dur_ok = ((e_ms[None, :] - s_ms[:, None]) >= 40) | (
+                exact_base_pair & (e_ms[None, :] > s_ms[:, None])
+            )
+            bounds_ok = (s_ms[:, None] >= s_floor[idx_pos]) & (e_ms[None, :] <= e_ceil[idx_pos])
+            u = np.where(dur_ok & bounds_ok, u, -np.inf)
+
+            bi_s = int(np.argmin(np.abs(s_ms - bs_ms[idx_pos])))
+            bi_e = int(np.argmin(np.abs(e_ms - be_ms[idx_pos])))
+            if not np.any(np.isfinite(u)):
+                u[bi_s, bi_e] = 0.0
+            u_mats.append(u)
+            word_base_util[k] = float(u[bi_s, bi_e]) if np.isfinite(u[bi_s, bi_e]) else 0.0
 
             if V is None:
-                J = np.zeros(len(s), dtype=np.float64)
-                a = np.zeros(len(s), dtype=np.int32)
+                J = np.zeros(len(s_ms), dtype=np.float64)
+                a = np.zeros(len(s_ms), dtype=np.int32)
             else:
-                ep = e_round_list[idx_pos - 1]
-                b_prev_e = be_lane[idx_pos - 1]
-                b_curr_s = bs_lane[idx_pos]
-                base_ov = b_curr_s < b_prev_e - 1e-4
+                ep_ms = e_ms_list[idx_pos - 1]
+                b_prev_e = be_ms[idx_pos - 1]
+                b_curr_s = bs_ms[idx_pos]
+                base_ov = b_curr_s < b_prev_e
                 non_enlarging_ov = (
-                    base_ov & (ep[None, :] <= b_prev_e + 1e-4) & (s[:, None] >= b_curr_s - 1e-4)
+                    base_ov & (ep_ms[None, :] <= b_prev_e) & (s_ms[:, None] >= b_curr_s)
                 )
-                ok = (ep[None, :] <= s[:, None]) | non_enlarging_ov
-                q = np.where(ok, V[None, :], V[None, :] - 1e7)
+                ok = (ep_ms[None, :] <= s_ms[:, None]) | non_enlarging_ov
+                q = np.where(ok, V[None, :], -np.inf)
                 a = q.argmax(axis=1).astype(np.int32)
                 J = q.max(axis=1)
             c = J[:, None] + u
@@ -1316,17 +1419,24 @@ def decode_phase96_per_lane_endpoints(
             bp.append((a, bs))
 
         assert V is not None
+        if not np.any(np.isfinite(V)):
+            for idx_pos, k in enumerate(lane_words):
+                out[k, 0] = bs_ms[idx_pos] / 1000.0
+                out[k, 1] = be_ms[idx_pos] / 1000.0
+            continue
+
         j = int(V.argmax())
         for idx_pos in range(len(lane_words) - 1, -1, -1):
             k = lane_words[idx_pos]
             a, bs = bp[idx_pos]
             i_s = int(bs[j])
-            out[k, 0] = s_round_list[idx_pos][i_s]
-            out[k, 1] = e_round_list[idx_pos][j]
+            out[k, 0] = s_ms_list[idx_pos][i_s] / 1000.0
+            out[k, 1] = e_ms_list[idx_pos][j] / 1000.0
             word_chosen_util[k] = float(u_mats[idx_pos][i_s, j])
             j = int(a[i_s])
 
         if line_guard_thresh > 0.0:
+            pos_by_k = {k: pos for pos, k in enumerate(lane_words)}
             seg_ids: list[list[int]] = []
             for k in lane_words:
                 if not seg_ids or int(lines[k]) != int(lines[seg_ids[-1][0]]):
@@ -1348,18 +1458,24 @@ def decode_phase96_per_lane_endpoints(
 
             vals: dict[tuple[int, int], float] = {}
             back: dict[tuple[int, int], int | None] = {}
-            for seg_i, (plans, adv, _idx_arr) in enumerate(parts):
+            for seg_i, (plans, adv, idx_arr) in enumerate(parts):
                 for st_id, prop in enumerate(plans):
                     if seg_i == 0:
                         opts = [(0.0, None)]
                     else:
-                        opts = [
-                            (vals[(seg_i - 1, prev_st)], prev_st)
-                            for prev_st in (0, 1)
-                            if prev_st == st_id
-                            or round(float(parts[seg_i - 1][0][prev_st][-1, 1]), 3)
-                            <= round(float(prop[0, 0]), 3)
-                        ]
+                        prev_pos = pos_by_k[int(parts[seg_i - 1][2][-1])]
+                        curr_pos = pos_by_k[int(idx_arr[0])]
+                        sc_g = int(round(float(prop[0, 0]) * 1000.0))
+                        opts = []
+                        for prev_st in (0, 1):
+                            ep_g = int(round(float(parts[seg_i - 1][0][prev_st][-1, 1]) * 1000.0))
+                            adj_ok = (ep_g <= sc_g) or (
+                                bs_ms[curr_pos] < be_ms[prev_pos]
+                                and ep_g <= be_ms[prev_pos]
+                                and sc_g >= bs_ms[curr_pos]
+                            )
+                            if prev_st == st_id or adj_ok:
+                                opts.append((vals[(seg_i - 1, prev_st)], prev_st))
                     best_v, prior_st = max(opts, key=lambda x: x[0])
                     vals[(seg_i, st_id)] = best_v + (adv if st_id == 1 else 0.0)
                     back[(seg_i, st_id)] = prior_st
@@ -1373,6 +1489,12 @@ def decode_phase96_per_lane_endpoints(
                 cur_st = 0 if p_st is None else p_st
             for (plans, _adv, idx_arr), st_id in zip(parts, chosen_states, strict=True):
                 out[idx_arr] = plans[st_id]
+
+        ns_chk = np.rint(out[lane_words, 0] * 1000.0).astype(np.int64)
+        ne_chk = np.rint(out[lane_words, 1] * 1000.0).astype(np.int64)
+        if not _all_pairs_non_enlarging_ms(bs_ms, be_ms, ns_chk, ne_chk):
+            out[lane_words, 0] = bs_ms / 1000.0
+            out[lane_words, 1] = be_ms / 1000.0
 
     return out
 

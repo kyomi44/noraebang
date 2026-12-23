@@ -306,6 +306,10 @@ class Pipeline:
             or acfg_fp.use_phase91_learned_refiner
             or acfg_fp.use_phase92_learned_refiner
             or acfg_fp.use_phase93_sequence_selector
+            or acfg_fp.use_phase94_seam_selector
+            or acfg_fp.use_phase95_endpoint_chooser
+            or acfg_fp.use_phase96_acoustic_stem_chooser
+            or acfg_fp.use_phase97_joint_span_seam_viterbi
         ):
             repo_root_fp = Path(__file__).resolve().parents[2]
             if stems.lead and stems.lead.exists():
@@ -339,6 +343,37 @@ class Pipeline:
                 from deepcuts.learned_refiner import compute_learned_refiner_code_sha256
 
                 params["learned_refiner_code_sha256"] = compute_learned_refiner_code_sha256()
+            if acfg_fp.use_phase94_seam_selector:
+                rp94 = Path(acfg_fp.phase94_selector_model)
+                fp_inputs.append(rp94 if rp94.is_absolute() else (repo_root_fp / rp94))
+                from deepcuts.seam_sequence_selector import (
+                    compute_seam_sequence_selector_code_sha256,
+                )
+
+                params["seam_selector_code_sha256"] = compute_seam_sequence_selector_code_sha256()
+            if acfg_fp.use_phase95_endpoint_chooser:
+                rp95 = Path(acfg_fp.phase95_chooser_model)
+                fp_inputs.append(rp95 if rp95.is_absolute() else (repo_root_fp / rp95))
+                from deepcuts.endpoint_chooser import compute_endpoint_chooser_code_sha256
+
+                params["endpoint_chooser_code_sha256"] = compute_endpoint_chooser_code_sha256()
+            if (
+                acfg_fp.use_phase96_acoustic_stem_chooser
+                or acfg_fp.use_phase97_joint_span_seam_viterbi
+            ):
+                rp96 = Path(acfg_fp.phase96_chooser_model)
+                fp_inputs.append(rp96 if rp96.is_absolute() else (repo_root_fp / rp96))
+                from deepcuts.acoustic_stem_chooser import compute_acoustic_stem_chooser_code_sha256
+
+                params["acoustic_stem_chooser_code_sha256"] = (
+                    compute_acoustic_stem_chooser_code_sha256()
+                )
+            if acfg_fp.use_phase97_joint_span_seam_viterbi:
+                rp97 = Path(acfg_fp.phase97_viterbi_model)
+                fp_inputs.append(rp97 if rp97.is_absolute() else (repo_root_fp / rp97))
+                from deepcuts.joint_span_seam_viterbi import compute_joint_span_seam_code_sha256
+
+                params["joint_span_seam_code_sha256"] = compute_joint_span_seam_code_sha256()
         fp = fingerprint(fp_inputs, params)
         if not self.forced("align") and song.is_fresh("align", fp) and song.alignment_path.exists():
             aln = song.load_alignment()
@@ -479,9 +514,9 @@ class Pipeline:
                 or self.cfg.align.use_phase92_learned_refiner
                 or self.cfg.align.use_phase93_sequence_selector
                 or self.cfg.align.use_phase94_seam_selector
-                or self.cfg.align.use_phase92_learned_refiner
-                or self.cfg.align.use_phase93_sequence_selector
-                or self.cfg.align.use_phase94_seam_selector
+                or self.cfg.align.use_phase95_endpoint_chooser
+                or self.cfg.align.use_phase96_acoustic_stem_chooser
+                or self.cfg.align.use_phase97_joint_span_seam_viterbi
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -754,9 +789,11 @@ class Pipeline:
             "full_song": full_doc,
             "windows": list(win_cache_by_bind.values()),
         }
-        cache_path.write_text(
-            json.dumps(cache_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        serialized_cache = json.dumps(cache_payload, indent=2, ensure_ascii=False) + "\n"
+        if (not cache_path.exists()) or (
+            cache_path.read_text(encoding="utf-8") != serialized_cache
+        ):
+            cache_path.write_text(serialized_cache, encoding="utf-8")
 
         n_sup = len(bundle.p1b_result.supported_switched_indices)
         n_brg = len(bundle.p1b_result.bridge_switched_indices)
@@ -1031,9 +1068,11 @@ class Pipeline:
             "full_song": full_doc,
             "windows": list(win_cache_by_bind.values()),
         }
-        cache_path.write_text(
-            json.dumps(cache_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        serialized_cache = json.dumps(cache_payload, indent=2, ensure_ascii=False) + "\n"
+        if (not cache_path.exists()) or (
+            cache_path.read_text(encoding="utf-8") != serialized_cache
+        ):
+            cache_path.write_text(serialized_cache, encoding="utf-8")
 
         dl_tag = (
             "+dual_lane_v1"

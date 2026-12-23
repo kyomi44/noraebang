@@ -311,6 +311,8 @@ def score_north_star_song_level_metrics(
             unmatched_w == 0 and not has_unmatched_line
         )
         overlaps_ok = (not gate.require_zero_lane_overlaps) or (lo == 0 and bo == 0)
+        pure_matched_timing_corr_words = matched_timing_corr_words
+        structural_overlap_defects = 0 if overlaps_ok else (lo + bo)
         if not overlaps_ok:
             overlap_defects = lo + bo
             corr_words = max(corr_words, overlap_defects)
@@ -360,6 +362,8 @@ def score_north_star_song_level_metrics(
                 "missing_or_unmatched_words": unmatched_w,
                 "words_requiring_correction": corr_words,
                 "matched_timing_only_correction_words": matched_timing_corr_words,
+                "pure_matched_timing_only_correction_words": pure_matched_timing_corr_words,
+                "structural_overlap_defect_words": structural_overlap_defects,
                 "intervention_clusters_requiring_correction": total_interventions,
                 "timing_intervention_clusters": timing_intervention_clusters,
                 "transcript_intervention_clusters": transcript_intervention_clusters,

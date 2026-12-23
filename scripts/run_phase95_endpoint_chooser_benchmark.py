@@ -261,6 +261,7 @@ def _run_benchmark(*, freeze_bundle: bool, write_ledger: bool) -> None:
             vit_nano_lines=rec["vit_nano"],
             use_expanded_pool=True,
             truth_lines=_verified_lines_from_clip_doc(rec["clip"]),
+            legacy_pre_p971_compat=True,
         )
     print(f"Built 37-song lattices in {time.perf_counter() - t0:.1f}s")
 

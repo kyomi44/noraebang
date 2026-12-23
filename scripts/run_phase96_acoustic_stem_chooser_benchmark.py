@@ -329,6 +329,7 @@ def _run_benchmark(*, freeze_bundle: bool, write_ledger: bool) -> None:
             backing_levels_db=rec["back_db"],
             stem_frame_s=float(rec["stem_fs"]),
             truth_lines=_verified_lines_from_clip_doc(rec["clip"]),
+            legacy_pre_p971_compat=True,
         )
         recs_abs[s], recs_rel[s] = ra, rr
     print(f"Built 37-song dual-view lattices in {time.perf_counter() - t0:.1f}s", flush=True)
