@@ -311,6 +311,7 @@ class Pipeline:
             or acfg_fp.use_phase96_acoustic_stem_chooser
             or acfg_fp.use_phase97_joint_span_seam_viterbi
             or acfg_fp.use_phase98_clean_evidence_viterbi
+            or acfg_fp.use_phase99_connected_phrase_optimizer
         ):
             repo_root_fp = Path(__file__).resolve().parents[2]
             if stems.lead and stems.lead.exists():
@@ -375,7 +376,10 @@ class Pipeline:
                 from deepcuts.joint_span_seam_viterbi import compute_joint_span_seam_code_sha256
 
                 params["joint_span_seam_code_sha256"] = compute_joint_span_seam_code_sha256()
-            if acfg_fp.use_phase98_clean_evidence_viterbi:
+            if (
+                acfg_fp.use_phase98_clean_evidence_viterbi
+                or acfg_fp.use_phase99_connected_phrase_optimizer
+            ):
                 rp98 = Path(acfg_fp.phase98_viterbi_model)
                 fp_inputs.append(rp98 if rp98.is_absolute() else (repo_root_fp / rp98))
                 from deepcuts.clean_evidence_viterbi import (
@@ -385,11 +389,20 @@ class Pipeline:
                 params["clean_evidence_viterbi_code_sha256"] = (
                     compute_clean_evidence_viterbi_code_sha256()
                 )
+            if acfg_fp.use_phase99_connected_phrase_optimizer:
+                rp99 = Path(acfg_fp.phase99_phrase_model)
+                fp_inputs.append(rp99 if rp99.is_absolute() else (repo_root_fp / rp99))
+                from deepcuts.connected_phrase_optimizer import (
+                    compute_connected_phrase_code_sha256,
+                )
+
+                params["connected_phrase_code_sha256"] = compute_connected_phrase_code_sha256()
             if (
                 acfg_fp.use_phase95_endpoint_chooser
                 or acfg_fp.use_phase96_acoustic_stem_chooser
                 or acfg_fp.use_phase97_joint_span_seam_viterbi
                 or acfg_fp.use_phase98_clean_evidence_viterbi
+                or acfg_fp.use_phase99_connected_phrase_optimizer
             ):
                 snap_fp = song.root / "alignment.oneshot_snapshot.json"
                 if snap_fp.exists():
@@ -547,6 +560,7 @@ class Pipeline:
                 or self.cfg.align.use_phase96_acoustic_stem_chooser
                 or self.cfg.align.use_phase97_joint_span_seam_viterbi
                 or self.cfg.align.use_phase98_clean_evidence_viterbi
+                or self.cfg.align.use_phase99_connected_phrase_optimizer
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -585,6 +599,7 @@ class Pipeline:
             or self.cfg.align.use_phase96_acoustic_stem_chooser
             or self.cfg.align.use_phase97_joint_span_seam_viterbi
             or self.cfg.align.use_phase98_clean_evidence_viterbi
+            or self.cfg.align.use_phase99_connected_phrase_optimizer
             or self.cfg.align.use_all_line_sustained_release_repair
             or self.cfg.align.use_ungated_solo_rescue
             or self.cfg.align.use_phase59_opening_repair
@@ -1189,6 +1204,7 @@ class Pipeline:
             or acfg.use_phase96_acoustic_stem_chooser
             or acfg.use_phase97_joint_span_seam_viterbi
             or acfg.use_phase98_clean_evidence_viterbi
+            or acfg.use_phase99_connected_phrase_optimizer
         )
         eff_72b = bool(
             acfg.use_phase72b_raw_vocal_choir_rescue
@@ -1197,6 +1213,7 @@ class Pipeline:
             or acfg.use_phase96_acoustic_stem_chooser
             or acfg.use_phase97_joint_span_seam_viterbi
             or acfg.use_phase98_clean_evidence_viterbi
+            or acfg.use_phase99_connected_phrase_optimizer
         )
         if eff_72a or eff_72b:
             from deepcuts.evals import _is_lead_globally_gutted
@@ -1282,6 +1299,7 @@ class Pipeline:
                 acfg.use_phase96_acoustic_stem_chooser,
                 acfg.use_phase97_joint_span_seam_viterbi,
                 acfg.use_phase98_clean_evidence_viterbi,
+                acfg.use_phase99_connected_phrase_optimizer,
             )
         )
         if n_endpoint_flags > 0 and (
@@ -1293,14 +1311,14 @@ class Pipeline:
             from deepcuts.errors import DeepcutsError
 
             raise DeepcutsError(
-                "Do not enable Phase 9.5 / 9.6 / 9.7 / 9.8 endpoint choosers alongside Phase 9.1 / 9.2 / 9.3 / 9.4 flags."
+                "Do not enable Phase 9.5 / 9.6 / 9.7 / 9.8 / 9.9 endpoint choosers alongside Phase 9.1 / 9.2 / 9.3 / 9.4 flags."
             )
         if n_endpoint_flags > 1:
             from deepcuts.errors import DeepcutsError
 
             raise DeepcutsError(
                 "Enable at most one of use_phase95_endpoint_chooser, use_phase96_acoustic_stem_chooser, "
-                "use_phase97_joint_span_seam_viterbi, and use_phase98_clean_evidence_viterbi."
+                "use_phase97_joint_span_seam_viterbi, use_phase98_clean_evidence_viterbi, and use_phase99_connected_phrase_optimizer."
             )
 
         lines_72ab_saved = list(final_lines)
@@ -1312,6 +1330,7 @@ class Pipeline:
             or acfg.use_phase96_acoustic_stem_chooser
             or acfg.use_phase97_joint_span_seam_viterbi
             or acfg.use_phase98_clean_evidence_viterbi
+            or acfg.use_phase99_connected_phrase_optimizer
         )
         eff_82b = bool(
             acfg.use_phase82b_phoneme_melisma_releases
@@ -1319,6 +1338,7 @@ class Pipeline:
             or acfg.use_phase96_acoustic_stem_chooser
             or acfg.use_phase97_joint_span_seam_viterbi
             or acfg.use_phase98_clean_evidence_viterbi
+            or acfg.use_phase99_connected_phrase_optimizer
         )
         if eff_82a or eff_82b:
             from deepcuts.phase82_micro_seams import run_phase82_micro_seam_refinement
@@ -1746,6 +1766,69 @@ class Pipeline:
             )
             final_lines = p98_res.lines
             p91_tag = "+phase98_clean_evidence_viterbi"
+
+        p99_res = None
+        if bool(acfg.use_phase99_connected_phrase_optimizer):
+            from deepcuts.clean_evidence_viterbi import FrozenCleanEvidenceViterbiBundle
+            from deepcuts.connected_phrase_optimizer import (
+                FrozenConnectedPhraseBundle,
+                run_canonical_phase99_connected_phrase_optimizer,
+            )
+            from deepcuts.stages.align.islands import extract_vocal_features
+
+            repo_root = Path(__file__).resolve().parents[2]
+            ref98_path = Path(acfg.phase98_viterbi_model)
+            if not ref98_path.is_absolute():
+                ref98_path = repo_root / ref98_path
+            ref99_path = Path(acfg.phase99_phrase_model)
+            if not ref99_path.is_absolute():
+                ref99_path = repo_root / ref99_path
+            ref98_bundle, ref98_sha = FrozenCleanEvidenceViterbiBundle.load(ref98_path)
+            ref99_bundle, _ = FrozenConnectedPhraseBundle.load(
+                ref99_path, expected_parent_phase98_sha256=ref98_sha
+            )
+            p99_budget_ids = (
+                set(res.p57_bundle.selected_window_ids)
+                | set(res.phase59_selected_window_ids)
+                | set(p621_res.selected_window_ids if p621_res is not None else [])
+            )
+            p99_sel_wins = [
+                w
+                for w in win_cache_by_bind.values()
+                if str(w.get("window_id", "")) in p99_budget_ids
+            ]
+            cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                song.root,
+                final_lines,
+                lead_override=stems.lead,
+                backing_override=stems.backing,
+            )
+            l_db = b_db = None
+            s_fs = 0.05
+            if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+                lf_99 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+                bf_99 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+                l_db, b_db, s_fs = lf_99.levels_db, bf_99.levels_db, lf_99.frame_s
+            p99_res = run_canonical_phase99_connected_phrase_optimizer(
+                final_lines,
+                full_nano_lines,
+                asr_doc,
+                p99_sel_wins,
+                prof,
+                ref98_bundle,
+                ref99_bundle,
+                lines_621a=lines_621a_saved,
+                lines_72ab=lines_72ab_saved,
+                cold_lines=cold_lns,
+                anchored_lines=anc_lns,
+                has_machine_anchors=has_mach_anc,
+                lead_levels_db=l_db,
+                backing_levels_db=b_db,
+                stem_frame_s=s_fs,
+                song_dir_root=song.root,
+            )
+            final_lines = p99_res.lines
+            p91_tag = "+phase99_connected_phrase_optimizer"
 
         vrec_res = None
         if (

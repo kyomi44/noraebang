@@ -223,6 +223,10 @@ class AlignConfig(BaseModel):
     """Phase 9.8 (opt-in clean-evidence, nested-upstream & inner-3-fold artist-OOF stacked joint span/seam Viterbi chooser; `False` retains 6.2.1A production default): Masks uncovered window evidence (`win=NaN`), unifies strict-141 `6.2.2` + Singing-CTC Viterbi generation across benchmark/freeze/runtime, uses per-stem 15th-percentile gain-invariant breath floors, and calibrates anchor-regime `(tau_anchored, tau_anchor_free)` + `>0.57s` abandoned-voiced hinge."""
     phase98_viterbi_model: str = "evals/models/phase98_clean_evidence_viterbi_frozen.json"
     """Path to the self-contained SHA-256-verified FrozenCleanEvidenceViterbiBundle JSON used when `use_phase98_clean_evidence_viterbi=True`."""
+    use_phase99_connected_phrase_optimizer: bool = False
+    """Phase 9.9 (opt-in connected-phrase & soft-neighbor subspan optimizer on top of Phase 9.8; `False` retains 6.2.1A production default): Evaluates coherent multi-word subspans (`2 <= L <= 5`) and gentle `<= 240ms` soft-neighbor trims/shifts via a whole-edit consequence dual-head MLP ensemble and 1-word-buffered exact per-lane interval-scheduling DP."""
+    phase99_phrase_model: str = "evals/models/phase99_connected_phrase_frozen.json"
+    """Path to the SHA-256-verified FrozenConnectedPhraseBundle JSON (cryptographically bound to `phase98_viterbi_model`) used when `use_phase99_connected_phrase_optimizer=True`."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
 

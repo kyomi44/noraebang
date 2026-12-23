@@ -135,6 +135,10 @@ def freeze_unseen_song(
         FrozenCleanEvidenceViterbiBundle,
         run_canonical_phase98_clean_evidence_viterbi,
     )
+    from deepcuts.connected_phrase_optimizer import (
+        FrozenConnectedPhraseBundle,
+        run_canonical_phase99_connected_phrase_optimizer,
+    )
     from deepcuts.endpoint_chooser import (
         FrozenEndpointChooserBundle,
         run_canonical_phase95_endpoint_chooser,
@@ -169,6 +173,11 @@ def freeze_unseen_song(
     p98_bundle, p98_bundle_sha = FrozenCleanEvidenceViterbiBundle.load(
         REPO_ROOT / "evals" / "models" / "phase98_clean_evidence_viterbi_frozen.json",
         verify_code_sha=True,
+    )
+    p99_bundle, p99_bundle_sha = FrozenConnectedPhraseBundle.load(
+        REPO_ROOT / "evals" / "models" / "phase99_connected_phrase_frozen.json",
+        verify_code_sha=True,
+        expected_parent_phase98_sha256=p98_bundle_sha,
     )
 
     from deepcuts.acoustic_signals import (
@@ -879,6 +888,21 @@ def freeze_unseen_song(
         has_machine_anchors=has_mach_anc,
         song_dir_root=song.root,
     )
+    p99_arm = run_canonical_phase99_connected_phrase_optimizer(
+        p72ab_plus_p82ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        p621_sel_wins,
+        prof,
+        p98_bundle,
+        p99_bundle,
+        lines_621a=p621a.lines,
+        lines_72ab=p72ab_arm.lines,
+        cold_lines=cold_aln.lines,
+        anchored_lines=anc_aln.lines if has_mach_anc else None,
+        has_machine_anchors=has_mach_anc,
+        song_dir_root=song.root,
+    )
 
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
@@ -1060,6 +1084,8 @@ def freeze_unseen_song(
             "joint_span_seam_code_sha256": p97_bundle.joint_span_seam_code_sha256,
             "phase98_viterbi_bundle_sha256": p98_bundle_sha,
             "clean_evidence_viterbi_code_sha256": p98_bundle.clean_evidence_viterbi_code_sha256,
+            "phase99_phrase_bundle_sha256": p99_bundle_sha,
+            "connected_phrase_code_sha256": p99_bundle.connected_phrase_code_sha256,
         },
         "cohere_compute_and_windowing": {
             "cohere_model_id": cohere_model_id,
@@ -1132,6 +1158,7 @@ def freeze_unseen_song(
             "p96_acoustic_stem_chooser": _lines_dump(p96_arm.lines),
             "p97_joint_span_seam_viterbi": _lines_dump(p97_arm.lines),
             "p98_clean_evidence_viterbi": _lines_dump(p98_arm.lines),
+            "p99_connected_phrase_optimizer": _lines_dump(p99_arm.lines),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
@@ -1163,6 +1190,7 @@ def freeze_unseen_song(
         "p96_acoustic_stem_chooser",
         "p97_joint_span_seam_viterbi",
         "p98_clean_evidence_viterbi",
+        "p99_connected_phrase_optimizer",
     )
     for name in required:
         arm = freeze_core["frozen_arms"].get(name)
