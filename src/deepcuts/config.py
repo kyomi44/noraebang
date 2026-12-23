@@ -207,6 +207,12 @@ class AlignConfig(BaseModel):
     """Phase 9.4 (opt-in singing-seam & consonant-bloom Viterbi sequence selector; `False` retains 6.2.1A production default): Adds 220ms word-body SNR admission, monotonic phonetic-onset Free-ASR cues, consonant-cluster CTC, two-word seam phoneme/pitch features, and post-Viterbi coupled legato hold closure on top of `7.2A+B -> 9.2`."""
     phase94_selector_model: str = "evals/models/phase94_seam_sequence_selector_frozen.json"
     """Path to the SHA-256-verified FrozenSeamSequenceSelectorBundle JSON used when `use_phase94_seam_selector=True`."""
+    use_phase95_endpoint_chooser: bool = False
+    """Phase 9.5 (opt-in unified decoupled dual-head `(S, E)` per-lane endpoint chooser; `False` retains 6.2.1A production default): Combines Stage 9.4A stop-closure vowel-bloom seam pre-pass with source-deduplicated multi-family `(S, E)` dual-head (`P_good`, `P_harm`) MLP ensembles and per-lane `0.000s`-overlap Viterbi decoding strictly under the production window budget."""
+    phase95_chooser_model: str = "evals/models/phase95_endpoint_chooser_frozen.json"
+    """Path to the SHA-256-verified FrozenEndpointChooserBundle JSON used when `use_phase95_endpoint_chooser=True`."""
+    reconcile_uncovered_lead_vocals: bool = False
+    """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
 
 
 class DiarizeConfig(BaseModel):
