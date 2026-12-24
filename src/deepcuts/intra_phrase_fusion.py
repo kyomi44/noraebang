@@ -28,8 +28,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
 from deepcuts.coarse_phrase import compute_word_synchronous_ctc_posterior
-from deepcuts.dual_lane import count_dual_lane_overlaps
 from deepcuts.errors import DeepcutsError
 from deepcuts.models import Line, Word
 from deepcuts.phrase_repair import (
@@ -59,6 +60,126 @@ def _is_finite_valid_span(start: float | None, end: float | None, max_time_s: fl
     if not (math.isfinite(s) and math.isfinite(e)):
         return False
     return -1e-6 <= s < e <= max_time_s + 2.0
+
+
+def _count_explicit_lane_finite_overlaps(
+    lines: list[Line],
+    tol_s: float = 1e-4,
+) -> tuple[int, int]:
+    """Count all-pairs same-lane overlaps `(lane0_overlaps, lane1_overlaps)` across the whole song
+    using ONLY explicit `Word.acoustic_lane` (`1` vs default `0`), skipping partial/non-finite
+    (`None`/`NaN`/`Inf` or `end <= start`) spans and ignoring editorial parentheses, `role`, and `audio_route`.
+    """
+    spans_by_lane: tuple[list[tuple[float, float]], list[tuple[float, float]]] = ([], [])
+    for ln in lines:
+        for w in ln.words:
+            if w.start is None or w.end is None:
+                continue
+            s, e = float(w.start), float(w.end)
+            if not (math.isfinite(s) and math.isfinite(e)) or e <= s:
+                continue
+            lane = 1 if getattr(w, "acoustic_lane", None) == 1 else 0
+            spans_by_lane[lane].append((s, e))
+
+    counts = [0, 0]
+    for lane_idx in (0, 1):
+        sp = spans_by_lane[lane_idx]
+        m = len(sp)
+        if m <= 1:
+            continue
+        arr = np.asarray(sp, dtype=np.float64)
+        s_arr = arr[:, 0]
+        e_arr = arr[:, 1]
+        tri_p, tri_q = np.triu_indices(m, k=1)
+        collides = (e_arr[tri_p] > s_arr[tri_q] + tol_s) | (
+            np.minimum(e_arr[tri_p], e_arr[tri_q]) > np.maximum(s_arr[tri_p], s_arr[tri_q]) + tol_s
+        )
+        counts[lane_idx] = int(np.count_nonzero(collides))
+    return (counts[0], counts[1])
+
+
+def _explicit_lane_overlaps_non_enlarging_ms(
+    before_lines: list[Line],
+    after_lines: list[Line],
+) -> bool:
+    """Verify all-pairs integer-ms directional and physical same-lane overlap non-enlargement."""
+    if len(before_lines) != len(after_lines):
+        return False
+    lane_before_ms: tuple[list[tuple[int, int, bool]], list[tuple[int, int, bool]]] = ([], [])
+    lane_after_ms: tuple[list[tuple[int, int, bool]], list[tuple[int, int, bool]]] = ([], [])
+
+    for bln, aln in zip(before_lines, after_lines, strict=True):
+        if len(bln.words) != len(aln.words):
+            return False
+        for bw, aw in zip(bln.words, aln.words, strict=True):
+            b_ok = (
+                bw.start is not None
+                and bw.end is not None
+                and math.isfinite(float(bw.start))
+                and math.isfinite(float(bw.end))
+                and float(bw.end) > float(bw.start)
+            )
+            a_ok = (
+                aw.start is not None
+                and aw.end is not None
+                and math.isfinite(float(aw.start))
+                and math.isfinite(float(aw.end))
+                and float(aw.end) > float(aw.start)
+            )
+            if not a_ok:
+                if b_ok:
+                    return False
+                continue
+            assert aw.start is not None and aw.end is not None
+            ns_ms = int(round(float(aw.start) * 1000.0))
+            ne_ms = int(round(float(aw.end) * 1000.0))
+            changed = (bw.start != aw.start) or (bw.end != aw.end)
+            if changed and ne_ms <= ns_ms:
+                return False
+            if b_ok:
+                assert bw.start is not None and bw.end is not None
+                bs_ms = int(round(float(bw.start) * 1000.0))
+                be_ms = int(round(float(bw.end) * 1000.0))
+            else:
+                bs_ms, be_ms = ns_ms, ns_ms
+            lane = 1 if getattr(aw, "acoustic_lane", None) == 1 else 0
+            lane_before_ms[lane].append((bs_ms, be_ms, b_ok))
+            lane_after_ms[lane].append((ns_ms, ne_ms, a_ok))
+
+    for lane_idx in (0, 1):
+        b_list = lane_before_ms[lane_idx]
+        a_list = lane_after_ms[lane_idx]
+        m = len(a_list)
+        if m <= 1:
+            continue
+        b_arr = np.asarray([(x[0], x[1]) for x in b_list], dtype=np.int64)
+        b_valid = np.asarray([x[2] for x in b_list], dtype=bool)
+        a_arr = np.asarray([(x[0], x[1]) for x in a_list], dtype=np.int64)
+        tri_p, tri_q = np.triu_indices(m, k=1)
+        both_b_valid = b_valid[tri_p] & b_valid[tri_q]
+
+        old_dir = np.where(both_b_valid, np.maximum(0, b_arr[tri_p, 1] - b_arr[tri_q, 0]), 0)
+        new_dir = np.maximum(0, a_arr[tri_p, 1] - a_arr[tri_q, 0])
+        if np.any(new_dir > old_dir):
+            return False
+
+        old_phys = np.where(
+            both_b_valid,
+            np.maximum(
+                0,
+                np.minimum(b_arr[tri_p, 1], b_arr[tri_q, 1])
+                - np.maximum(b_arr[tri_p, 0], b_arr[tri_q, 0]),
+            ),
+            0,
+        )
+        new_phys = np.maximum(
+            0,
+            np.minimum(a_arr[tri_p, 1], a_arr[tri_q, 1])
+            - np.maximum(a_arr[tri_p, 0], a_arr[tri_q, 0]),
+        )
+        if np.any(new_phys > old_phys):
+            return False
+    return True
 
 
 def _prefilter_finite_asr_chunks(raw_chunks: list[Any]) -> list[dict[str, Any]]:
@@ -423,6 +544,12 @@ def apply_phase62a_cross_encoder_intraphrase_onsets(
     dur_total = float(profile.duration)
     if not math.isfinite(dur_total) or dur_total <= 0.0:
         return (out, [], []) if return_trimmed_releases else (out, [])
+    raw_nf_a = int(getattr(profile, "num_frames", 0) or 0)
+    eff_a = getattr(profile, "eff_db", None)
+    ons_a = getattr(profile, "onset_strength", None)
+    step_a = getattr(profile, "note_step_st", None)
+    if raw_nf_a <= 0 or not eff_a or not ons_a or not step_a:
+        return (out, [], []) if return_trimmed_releases else (out, [])
 
     exec_wins = _filter_bound_window_results(candidate_windows, precomputed_window_results)
     unknown_win_lines = _unexecuted_window_covered_lines(candidate_windows, exec_wins)
@@ -449,7 +576,7 @@ def apply_phase62a_cross_encoder_intraphrase_onsets(
         else [[None] * len(ln.words) for ln in out]
     )
 
-    n_f = int(profile.num_frames)
+    n_f = min(raw_nf_a, len(eff_a), len(ons_a), len(step_a))
     bfloor = float(profile.breath_floor_db)
     edits: list[IntraPhraseOnsetEdit] = []
     trimmed_rels: list[TrimmedPrecedingRelease] = []
@@ -838,7 +965,7 @@ def apply_phase62b_unbroken_sustained_releases(
     if not math.isfinite(dur_total) or dur_total <= 0.0:
         return (out, [])
 
-    n_f = int(profile.num_frames)
+    raw_nf_b = int(getattr(profile, "num_frames", 0) or 0)
     fs = float(profile.frame_s)
     bfloor = float(profile.breath_floor_db)
     eff_db: list[float] = profile.eff_db
@@ -848,6 +975,21 @@ def apply_phase62b_unbroken_sustained_releases(
     f0_m: list[float] = profile.f0_midi
     ons: list[float] = profile.onset_strength
     step: list[float] = profile.note_step_st
+    if (
+        raw_nf_b <= 0
+        or fs <= 0.0
+        or not eff_db
+        or not sbr_w
+        or not harm
+        or not f0_v
+        or not f0_m
+        or not ons
+        or not step
+    ):
+        return (out, [])
+    n_f = min(
+        raw_nf_b, len(eff_db), len(sbr_w), len(harm), len(f0_v), len(f0_m), len(ons), len(step)
+    )
     clp: dict[str, Any] = getattr(profile, "ctc_char_log_posteriors", None) or {}
 
     raw_chunks = _prefilter_finite_asr_chunks(list((asr_doc or {}).get("chunks") or []))
@@ -1007,6 +1149,10 @@ def attach_phase62c_intraphrase_review_alts(
     dur_total = float(profile.duration)
     if not math.isfinite(dur_total) or dur_total <= 0.0:
         return (out, [])
+    raw_nf_c = int(getattr(profile, "num_frames", 0) or 0)
+    eff_c = getattr(profile, "eff_db", None)
+    if raw_nf_c <= 0 or not eff_c:
+        return (out, [])
 
     asr_dict = dict(asr_doc or {})
     raw_chunks = _prefilter_finite_asr_chunks(list(asr_dict.get("chunks") or []))
@@ -1030,7 +1176,7 @@ def attach_phase62c_intraphrase_review_alts(
         else [[None] * len(ln.words) for ln in out]
     )
 
-    n_f = int(profile.num_frames)
+    n_f = min(raw_nf_c, len(eff_c))
     bfloor = float(profile.breath_floor_db)
     min_s = round(min_disagreement_ms / 1000.0, 4)
     queued_idxs: list[int] = []
@@ -1323,6 +1469,13 @@ def apply_phase622_early_onset_and_seam_fusion(
     dur_total = float(profile.duration)
     if not math.isfinite(dur_total) or dur_total <= 0.0:
         return (out, [], [])
+    raw_nf_622 = int(getattr(profile, "num_frames", 0) or 0)
+    eff_622 = getattr(profile, "eff_db", None)
+    ons_622 = getattr(profile, "onset_strength", None)
+    step_622 = getattr(profile, "note_step_st", None)
+    f0v_622 = getattr(profile, "f0_voiced", None)
+    if raw_nf_622 <= 0 or not eff_622 or not ons_622 or not step_622 or not f0v_622:
+        return (out, [], [])
 
     exec_wins = _filter_bound_window_results(candidate_windows, window_results)
     unexec_win_lines = _unexecuted_window_covered_lines(candidate_windows, exec_wins)
@@ -1348,11 +1501,12 @@ def apply_phase622_early_onset_and_seam_fusion(
         else [[None] * len(ln.words) for ln in out]
     )
 
-    n_f = int(profile.num_frames)
+    n_f = min(raw_nf_622, len(eff_622), len(ons_622), len(step_622), len(f0v_622))
     bfloor = float(profile.breath_floor_db)
     ctc_map = getattr(profile, "ctc_char_log_posteriors", None)
     p_fs = float(getattr(profile, "frame_s", 0.02) or 0.02)
-    base_overlaps = count_dual_lane_overlaps(out)
+    initial_lines_snapshot = [ln.model_copy(deep=True) for ln in out]
+    base_overlaps = _count_explicit_lane_finite_overlaps(out)
     edits: list[IntraPhraseOnsetEdit] = []
     trimmed_rels: list[TrimmedPrecedingRelease] = []
 
@@ -1700,9 +1854,16 @@ def apply_phase622_early_onset_and_seam_fusion(
                     wi = wb + 1
                     continue
 
+            pre_step_lines = [ln.model_copy(deep=True) for ln in out]
             old_words = bln.words
             bln.words = cand_w
-            if count_dual_lane_overlaps(out) > base_overlaps:
+            cur_lo, cur_bo = _count_explicit_lane_finite_overlaps(out)
+            if (
+                cur_lo > base_overlaps[0]
+                or cur_bo > base_overlaps[1]
+                or not _explicit_lane_overlaps_non_enlarging_ms(pre_step_lines, out)
+                or not _explicit_lane_overlaps_non_enlarging_ms(initial_lines_snapshot, out)
+            ):
                 bln.words = old_words
                 wi = wb + 1
                 continue
@@ -1748,6 +1909,7 @@ def run_phase62_intraphrase_fusion(
     (`select_phase62_disagreement_windows`) between online production (`window_runner`) and offline
     benchmarks, and verifying zero intra-lane overlaps before returning.
     """
+    base_lo, base_bo = _count_explicit_lane_finite_overlaps(phase591_lines)
     cur_lines = [ln.model_copy(deep=True) for ln in phase591_lines]
     onset_edits: list[IntraPhraseOnsetEdit] = []
     trimmed_rels: list[TrimmedPrecedingRelease] = []
@@ -1823,8 +1985,12 @@ def run_phase62_intraphrase_fusion(
             candidate_windows=candidate_windows,
         )
 
-    lo, bo = count_dual_lane_overlaps(cur_lines)
-    if lo > 0 or bo > 0:
+    lo, bo = _count_explicit_lane_finite_overlaps(cur_lines)
+    if (
+        lo > base_lo
+        or bo > base_bo
+        or not _explicit_lane_overlaps_non_enlarging_ms(phase591_lines, cur_lines)
+    ):
         raise DeepcutsError(
             f"Phase 6.2.1 intra-phrase fusion produced intra-lane overlaps: lead={lo}, backing={bo}"
         )

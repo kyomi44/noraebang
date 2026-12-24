@@ -15,8 +15,10 @@ Enforces two permanent production invariants:
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -29,12 +31,69 @@ from deepcuts.preflight import (
     PreflightSongReport,
     alignment_from_room_doc,
     discover_sealed_songs,
+    lookup_sealed_song_reason,
     run_registry_preflight,
     run_room_json_preflight,
 )
 from deepcuts.stages.render import export_studio_room_json, prepared_lines
 from deepcuts.stem_router import read_wav_float32
 from deepcuts.workspace import SongDir
+
+_CANONICAL_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def _validate_rooms_directory_inventory(
+    rooms_dir: Path,
+    indexed_slugs: set[str],
+    *,
+    label: str,
+    parse_json_objects: bool = False,
+) -> None:
+    """Enforce zero symlinks, zero subdirectories, and exact `<indexed_slug>.json` filenames."""
+    if rooms_dir.is_symlink():
+        raise DeepcutsError(
+            f"Deploy blocked: {label} rooms directory cannot be a symlink: {rooms_dir}"
+        )
+    if not rooms_dir.exists():
+        return
+    if not rooms_dir.is_dir():
+        raise DeepcutsError(f"Deploy blocked: {label} rooms path is not a directory: {rooms_dir}")
+
+    expected_filenames = {f"{s}.json" for s in indexed_slugs}
+    for dirpath, dirnames, filenames in os.walk(rooms_dir, followlinks=False):
+        dp = Path(dirpath)
+        for dname in sorted(dirnames):
+            sub_p = dp / dname
+            rel_sub = sub_p.relative_to(rooms_dir).as_posix()
+            if sub_p.is_symlink():
+                raise DeepcutsError(
+                    f"Deploy blocked by symlinked directory under {label} rooms/: {rel_sub}"
+                )
+            raise DeepcutsError(
+                f"Deploy blocked by nested subdirectory under {label} rooms/: {rel_sub}"
+            )
+        for fname in sorted(filenames):
+            fp = dp / fname
+            rel_f = fp.relative_to(rooms_dir).as_posix()
+            if fp.is_symlink():
+                raise DeepcutsError(
+                    f"Deploy blocked by symlink room file under {label} rooms/: {rel_f}"
+                )
+            if dp != rooms_dir or fname not in expected_filenames:
+                raise DeepcutsError(
+                    f"Deploy blocked by unlisted or non-canonical file under {label} rooms/: {rel_f}"
+                )
+            if parse_json_objects:
+                try:
+                    parsed = json.loads(fp.read_text(encoding="utf-8"))
+                except Exception as exc:
+                    raise DeepcutsError(
+                        f"Corrupt or unreadable {label} room JSON {fp}: {exc}"
+                    ) from exc
+                if not isinstance(parsed, dict):
+                    raise DeepcutsError(
+                        f"Invalid {label} room JSON payload in {fp}: expected JSON object"
+                    )
 
 
 def slugify_song_title(title: str) -> str:
@@ -163,9 +222,10 @@ def publish_room_from_library(
     3. Runs `run_room_json_preflight` on the exact outgoing `room_doc` JSON and blocks on `FAIL`.
     """
     sealed = discover_sealed_songs(evals_root=evals_root, library_root=song.root.parent)
-    if song.name in sealed:
+    pub_sealed_reason = lookup_sealed_song_reason(song.name, sealed)
+    if pub_sealed_reason is not None:
         raise DeepcutsError(
-            f"Refusing to publish sealed track {song.name!r} ({sealed[song.name]})."
+            f"Refusing to publish sealed track {song.name!r} ({pub_sealed_reason})."
         )
 
     meta = song.load_meta()
@@ -226,8 +286,11 @@ def sync_live_room_to_library(
     non-destructively and sync live timings + `ear_verified` status into `song`.
     """
     sealed = discover_sealed_songs(evals_root=evals_root, library_root=song.root.parent)
-    if song.name in sealed:
-        raise DeepcutsError(f"Refusing to mutate sealed track {song.name!r} ({sealed[song.name]}).")
+    sync_sealed_reason = lookup_sealed_song_reason(song.name, sealed)
+    if sync_sealed_reason is not None:
+        raise DeepcutsError(
+            f"Refusing to mutate sealed track {song.name!r} ({sync_sealed_reason})."
+        )
 
     room_p = registry_root / "rooms" / f"{slug}.json"
     if not room_p.exists():
@@ -388,55 +451,139 @@ def verify_registry_deploy_guard(
        if any room reports `FAIL`.
     """
     allow_slugs = _normalize_ear_verified_override_slugs(allowed_overwrite_ear_verified_slugs)
+    if registry_root.is_symlink():
+        raise DeepcutsError(f"Registry root cannot be a symlink: {registry_root}")
     tracks_p = registry_root / "tracks.json"
-    if not tracks_p.exists():
+    if tracks_p.is_symlink():
+        raise DeepcutsError(f"Registry tracks.json cannot be a symlink: {tracks_p}")
+    if not tracks_p.is_file():
         raise DeepcutsError(f"Registry tracks.json not found: {tracks_p}")
-    tracks_doc = json.loads(tracks_p.read_text(encoding="utf-8"))
+    try:
+        tracks_doc = json.loads(tracks_p.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise DeepcutsError(f"Corrupt or unreadable tracks.json in {tracks_p}: {exc}") from exc
     tracks = tracks_doc.get("tracks") if isinstance(tracks_doc, dict) else None
     if not isinstance(tracks, list):
         raise DeepcutsError(f"Invalid tracks.json format in {tracks_p}")
 
-    # 0. Reject unlisted room JSON payloads in outgoing registry/rooms/*.json not indexed in tracks.json
-    indexed_out_slugs = {
-        str(t.get("slug") or "").strip()
-        for t in tracks
-        if isinstance(t, dict) and str(t.get("slug") or "").strip()
-    }
-    out_rooms_dir = registry_root / "rooms"
-    if out_rooms_dir.is_dir():
-        unlisted_out = sorted(
-            p.stem for p in out_rooms_dir.glob("*.json") if p.stem not in indexed_out_slugs
-        )
-        if unlisted_out:
+    # 0. Validate canonical slug syntax (`[a-z0-9]+(?:-[a-z0-9]+)*`), non-empty `artist`/`title`,
+    #    and reject any symlinks, nested subdirectories, non-`.json` artifacts, or unlisted rooms.
+    indexed_out_slugs: set[str] = set()
+    for idx_t, t in enumerate(tracks):
+        if not isinstance(t, dict):
             raise DeepcutsError(
-                "Deploy blocked by unlisted room JSON payload(s) missing from tracks.json: "
-                + ", ".join(unlisted_out)
+                f"Invalid tracks.json entry #{idx_t} in {tracks_p}: expected object"
             )
+        raw_slug = t.get("slug")
+        raw_artist = t.get("artist")
+        raw_title = t.get("title")
+        if (
+            not isinstance(raw_slug, str)
+            or raw_slug != raw_slug.strip()
+            or not _CANONICAL_SLUG_RE.fullmatch(raw_slug)
+        ):
+            raise DeepcutsError(
+                f"Invalid tracks.json slug {raw_slug!r} at entry #{idx_t} in {tracks_p}: "
+                "expected canonical trimmed slug matching [a-z0-9]+(?:-[a-z0-9]+)*"
+            )
+        if not isinstance(raw_artist, str) or not raw_artist.strip():
+            raise DeepcutsError(
+                f"Invalid tracks.json entry {raw_slug!r} in {tracks_p}: non-empty string 'artist' is required"
+            )
+        if not isinstance(raw_title, str) or not raw_title.strip():
+            raise DeepcutsError(
+                f"Invalid tracks.json entry {raw_slug!r} in {tracks_p}: non-empty string 'title' is required"
+            )
+        if raw_slug in indexed_out_slugs:
+            raise DeepcutsError(
+                f"Duplicate track slug {raw_slug!r} in outgoing tracks.json: {tracks_p}"
+            )
+        indexed_out_slugs.add(raw_slug)
 
-    # 1. Check stale ear_verified_timing_sha256 inside outgoing rooms (every version & meta stamp!)
+    out_rooms_dir = registry_root / "rooms"
+    _validate_rooms_directory_inventory(
+        out_rooms_dir, indexed_out_slugs, label="outgoing", parse_json_objects=False
+    )
+
+    sealed_map = discover_sealed_songs(evals_root=evals_root, library_root=library_root)
+
+    # 1. Check sealed tracks (NFC + casefold), meta parity, top-level `lines` vs default version parity,
+    #    and stale ear_verified_timing_sha256
     stale_hash_violations: list[str] = []
     for t in tracks:
-        if not isinstance(t, dict):
-            continue
-        slug = str(t.get("slug") or "").strip()
+        slug = str(t["slug"])
+        t_artist = str(t["artist"]).strip()
+        t_title = str(t["title"]).strip()
+        idx_song_name = f"{t_artist} - {t_title}"
+        idx_sealed_reason = lookup_sealed_song_reason(idx_song_name, sealed_map)
+        if idx_sealed_reason is not None:
+            raise DeepcutsError(
+                f"Deploy blocked: sealed holdout / unverified prospective track {idx_song_name!r} "
+                f"({idx_sealed_reason}) cannot be deployed."
+            )
         rp = registry_root / "rooms" / f"{slug}.json"
+        if rp.is_symlink():
+            raise DeepcutsError(f"Deploy blocked: room file cannot be a symlink: {rp}")
         if not rp.exists():
             continue
-        rdoc = json.loads(rp.read_text(encoding="utf-8"))
-        rmeta = rdoc.get("meta") if isinstance(rdoc, dict) else None
+        try:
+            rdoc = json.loads(rp.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise DeepcutsError(f"Corrupt or unreadable room JSON {rp}: {exc}") from exc
+        if not isinstance(rdoc, dict):
+            raise DeepcutsError(f"Invalid room JSON payload in {rp}: expected JSON object")
+        rmeta = rdoc.get("meta")
+        if rmeta is not None and not isinstance(rmeta, dict):
+            raise DeepcutsError(f"Invalid room JSON `meta` in {rp}: expected JSON object")
+        if isinstance(rmeta, dict):
+            if "artist" in rmeta and unicodedata.normalize(
+                "NFC", str(rmeta.get("artist") or "").strip()
+            ) != unicodedata.normalize("NFC", t_artist):
+                raise DeepcutsError(
+                    f"Deploy blocked: {slug} tracks.json artist {t_artist!r} mismatches room meta.artist {rmeta.get('artist')!r}"
+                )
+            if "title" in rmeta and unicodedata.normalize(
+                "NFC", str(rmeta.get("title") or "").strip()
+            ) != unicodedata.normalize("NFC", t_title):
+                raise DeepcutsError(
+                    f"Deploy blocked: {slug} tracks.json title {t_title!r} mismatches room meta.title {rmeta.get('title')!r}"
+                )
         v_dict = rdoc.get("versions") if isinstance(rdoc.get("versions"), dict) else {}
+        def_ver = str(rdoc.get("default_lyrics_version") or "transcribed")
+        if isinstance(rdoc.get("lines"), list) and v_dict:
+            if def_ver not in v_dict:
+                raise DeepcutsError(
+                    f"Deploy blocked: {slug} default_lyrics_version {def_ver!r} missing from versions"
+                )
+            top_aln = alignment_from_room_doc(rdoc, version_key=None, ear_verified_override=False)
+            def_aln = alignment_from_room_doc(
+                rdoc, version_key=def_ver, ear_verified_override=False
+            )
+            if compute_alignment_timing_sha256(top_aln.lines) != compute_alignment_timing_sha256(
+                def_aln.lines
+            ):
+                raise DeepcutsError(
+                    f"Deploy blocked: {slug} top-level `lines` word timings diverge from default version {def_ver!r}"
+                )
         if (
             isinstance(rmeta, dict)
             and bool(rmeta.get("ear_verified"))
             and isinstance(rmeta.get("ear_verified_timing_sha256"), str)
         ):
-            def_ver = str(rdoc.get("default_lyrics_version") or "transcribed")
             p_vkey = def_ver if def_ver in v_dict else None
             raw_aln = alignment_from_room_doc(rdoc, version_key=p_vkey, ear_verified_override=False)
             if rmeta["ear_verified_timing_sha256"] != raw_aln.current_timing_sha256():
                 stale_hash_violations.append(
                     f"{slug}: meta.ear_verified=true does not match ear_verified_timing_sha256"
                 )
+            if isinstance(rdoc.get("lines"), list):
+                top_check_aln = alignment_from_room_doc(
+                    rdoc, version_key=None, ear_verified_override=False
+                )
+                if rmeta["ear_verified_timing_sha256"] != top_check_aln.current_timing_sha256():
+                    stale_hash_violations.append(
+                        f"{slug}: top-level lines do not match meta.ear_verified_timing_sha256"
+                    )
         for v_key, v_entry in sorted(v_dict.items()):
             if isinstance(v_entry, dict) and isinstance(
                 v_entry.get("ear_verified_timing_sha256"), str
@@ -458,49 +605,82 @@ def verify_registry_deploy_guard(
     ev_overwrite_violations: list[str] = []
     baseline_checked = False
     if baseline_registry_root is not None:
+        if baseline_registry_root.is_symlink():
+            raise DeepcutsError(
+                f"Baseline registry root cannot be a symlink: {baseline_registry_root}"
+            )
         base_tracks_p = baseline_registry_root / "tracks.json"
+        if base_tracks_p.is_symlink():
+            raise DeepcutsError(f"Baseline tracks.json cannot be a symlink: {base_tracks_p}")
         if not base_tracks_p.is_file():
             raise DeepcutsError(
                 f"Baseline live registry snapshot is missing tracks.json: {base_tracks_p} "
                 "(refusing to skip ear-verified overwrite protection)."
             )
-        base_tdoc = json.loads(base_tracks_p.read_text(encoding="utf-8"))
+        try:
+            base_tdoc = json.loads(base_tracks_p.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise DeepcutsError(
+                f"Corrupt or unreadable baseline tracks.json in {base_tracks_p}: {exc}"
+            ) from exc
         base_tracks_list = base_tdoc.get("tracks") if isinstance(base_tdoc, dict) else None
         if not isinstance(base_tracks_list, list):
             raise DeepcutsError(f"Invalid baseline tracks.json format: {base_tracks_p}")
         baseline_checked = True
-        indexed_base_slugs = {
-            str(bt.get("slug")).strip()
-            for bt in base_tracks_list
-            if isinstance(bt, dict) and str(bt.get("slug") or "").strip()
-        }
-        base_rooms_dir = baseline_registry_root / "rooms"
-        if base_rooms_dir.is_dir():
-            orphan_base_rooms = sorted(
-                p.stem for p in base_rooms_dir.glob("*.json") if p.stem not in indexed_base_slugs
-            )
-            if orphan_base_rooms:
+        indexed_base_slugs: set[str] = set()
+        for idx_bt, bt in enumerate(base_tracks_list):
+            if not isinstance(bt, dict):
                 raise DeepcutsError(
-                    "Incomplete/inconsistent baseline registry snapshot: room file(s) exist on disk "
-                    "without baseline tracks.json index entries: " + ", ".join(orphan_base_rooms)
+                    f"Invalid baseline tracks.json entry #{idx_bt} in {base_tracks_p}: expected object"
                 )
-        out_by_slug = {
-            str(t.get("slug")): t for t in tracks if isinstance(t, dict) and t.get("slug")
-        }
+            b_slug_raw = bt.get("slug")
+            if (
+                not isinstance(b_slug_raw, str)
+                or b_slug_raw != b_slug_raw.strip()
+                or not _CANONICAL_SLUG_RE.fullmatch(b_slug_raw)
+            ):
+                raise DeepcutsError(
+                    f"Invalid baseline tracks.json slug {b_slug_raw!r} at entry #{idx_bt} in {base_tracks_p}"
+                )
+            if b_slug_raw in indexed_base_slugs:
+                raise DeepcutsError(
+                    f"Duplicate track slug {b_slug_raw!r} in baseline tracks.json: {base_tracks_p}"
+                )
+            indexed_base_slugs.add(b_slug_raw)
+        base_rooms_dir = baseline_registry_root / "rooms"
+        _validate_rooms_directory_inventory(
+            base_rooms_dir, indexed_base_slugs, label="baseline", parse_json_objects=True
+        )
+        out_by_slug = {str(t["slug"]): t for t in tracks}
         for bt in base_tracks_list:
-            if not isinstance(bt, dict) or not bt.get("slug"):
-                continue
-            slug = str(bt["slug"])
-            is_ev, ev_reason = is_live_room_ear_verified(slug, baseline_registry_root)
-            if not is_ev:
-                continue
+            slug = str(bt["slug"]).strip()
             slug_allowed = slug in allow_slugs
             base_rp = baseline_registry_root / "rooms" / f"{slug}.json"
             out_rp = registry_root / "rooms" / f"{slug}.json"
             if not base_rp.is_file():
-                ev_overwrite_violations.append(
-                    f"{slug}: baseline snapshot is missing ear-verified room file {base_rp} ({ev_reason})"
+                is_ev_idx, ev_idx_reason = is_live_room_ear_verified(slug, baseline_registry_root)
+                if is_ev_idx:
+                    ev_overwrite_violations.append(
+                        f"{slug}: baseline snapshot is missing ear-verified room file {base_rp} ({ev_idx_reason})"
+                    )
+                elif not slug_allowed:
+                    ev_overwrite_violations.append(
+                        f"{slug}: baseline snapshot is missing room file {base_rp} "
+                        "(cannot verify whether room meta.ear_verified was true)"
+                    )
+                continue
+            try:
+                base_rdoc = json.loads(base_rp.read_text(encoding="utf-8"))
+            except Exception as exc:
+                raise DeepcutsError(
+                    f"Corrupt or unreadable baseline room JSON {base_rp}: {exc}"
+                ) from exc
+            if not isinstance(base_rdoc, dict):
+                raise DeepcutsError(
+                    f"Invalid baseline room JSON payload in {base_rp}: expected JSON object"
                 )
+            is_ev, ev_reason = is_live_room_ear_verified(slug, baseline_registry_root)
+            if not is_ev:
                 continue
             if slug not in out_by_slug or not out_rp.exists():
                 if not slug_allowed:
@@ -509,7 +689,6 @@ def verify_registry_deploy_guard(
                     )
                 continue
             if not slug_allowed:
-                base_rdoc = json.loads(base_rp.read_text(encoding="utf-8"))
                 out_rdoc = json.loads(out_rp.read_text(encoding="utf-8"))
                 base_hashes = _room_version_timing_hashes(base_rdoc)
                 out_hashes = _room_version_timing_hashes(out_rdoc)

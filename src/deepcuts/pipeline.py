@@ -693,7 +693,25 @@ class Pipeline:
                     if isinstance(w_entry, dict) and isinstance(
                         w_entry.get("cache_binding_sha256"), str
                     ):
-                        win_cache_by_bind[str(w_entry["cache_binding_sha256"])] = w_entry
+                        b_k = str(w_entry["cache_binding_sha256"])
+                        if b_k in win_cache_by_bind and isinstance(
+                            w_entry.get("lines_tokens"), list
+                        ):
+                            ok_dup, _ = verify_cohere_cache_entry(
+                                w_entry,
+                                expected_pcm_16k_sha256=psha,
+                                expected_lines_or_tokens=w_entry["lines_tokens"],  # type: ignore[arg-type]
+                                expected_model_id=acfg.cohere_model_id,
+                                expected_window_start_s=float(w_entry.get("window_start_s", 0.0)),  # type: ignore[arg-type]
+                                expected_window_end_s=(
+                                    float(w_entry["window_end_s"])  # type: ignore[arg-type]
+                                    if w_entry.get("window_end_s") is not None
+                                    else None
+                                ),
+                            )
+                            if not ok_dup:
+                                continue
+                        win_cache_by_bind[b_k] = w_entry
         else:
             if runner is None:
                 raise DeepcutsError(
@@ -925,10 +943,18 @@ class Pipeline:
     ) -> tuple[list[Line] | None, list[Line] | None, bool]:
         """Load `cold_lines` and `anchored_lines` from `alignment.oneshot_snapshot.json` only if stem SHAs & tokens match."""
         import json
+        import unicodedata
 
         from deepcuts.acoustic_signals import compute_song_stem_sha256s
-        from deepcuts.intra_phrase_fusion import _ascii_alpha_key
         from deepcuts.models import Line
+
+        def _unicode_token_key(txt: str) -> str:
+            norm = unicodedata.normalize("NFKC", txt or "")
+            return "".join(
+                ch.lower()
+                for ch in norm
+                if ch.isalnum() or unicodedata.category(ch)[0] in ("L", "M", "N")
+            )
 
         snap_p = song_root / "alignment.oneshot_snapshot.json"
         if not snap_p.exists():
@@ -938,27 +964,45 @@ class Pipeline:
             if not isinstance(sdoc, dict):
                 return (None, None, False)
             snap_shas = sdoc.get("stem_sha256s")
-            if isinstance(snap_shas, dict) and snap_shas:
-                cur_shas = compute_song_stem_sha256s(
-                    song_root,
-                    lead_wav_override=lead_override,
-                    backing_wav_override=backing_override,
-                )
-                for k_st, v_sha in cur_shas.items():
-                    if k_st in snap_shas and str(snap_shas[k_st]) != str(v_sha):
-                        return (None, None, False)
-            exp_sig = [[_ascii_alpha_key(w.text) for w in ln.words] for ln in expected_lines]
+            if not isinstance(snap_shas, dict) or not snap_shas:
+                return (None, None, False)
+            vocals_p = song_root / "stems" / "vocals.wav"
+            if not vocals_p.is_file():
+                return (None, None, False)
+            cur_shas = compute_song_stem_sha256s(
+                song_root,
+                lead_wav_override=lead_override,
+                backing_wav_override=backing_override,
+            )
+            if (
+                not cur_shas
+                or "vocals.wav" not in cur_shas
+                or str(cur_shas["vocals.wav"]) in ("", "absent")
+                or str(snap_shas.get("vocals.wav") or "") in ("", "absent")
+                or set(snap_shas.keys()) != set(cur_shas.keys())
+            ):
+                return (None, None, False)
+            for k_st, v_sha in cur_shas.items():
+                rec_sha = snap_shas.get(k_st)
+                if (
+                    not isinstance(rec_sha, str)
+                    or not rec_sha
+                    or rec_sha == "absent"
+                    or rec_sha != str(v_sha)
+                ):
+                    return (None, None, False)
+            exp_sig = [[_unicode_token_key(w.text) for w in ln.words] for ln in expected_lines]
             raw_cold = sdoc.get("cold_lines")
             if not raw_cold:
                 return (None, None, False)
             cold_lns = [Line.model_validate(x) for x in raw_cold]
-            if [[_ascii_alpha_key(w.text) for w in ln.words] for ln in cold_lns] != exp_sig:
+            if [[_unicode_token_key(w.text) for w in ln.words] for ln in cold_lns] != exp_sig:
                 return (None, None, False)
             has_mach_anc = bool(sdoc.get("has_machine_anchors", False))
             anc_lns: list[Line] | None = None
             if has_mach_anc and sdoc.get("anchored_lines"):
                 cand_anc = [Line.model_validate(x) for x in sdoc["anchored_lines"]]
-                if [[_ascii_alpha_key(w.text) for w in ln.words] for ln in cand_anc] == exp_sig:
+                if [[_unicode_token_key(w.text) for w in ln.words] for ln in cand_anc] == exp_sig:
                     anc_lns = cand_anc
                 else:
                     has_mach_anc = False
@@ -1039,7 +1083,25 @@ class Pipeline:
                     if isinstance(w_entry, dict) and isinstance(
                         w_entry.get("cache_binding_sha256"), str
                     ):
-                        win_cache_by_bind[str(w_entry["cache_binding_sha256"])] = w_entry
+                        b_k = str(w_entry["cache_binding_sha256"])
+                        if b_k in win_cache_by_bind and isinstance(
+                            w_entry.get("lines_tokens"), list
+                        ):
+                            ok_dup, _ = verify_cohere_cache_entry(
+                                w_entry,
+                                expected_pcm_16k_sha256=psha,
+                                expected_lines_or_tokens=w_entry["lines_tokens"],  # type: ignore[arg-type]
+                                expected_model_id=acfg.cohere_model_id,
+                                expected_window_start_s=float(w_entry.get("window_start_s", 0.0)),  # type: ignore[arg-type]
+                                expected_window_end_s=(
+                                    float(w_entry["window_end_s"])  # type: ignore[arg-type]
+                                    if w_entry.get("window_end_s") is not None
+                                    else None
+                                ),
+                            )
+                            if not ok_dup:
+                                continue
+                        win_cache_by_bind[b_k] = w_entry
         else:
             if runner is None:
                 raise DeepcutsError(
@@ -1084,25 +1146,62 @@ class Pipeline:
             model_id=acfg.cohere_model_id,
         )
 
-        def _run_needed_windows(needed: list[dict[str, object]]) -> list[dict[str, object]]:
-            out_w: list[dict[str, object]] = []
-            missing_w: list[dict[str, object]] = []
-            for w_spec in needed:
-                b_key = str(w_spec["cache_binding_sha256"])
-                c_hit = win_cache_by_bind.get(b_key)
+        def _spec_binding_key(w_spec: dict[str, object]) -> str:
+            raw_b = w_spec.get("cache_binding_sha256")
+            if isinstance(raw_b, str) and raw_b:
+                return raw_b
+            return compute_cohere_cache_binding_key(
+                pcm_16k_sha256=psha,
+                lines_or_tokens=w_spec["lines_tokens"],  # type: ignore[arg-type]
+                model_id=acfg.cohere_model_id,
+                window_start_s=float(w_spec["window_start_s"]),  # type: ignore[arg-type]
+                window_end_s=float(w_spec["window_end_s"]),  # type: ignore[arg-type]
+            )
+
+        def _lookup_verified_cached_window(
+            w_spec: dict[str, object],
+        ) -> dict[str, object] | None:
+            b_key = _spec_binding_key(w_spec)
+            c_hit = win_cache_by_bind.get(b_key)
+            if c_hit is None:
+                return None
+            ok_w, _ = verify_cohere_cache_entry(
+                c_hit,
+                expected_pcm_16k_sha256=psha,
+                expected_lines_or_tokens=w_spec["lines_tokens"],  # type: ignore[arg-type]
+                expected_model_id=acfg.cohere_model_id,
+                expected_window_start_s=float(w_spec["window_start_s"]),  # type: ignore[arg-type]
+                expected_window_end_s=float(w_spec["window_end_s"]),  # type: ignore[arg-type]
+            )
+            return c_hit if ok_w else None
+
+        def _verified_cached_windows_for_specs(
+            specs: list[dict[str, object]],
+        ) -> list[dict[str, object]]:
+            out_verified: list[dict[str, object]] = []
+            seen_binds: set[str] = set()
+            for w_spec in specs:
+                b_key = _spec_binding_key(w_spec)
+                if b_key in seen_binds:
+                    continue
+                c_hit = _lookup_verified_cached_window(w_spec)
                 if c_hit is not None:
-                    ok_w, _ = verify_cohere_cache_entry(
-                        c_hit,
-                        expected_pcm_16k_sha256=psha,
-                        expected_lines_or_tokens=w_spec["lines_tokens"],  # type: ignore[arg-type]
-                        expected_model_id=acfg.cohere_model_id,
-                        expected_window_start_s=float(w_spec["window_start_s"]),  # type: ignore[arg-type]
-                        expected_window_end_s=float(w_spec["window_end_s"]),  # type: ignore[arg-type]
-                    )
-                    if ok_w:
-                        out_w.append(c_hit)
-                        continue
-                missing_w.append(w_spec)
+                    seen_binds.add(b_key)
+                    out_verified.append(c_hit)
+            return out_verified
+
+        def _run_needed_windows(needed: list[dict[str, object]]) -> list[dict[str, object]]:
+            hits_by_bind: dict[str, dict[str, object]] = {}
+            missing_w: list[dict[str, object]] = []
+            seen_missing: set[str] = set()
+            for w_spec in needed:
+                b_key = _spec_binding_key(w_spec)
+                c_hit = _lookup_verified_cached_window(w_spec)
+                if c_hit is not None:
+                    hits_by_bind[b_key] = c_hit
+                elif b_key not in seen_missing:
+                    seen_missing.add(b_key)
+                    missing_w.append(w_spec)
             if missing_w:
                 if runner is None:
                     raise DeepcutsError(
@@ -1111,14 +1210,32 @@ class Pipeline:
                 with self._step(f"Running selective Cohere Nano on {len(missing_w)} window(s)"):
                     fresh_w = runner.run_forced_windows(missing_w)  # type: ignore[attr-defined]
                 for w_spec, w_res in zip(missing_w, fresh_w, strict=True):
+                    b_key = _spec_binding_key(w_spec)
                     enriched = dict(w_res)
                     enriched.pop("wav_16k_mono_bytes", None)
                     enriched["pcm_16k_sha256"] = psha
                     enriched["model_id"] = acfg.cohere_model_id
-                    enriched["cache_binding_sha256"] = w_spec["cache_binding_sha256"]
-                    out_w.append(enriched)
-                    win_cache_by_bind[str(w_spec["cache_binding_sha256"])] = enriched
+                    enriched["cache_binding_sha256"] = b_key
+                    hits_by_bind[b_key] = enriched
+                    win_cache_by_bind[b_key] = enriched
+            out_w: list[dict[str, object]] = []
+            emitted: set[str] = set()
+            for w_spec in needed:
+                b_key = _spec_binding_key(w_spec)
+                if b_key not in emitted and b_key in hits_by_bind:
+                    emitted.add(b_key)
+                    out_w.append(hits_by_bind[b_key])
             return out_w
+
+        def _budget_verified_windows(
+            budget_ids: set[str], *, execute_missing: bool = False
+        ) -> list[dict[str, object]]:
+            sel_specs = [w for w in cand_wins if str(w.get("window_id", "")) in budget_ids]
+            if not sel_specs:
+                return []
+            if execute_missing:
+                return _run_needed_windows(sel_specs)
+            return _verified_cached_windows_for_specs(sel_specs)
 
         full_621 = bool(acfg.use_phase621_production_recipe)
         full_59 = bool(acfg.use_phase59_recipe or full_621)
@@ -1153,7 +1270,7 @@ class Pipeline:
                 res.lines,
                 full_nano_lines,
                 asr_doc,
-                list(win_cache_by_bind.values()),
+                _verified_cached_windows_for_specs(cand_wins),
                 prof,
                 candidate_windows=cand_wins,
                 window_runner=_run_needed_windows,
@@ -1298,8 +1415,10 @@ class Pipeline:
                 acfg.use_phase95_endpoint_chooser,
                 acfg.use_phase96_acoustic_stem_chooser,
                 acfg.use_phase97_joint_span_seam_viterbi,
-                acfg.use_phase98_clean_evidence_viterbi,
-                acfg.use_phase99_connected_phrase_optimizer,
+                (
+                    acfg.use_phase98_clean_evidence_viterbi
+                    or acfg.use_phase99_connected_phrase_optimizer
+                ),
             )
         )
         if n_endpoint_flags > 0 and (
@@ -1348,11 +1467,7 @@ class Pipeline:
                 | set(res.phase59_selected_window_ids)
                 | set(p621_res.selected_window_ids if p621_res is not None else [])
             )
-            p82_sel_wins = [
-                w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p82_budget_ids
-            ]
+            p82_sel_wins = _budget_verified_windows(p82_budget_ids)
             p82_res = run_phase82_micro_seam_refinement(
                 final_lines,
                 full_nano_lines,
@@ -1389,11 +1504,7 @@ class Pipeline:
                 | set(res.phase59_selected_window_ids)
                 | set(p621_res.selected_window_ids if p621_res is not None else [])
             )
-            p91_sel_wins = [
-                w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p91_budget_ids
-            ]
+            p91_sel_wins = _budget_verified_windows(p91_budget_ids)
             p91_res = apply_learned_refiner_to_song(
                 final_lines,
                 full_nano_lines,
@@ -1425,11 +1536,7 @@ class Pipeline:
                 | set(res.phase59_selected_window_ids)
                 | set(p621_res.selected_window_ids if p621_res is not None else [])
             )
-            p92_sel_wins = [
-                w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p92_budget_ids
-            ]
+            p92_sel_wins = _budget_verified_windows(p92_budget_ids)
             p92_res = run_canonical_phase92_refinement(
                 final_lines,
                 full_nano_lines,
@@ -1457,11 +1564,7 @@ class Pipeline:
                 | set(res.phase59_selected_window_ids)
                 | set(p621_res.selected_window_ids if p621_res is not None else [])
             )
-            p93_sel_wins = [
-                w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p93_budget_ids
-            ]
+            p93_sel_wins = _budget_verified_windows(p93_budget_ids)
             p93_res = run_canonical_phase93_sequence_selection(
                 final_lines,
                 full_nano_lines,
@@ -1491,11 +1594,7 @@ class Pipeline:
                 | set(res.phase59_selected_window_ids)
                 | set(p621_res.selected_window_ids if p621_res is not None else [])
             )
-            p94_sel_wins = [
-                w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p94_budget_ids
-            ]
+            p94_sel_wins = _budget_verified_windows(p94_budget_ids)
             p94_res = run_canonical_phase94_seam_sequence_selection(
                 final_lines,
                 full_nano_lines,
@@ -1526,11 +1625,7 @@ class Pipeline:
                 | set(res.phase59_selected_window_ids)
                 | set(p621_res.selected_window_ids if p621_res is not None else [])
             )
-            p95_sel_wins = [
-                w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p95_budget_ids
-            ]
+            p95_sel_wins = _budget_verified_windows(p95_budget_ids)
             p95_622_lines = run_phase62_intraphrase_fusion(
                 lines_621a_saved,
                 full_nano_lines,
@@ -1585,11 +1680,7 @@ class Pipeline:
                 | set(res.phase59_selected_window_ids)
                 | set(p621_res.selected_window_ids if p621_res is not None else [])
             )
-            p96_sel_wins = [
-                w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p96_budget_ids
-            ]
+            p96_sel_wins = _budget_verified_windows(p96_budget_ids)
             p96_622_lines = run_phase62_intraphrase_fusion(
                 lines_621a_saved,
                 full_nano_lines,
@@ -1661,11 +1752,7 @@ class Pipeline:
                 | set(res.phase59_selected_window_ids)
                 | set(p621_res.selected_window_ids if p621_res is not None else [])
             )
-            p97_sel_wins = [
-                w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p97_budget_ids
-            ]
+            p97_sel_wins = _budget_verified_windows(p97_budget_ids)
             p97_622_lines = run_phase62_intraphrase_fusion(
                 lines_621a_saved,
                 full_nano_lines,
@@ -1713,122 +1800,144 @@ class Pipeline:
             p91_tag = "+phase97_joint_span_seam_viterbi"
 
         p98_res = None
-        if bool(acfg.use_phase98_clean_evidence_viterbi):
-            from deepcuts.clean_evidence_viterbi import (
-                FrozenCleanEvidenceViterbiBundle,
-                run_canonical_phase98_clean_evidence_viterbi,
-            )
-            from deepcuts.stages.align.islands import extract_vocal_features
-
-            repo_root = Path(__file__).resolve().parents[2]
-            ref98_path = Path(acfg.phase98_viterbi_model)
-            if not ref98_path.is_absolute():
-                ref98_path = repo_root / ref98_path
-            ref98_bundle, _ = FrozenCleanEvidenceViterbiBundle.load(ref98_path)
-            p98_budget_ids = (
-                set(res.p57_bundle.selected_window_ids)
-                | set(res.phase59_selected_window_ids)
-                | set(p621_res.selected_window_ids if p621_res is not None else [])
-            )
-            p98_sel_wins = [
-                w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p98_budget_ids
-            ]
-            cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
-                song.root,
-                final_lines,
-                lead_override=stems.lead,
-                backing_override=stems.backing,
-            )
-            l_db = b_db = None
-            s_fs = 0.05
-            if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
-                lf_98 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
-                bf_98 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
-                l_db, b_db, s_fs = lf_98.levels_db, bf_98.levels_db, lf_98.frame_s
-            p98_res = run_canonical_phase98_clean_evidence_viterbi(
-                final_lines,
-                full_nano_lines,
-                asr_doc,
-                p98_sel_wins,
-                prof,
-                ref98_bundle,
-                lines_621a=lines_621a_saved,
-                lines_72ab=lines_72ab_saved,
-                cold_lines=cold_lns,
-                anchored_lines=anc_lns,
-                has_machine_anchors=has_mach_anc,
-                lead_levels_db=l_db,
-                backing_levels_db=b_db,
-                stem_frame_s=s_fs,
-                song_dir_root=song.root,
-            )
-            final_lines = p98_res.lines
-            p91_tag = "+phase98_clean_evidence_viterbi"
-
         p99_res = None
-        if bool(acfg.use_phase99_connected_phrase_optimizer):
-            from deepcuts.clean_evidence_viterbi import FrozenCleanEvidenceViterbiBundle
-            from deepcuts.connected_phrase_optimizer import (
-                FrozenConnectedPhraseBundle,
-                run_canonical_phase99_connected_phrase_optimizer,
-            )
-            from deepcuts.stages.align.islands import extract_vocal_features
+        if bool(acfg.use_phase98_clean_evidence_viterbi) or bool(
+            acfg.use_phase99_connected_phrase_optimizer
+        ):
+            from deepcuts.intra_phrase_fusion import select_phase62_disagreement_windows
+            from deepcuts.phrase_repair import select_phase59_disagreement_windows
 
-            repo_root = Path(__file__).resolve().parents[2]
-            ref98_path = Path(acfg.phase98_viterbi_model)
-            if not ref98_path.is_absolute():
-                ref98_path = repo_root / ref98_path
-            ref99_path = Path(acfg.phase99_phrase_model)
-            if not ref99_path.is_absolute():
-                ref99_path = repo_root / ref99_path
-            ref98_bundle, ref98_sha = FrozenCleanEvidenceViterbiBundle.load(ref98_path)
-            ref99_bundle, _ = FrozenConnectedPhraseBundle.load(
-                ref99_path, expected_parent_phase98_sha256=ref98_sha
+            lines_pre_p98 = list(final_lines)
+            cache_cnt_before_98_99 = len(win_cache_by_bind)
+            p98_99_w59 = select_phase59_disagreement_windows(cand_wins, res.lines, full_nano_lines)
+            p98_99_w62 = select_phase62_disagreement_windows(
+                cand_wins, res.lines, full_nano_lines, profile=prof, asr_doc=asr_doc
             )
-            p99_budget_ids = (
-                set(res.p57_bundle.selected_window_ids)
-                | set(res.phase59_selected_window_ids)
-                | set(p621_res.selected_window_ids if p621_res is not None else [])
-            )
-            p99_sel_wins = [
+            p57_id_set = {str(x) for x in res.p57_bundle.selected_window_ids if str(x)}
+            direct_bind_keys = {_spec_binding_key(w) for w in (*p98_99_w59, *p98_99_w62)}
+            p98_99_sel_specs = [
                 w
-                for w in win_cache_by_bind.values()
-                if str(w.get("window_id", "")) in p99_budget_ids
+                for w in cand_wins
+                if _spec_binding_key(w) in direct_bind_keys
+                or str(w.get("window_id", "")) in p57_id_set
             ]
-            cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
-                song.root,
-                final_lines,
-                lead_override=stems.lead,
-                backing_override=stems.backing,
-            )
-            l_db = b_db = None
-            s_fs = 0.05
-            if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
-                lf_99 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
-                bf_99 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
-                l_db, b_db, s_fs = lf_99.levels_db, bf_99.levels_db, lf_99.frame_s
-            p99_res = run_canonical_phase99_connected_phrase_optimizer(
-                final_lines,
-                full_nano_lines,
-                asr_doc,
-                p99_sel_wins,
-                prof,
-                ref98_bundle,
-                ref99_bundle,
-                lines_621a=lines_621a_saved,
-                lines_72ab=lines_72ab_saved,
-                cold_lines=cold_lns,
-                anchored_lines=anc_lns,
-                has_machine_anchors=has_mach_anc,
-                lead_levels_db=l_db,
-                backing_levels_db=b_db,
-                stem_frame_s=s_fs,
-                song_dir_root=song.root,
-            )
-            final_lines = p99_res.lines
-            p91_tag = "+phase99_connected_phrase_optimizer"
+            p98_99_exec_wins = _run_needed_windows(p98_99_sel_specs) if p98_99_sel_specs else []
+            if len(win_cache_by_bind) != cache_cnt_before_98_99:
+                updated_cache_payload = {
+                    "schema_version": 1,
+                    "model_id": acfg.cohere_model_id,
+                    "pcm_16k_sha256": psha,
+                    "full_song": full_doc,
+                    "windows": list(win_cache_by_bind.values()),
+                }
+                cache_path.write_text(
+                    json.dumps(updated_cache_payload, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+
+            if bool(acfg.use_phase99_connected_phrase_optimizer):
+                from deepcuts.clean_evidence_viterbi import FrozenCleanEvidenceViterbiBundle
+                from deepcuts.connected_phrase_optimizer import (
+                    FrozenConnectedPhraseBundle,
+                    run_canonical_phase99_connected_phrase_optimizer,
+                )
+                from deepcuts.stages.align.islands import extract_vocal_features
+
+                repo_root = Path(__file__).resolve().parents[2]
+                ref98_path = Path(acfg.phase98_viterbi_model)
+                if not ref98_path.is_absolute():
+                    ref98_path = repo_root / ref98_path
+                ref99_path = Path(acfg.phase99_phrase_model)
+                if not ref99_path.is_absolute():
+                    ref99_path = repo_root / ref99_path
+                ref98_bundle, ref98_sha = FrozenCleanEvidenceViterbiBundle.load(ref98_path)
+                ref99_bundle, _ = FrozenConnectedPhraseBundle.load(
+                    ref99_path, expected_parent_phase98_sha256=ref98_sha
+                )
+                if (
+                    not isinstance(ref99_bundle.parent_phase98_bundle_sha256, str)
+                    or not ref99_bundle.parent_phase98_bundle_sha256.strip()
+                    or ref99_bundle.parent_phase98_bundle_sha256 != ref98_sha
+                ):
+                    raise DeepcutsError(
+                        f"Phase 9.9 bundle {ref99_path} missing or mismatched parent_phase98_bundle_sha256: "
+                        f"expected {ref98_sha!r}, got {ref99_bundle.parent_phase98_bundle_sha256!r}"
+                    )
+                cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                    song.root,
+                    lines_pre_p98,
+                    lead_override=stems.lead,
+                    backing_override=stems.backing,
+                )
+                l_db = b_db = None
+                s_fs = 0.05
+                if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+                    lf_99 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+                    bf_99 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+                    l_db, b_db, s_fs = lf_99.levels_db, bf_99.levels_db, lf_99.frame_s
+                p99_res = run_canonical_phase99_connected_phrase_optimizer(
+                    lines_pre_p98,
+                    full_nano_lines,
+                    asr_doc,
+                    p98_99_exec_wins,
+                    prof,
+                    ref98_bundle,
+                    ref99_bundle,
+                    lines_621a=lines_621a_saved,
+                    lines_72ab=lines_72ab_saved,
+                    cold_lines=cold_lns,
+                    anchored_lines=anc_lns,
+                    has_machine_anchors=has_mach_anc,
+                    lead_levels_db=l_db,
+                    backing_levels_db=b_db,
+                    stem_frame_s=s_fs,
+                    song_dir_root=song.root,
+                )
+                final_lines = p99_res.lines
+                p91_tag = "+phase99_connected_phrase_optimizer"
+            else:
+                from deepcuts.clean_evidence_viterbi import (
+                    FrozenCleanEvidenceViterbiBundle,
+                    run_canonical_phase98_clean_evidence_viterbi,
+                )
+                from deepcuts.stages.align.islands import extract_vocal_features
+
+                repo_root = Path(__file__).resolve().parents[2]
+                ref98_path = Path(acfg.phase98_viterbi_model)
+                if not ref98_path.is_absolute():
+                    ref98_path = repo_root / ref98_path
+                ref98_bundle, _ = FrozenCleanEvidenceViterbiBundle.load(ref98_path)
+                cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                    song.root,
+                    lines_pre_p98,
+                    lead_override=stems.lead,
+                    backing_override=stems.backing,
+                )
+                l_db = b_db = None
+                s_fs = 0.05
+                if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+                    lf_98 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+                    bf_98 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+                    l_db, b_db, s_fs = lf_98.levels_db, bf_98.levels_db, lf_98.frame_s
+                p98_res = run_canonical_phase98_clean_evidence_viterbi(
+                    lines_pre_p98,
+                    full_nano_lines,
+                    asr_doc,
+                    p98_99_exec_wins,
+                    prof,
+                    ref98_bundle,
+                    lines_621a=lines_621a_saved,
+                    lines_72ab=lines_72ab_saved,
+                    cold_lines=cold_lns,
+                    anchored_lines=anc_lns,
+                    has_machine_anchors=has_mach_anc,
+                    lead_levels_db=l_db,
+                    backing_levels_db=b_db,
+                    stem_frame_s=s_fs,
+                    song_dir_root=song.root,
+                )
+                final_lines = p98_res.lines
+                p91_tag = "+phase98_clean_evidence_viterbi"
 
         vrec_res = None
         if (

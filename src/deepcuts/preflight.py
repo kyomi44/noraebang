@@ -29,14 +29,15 @@ import json
 import math
 import statistics
 import subprocess
+import unicodedata
 import wave
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
 
-from deepcuts.dual_lane import count_dual_lane_overlaps
 from deepcuts.errors import DeepcutsError
 from deepcuts.evals import (
     _is_lead_globally_gutted,
@@ -45,6 +46,7 @@ from deepcuts.evals import (
     check_uncovered_vocals,
     load_holdout_songs,
 )
+from deepcuts.intra_phrase_fusion import _count_explicit_lane_finite_overlaps
 from deepcuts.models import Alignment, Line, Word, compute_alignment_timing_sha256
 from deepcuts.stages.align.coarse import estimate_lrc_island_offset
 from deepcuts.stages.align.islands import (
@@ -142,72 +144,172 @@ class PreflightSongReport:
         return doc
 
 
+def canonical_sealed_song_key(name: str) -> str:
+    """Return NFC-normalized, whitespace-trimmed, casefolded canonical key for sealed song lookup."""
+    return unicodedata.normalize("NFC", str(name or "").strip()).casefold()
+
+
+class _CanonicalSealedSongMap(dict[str, str]):
+    """`dict[str, str]` preserving display keys while matching lookups under NFC + `casefold()`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._canon_to_reason: dict[str, str] = {}
+
+    def __setitem__(self, key: str, value: str) -> None:
+        ck = canonical_sealed_song_key(key)
+        if ck not in self._canon_to_reason:
+            super().__setitem__(unicodedata.normalize("NFC", str(key).strip()), value)
+            self._canon_to_reason[ck] = value
+
+    def __contains__(self, key: object) -> bool:
+        if not isinstance(key, str):
+            return False
+        return canonical_sealed_song_key(key) in self._canon_to_reason
+
+    def __getitem__(self, key: str) -> str:
+        ck = canonical_sealed_song_key(key)
+        if ck in self._canon_to_reason:
+            return self._canon_to_reason[ck]
+        raise KeyError(key)
+
+    def get(self, key: str, default: Any = None) -> Any:  # type: ignore[override]
+        ck = canonical_sealed_song_key(key)
+        return self._canon_to_reason.get(ck, default)
+
+
+def lookup_sealed_song_reason(
+    name: str,
+    sealed_map: Mapping[str, str],
+) -> str | None:
+    """Look up `name` in `sealed_map` using NFC + `casefold()` even when `sealed_map` is a plain `dict`."""
+    if not name or not name.strip():
+        return None
+    if isinstance(sealed_map, _CanonicalSealedSongMap):
+        return sealed_map.get(name)
+    target = canonical_sealed_song_key(name)
+    for k, v in sealed_map.items():
+        if canonical_sealed_song_key(k) == target:
+            return v
+    return None
+
+
+def _is_library_song_ear_verified(library_root: Path | None, song_name: str) -> bool:
+    if library_root is None or not library_root.is_dir():
+        return False
+    exact_aln = library_root / song_name / "alignment.json"
+    candidates: list[Path] = []
+    if exact_aln.is_file():
+        candidates.append(exact_aln)
+    else:
+        target_ck = canonical_sealed_song_key(song_name)
+        for d in sorted(library_root.iterdir()):
+            if d.is_dir() and canonical_sealed_song_key(d.name) == target_ck:
+                ap = d / "alignment.json"
+                if ap.is_file():
+                    candidates.append(ap)
+                break
+    for aln_p in candidates:
+        try:
+            aln_doc = json.loads(aln_p.read_text(encoding="utf-8"))
+            if isinstance(aln_doc, dict) and bool(aln_doc.get("ear_verified")):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def discover_sealed_songs(
     *,
     evals_root: Path | None = None,
     library_root: Path | None = None,
 ) -> dict[str, str]:
     """Return `{song_dir_name: reason}` for permanent blind holdouts and active unverified
-    prospective blind-freeze tracks without reading any sealed model predictions.
+    prospective blind-freeze tracks, validating JSON schemas fail-closed and matching under
+    `NFC + casefold()`.
     """
     ev_root = evals_root or (Path(__file__).resolve().parents[2] / "evals")
-    sealed: dict[str, str] = {}
-    for h_name in sorted(load_holdout_songs(ev_root)):
-        sealed[h_name] = "permanent_holdout"
+    sealed = _CanonicalSealedSongMap()
+
+    holdouts_p = ev_root / "holdouts.json"
+    if holdouts_p.exists():
+        try:
+            hdoc = json.loads(holdouts_p.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise DeepcutsError(
+                f"Corrupt or unreadable holdouts.json: {holdouts_p}: {exc}"
+            ) from exc
+        if not isinstance(hdoc, dict) or not isinstance(hdoc.get("holdouts"), list):
+            raise DeepcutsError(
+                f"Invalid holdouts.json schema in {holdouts_p}: "
+                "expected JSON object with 'holdouts' list."
+            )
+        for idx_h, entry in enumerate(hdoc["holdouts"]):
+            if isinstance(entry, str):
+                h_raw = entry
+            elif isinstance(entry, dict) and isinstance(entry.get("song"), str):
+                h_raw = entry["song"]
+            else:
+                raise DeepcutsError(
+                    f"Invalid holdouts entry #{idx_h} in {holdouts_p}: "
+                    f"expected non-empty 'song' string, got {entry!r}"
+                )
+            if not h_raw.strip():
+                raise DeepcutsError(
+                    f"Invalid empty holdout song name at entry #{idx_h} in {holdouts_p}"
+                )
+            sealed[h_raw.strip()] = "permanent_holdout"
+        for h_loaded in sorted(load_holdout_songs(ev_root)):
+            if h_loaded.strip():
+                sealed[h_loaded.strip()] = "permanent_holdout"
 
     manifest_p = ev_root / "sealed_prospective_tracks.json"
-    if manifest_p.is_file():
+    if manifest_p.exists():
         try:
             mdoc = json.loads(manifest_p.read_text(encoding="utf-8"))
-        except Exception:
-            mdoc = {}
-        for s_raw in mdoc.get("prospective_tracks", []) if isinstance(mdoc, dict) else []:
-            s_name = str(s_raw).strip()
-            if not s_name or s_name in sealed:
+        except Exception as exc:
+            raise DeepcutsError(
+                f"Corrupt or unreadable sealed prospective manifest: {manifest_p}: {exc}"
+            ) from exc
+        if not isinstance(mdoc, dict) or not isinstance(mdoc.get("prospective_tracks"), list):
+            raise DeepcutsError(
+                f"Invalid sealed prospective manifest schema in {manifest_p}: "
+                "expected JSON object with 'prospective_tracks' list."
+            )
+        for s_raw in mdoc["prospective_tracks"]:
+            if not isinstance(s_raw, str) or not s_raw.strip():
+                raise DeepcutsError(
+                    f"Invalid prospective_tracks entry in {manifest_p}: "
+                    f"expected non-empty string, got {s_raw!r}"
+                )
+            s_name = unicodedata.normalize("NFC", s_raw.strip())
+            if s_name in sealed:
                 continue
-            is_verified = False
-            if library_root is not None:
-                aln_p = library_root / s_name / "alignment.json"
-                if aln_p.exists():
-                    try:
-                        aln_doc = json.loads(aln_p.read_text(encoding="utf-8"))
-                        is_verified = bool(
-                            isinstance(aln_doc, dict) and aln_doc.get("ear_verified")
-                        )
-                    except Exception:
-                        is_verified = False
-            if not is_verified:
+            if not _is_library_song_ear_verified(library_root, s_name):
                 sealed[s_name] = "prospective_blind_freeze:manifest"
-        return sealed
 
     runs_dir = ev_root / "runs"
     if runs_dir.exists():
-        import re
-
-        song_re = re.compile(r'"song(?:_name)?"\s*:\s*"([^"]+)"')
         for freeze_p in sorted(runs_dir.glob("*/*_blind_freeze.json")):
             try:
-                with freeze_p.open("r", encoding="utf-8") as fh:
-                    head_txt = fh.read(2048)
-            except Exception:
+                fdoc = json.loads(freeze_p.read_text(encoding="utf-8"))
+            except Exception as exc:
+                raise DeepcutsError(
+                    f"Corrupt or unreadable blind freeze JSON {freeze_p}: {exc}"
+                ) from exc
+            if not isinstance(fdoc, dict):
+                raise DeepcutsError(
+                    f"Invalid blind freeze JSON payload in {freeze_p}: expected JSON object."
+                )
+            raw_song = fdoc.get("song") if "song" in fdoc else fdoc.get("song_name")
+            if not isinstance(raw_song, str) or not raw_song.strip():
+                raise DeepcutsError(
+                    f"Blind freeze JSON {freeze_p} missing non-empty string 'song'."
+                )
+            s_name = unicodedata.normalize("NFC", raw_song.strip())
+            if s_name in sealed:
                 continue
-            m_song = song_re.search(head_txt)
-            s_name = m_song.group(1).encode("utf-8").decode("unicode_escape") if m_song else None
-            if not isinstance(s_name, str) or not s_name.strip() or s_name in sealed:
-                continue
-            s_name = s_name.strip()
-            is_verified = False
-            if library_root is not None:
-                aln_p = library_root / s_name / "alignment.json"
-                if aln_p.exists():
-                    try:
-                        aln_doc = json.loads(aln_p.read_text(encoding="utf-8"))
-                        is_verified = bool(
-                            isinstance(aln_doc, dict) and aln_doc.get("ear_verified")
-                        )
-                    except Exception:
-                        is_verified = False
-            if not is_verified:
+            if not _is_library_song_ear_verified(library_root, s_name):
                 sealed[s_name] = f"prospective_blind_freeze:{freeze_p.parent.name}"
     return sealed
 
@@ -501,7 +603,7 @@ def _check_structural_integrity(
             w.audio_route = None
         scratch_lines.append(cp)
 
-    ov_lead, ov_back = count_dual_lane_overlaps(scratch_lines)
+    ov_lead, ov_back = _count_explicit_lane_finite_overlaps(scratch_lines)
     if ov_lead > 0 or ov_back > 0:
         issues.append(
             PreflightIssue(
@@ -1522,9 +1624,10 @@ def run_song_preflight(
         if sealed_map is not None
         else discover_sealed_songs(evals_root=evals_root, library_root=song.root.parent)
     )
-    if song.name in eff_sealed and not include_sealed:
+    sealed_reason_song = lookup_sealed_song_reason(song.name, eff_sealed)
+    if sealed_reason_song is not None and not include_sealed:
         raise DeepcutsError(
-            f"Song {song.name!r} is sealed ({eff_sealed[song.name]}); "
+            f"Song {song.name!r} is sealed ({sealed_reason_song}); "
             "refusing preflight inspection without --include-sealed."
         )
 
@@ -1668,9 +1771,12 @@ def run_room_json_preflight(
         if sealed_map is not None
         else discover_sealed_songs(evals_root=evals_root, library_root=eff_lib_root)
     )
-    if song_label in eff_sealed and not include_sealed:
+    sealed_reason_room = lookup_sealed_song_reason(song_label, eff_sealed)
+    if sealed_reason_room is None and artist and title:
+        sealed_reason_room = lookup_sealed_song_reason(f"{artist} - {title}", eff_sealed)
+    if sealed_reason_room is not None and not include_sealed:
         raise DeepcutsError(
-            f"Room {song_label!r} is sealed ({eff_sealed[song_label]}); "
+            f"Room {song_label!r} is sealed ({sealed_reason_room}); "
             "refusing preflight inspection without --include-sealed."
         )
 
@@ -1855,12 +1961,13 @@ def run_library_preflight(
         sd = SongDir(d)
         if not sd.meta_path.exists():
             continue
-        if sd.name in sealed_map and not include_sealed:
+        sd_sealed_reason = lookup_sealed_song_reason(sd.name, sealed_map)
+        if sd_sealed_reason is not None and not include_sealed:
             reports.append(
                 PreflightSongReport(
                     song=sd.name,
                     status="skipped_sealed",
-                    sealed_reason=sealed_map[sd.name],
+                    sealed_reason=sd_sealed_reason,
                 )
             )
             continue
@@ -1915,7 +2022,8 @@ def run_registry_preflight(
         artist = str(t.get("artist") or "").strip()
         title = str(t.get("title") or "").strip()
         song_name = f"{artist} - {title}" if artist and title else slug
-        if song_name in sealed_map and not include_sealed:
+        reg_sealed_reason = lookup_sealed_song_reason(song_name, sealed_map)
+        if reg_sealed_reason is not None and not include_sealed:
             reports.append(
                 PreflightSongReport(
                     song=song_name,
@@ -1923,7 +2031,7 @@ def run_registry_preflight(
                     title=title,
                     source_kind="room_json",
                     status="skipped_sealed",
-                    sealed_reason=sealed_map[song_name],
+                    sealed_reason=reg_sealed_reason,
                 )
             )
             continue

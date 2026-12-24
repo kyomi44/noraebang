@@ -746,7 +746,7 @@ def test_ear_verified_bound_to_timing_hash_clears_on_mutation_and_never_hides_sh
 
     evals_dir = tmp_path / "evals"
     (evals_dir / "runs").mkdir(parents=True)
-    (evals_dir / "holdouts.json").write_text('{"songs": []}\n', encoding="utf-8")
+    (evals_dir / "holdouts.json").write_text('{"holdouts": []}\n', encoding="utf-8")
     lib_dir = tmp_path / "lib"
     lib_dir.mkdir()
 
@@ -879,7 +879,7 @@ def test_verify_registry_deploy_guard_blocks_stale_hashes_overwrites_and_fails(
 
     evals_dir = tmp_path / "evals"
     (evals_dir / "runs").mkdir(parents=True)
-    (evals_dir / "holdouts.json").write_text('{"songs": []}\n', encoding="utf-8")
+    (evals_dir / "holdouts.json").write_text('{"holdouts": []}\n', encoding="utf-8")
 
     base_reg = tmp_path / "base_reg"
     out_reg = tmp_path / "out_reg"
