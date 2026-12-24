@@ -81,6 +81,8 @@ low_confidence = 0.35        # lines below this are flagged in `report` and the 
 low_word_confidence = 0.2    # ...as are lines with any single word below this
 silence_rel_db = 35.0        # vocal activity threshold: words stretch through held notes, never silence
 silence_hangover = 0.08      # seconds of grace around vocal activity
+use_phase101_mbr_lattice = false
+phase101_mbr_lattice_model = "evals/models/phase101_mbr_lattice_frozen.json"
 
 [diarize]
 enabled = false

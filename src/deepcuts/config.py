@@ -227,6 +227,10 @@ class AlignConfig(BaseModel):
     """Phase 9.9 (opt-in connected-phrase & soft-neighbor subspan optimizer on top of Phase 9.8; `False` retains 6.2.1A production default): Evaluates coherent multi-word subspans (`2 <= L <= 5`) and gentle `<= 240ms` soft-neighbor trims/shifts via a whole-edit consequence dual-head MLP ensemble and 1-word-buffered exact per-lane interval-scheduling DP."""
     phase99_phrase_model: str = "evals/models/phase99_connected_phrase_frozen.json"
     """Path to the SHA-256-verified FrozenConnectedPhraseBundle JSON (cryptographically bound to `phase98_viterbi_model`) used when `use_phase99_connected_phrase_optimizer=True`."""
+    use_phase101_mbr_lattice: bool = False
+    """Phase 10.1 (opt-in de-corrupted 5-cluster lineage, corrob-aware relative harm/severe & scale-preserving 25ms micro-clone 2D `(160ms, 240ms)` Linear MBR lattice decoder; `False` retains 6.2.1A production default)."""
+    phase101_mbr_lattice_model: str = "evals/models/phase101_mbr_lattice_frozen.json"
+    """Path to the self-contained SHA-256-verified FrozenPhase101MbrLatticeBundle JSON used when `use_phase101_mbr_lattice=True`."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
 
