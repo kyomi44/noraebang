@@ -16,10 +16,12 @@ Design guarantees (per AGENTS.md Rule #4 — Strict Domain Decoupling):
 
 from __future__ import annotations
 
+import concurrent.futures
 import datetime as dt
 import hashlib
 import json
 import math
+import subprocess
 import wave
 from collections.abc import Callable
 from pathlib import Path
@@ -29,7 +31,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from deepcuts.models import Alignment, Line, SongMeta, StemSet
-from deepcuts.stages.align.islands import _load_mono_16k, _swift_f0_track
+from deepcuts.stages.align.islands import _get_swift_f0_detector, _load_mono_16k
 
 SingerLabel = Literal["A", "B", "C", "D", "Both", "Other", "Unsure"]
 ConfidenceTier = Literal["sure", "not_sure"]
@@ -443,22 +445,130 @@ def _frame_mask_for_spans(n_frames: int, spans: list[tuple[float, float]]) -> np
     return mask
 
 
+def _load_mono_16k_f32(path: Path) -> tuple[np.ndarray, int]:
+    """Load 16 kHz mono float32 samples directly into NumPy without 3.8M Python float boxing."""
+    try:
+        with wave.open(str(path), "rb") as wf:
+            sr = wf.getframerate()
+            ch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            if sr == _SR_16K and sw in (2, 4) and ch >= 1:
+                raw = wf.readframes(wf.getnframes())
+                frame_bytes = ch * sw
+                usable = (len(raw) // frame_bytes) * frame_bytes
+                if sw == 2:
+                    arr = np.frombuffer(raw[:usable], dtype="<i2").astype(np.float32) / 32768.0
+                else:
+                    arr = np.frombuffer(raw[:usable], dtype="<i4").astype(np.float32) / 2147483648.0
+                if ch > 1:
+                    arr = arr.reshape(-1, ch).mean(axis=1, dtype=np.float32)
+                return arr, _SR_16K
+    except Exception:
+        pass
+
+    proc = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-ac",
+            "1",
+            "-ar",
+            str(_SR_16K),
+            "-f",
+            "f32le",
+            "-",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    n_bytes = (len(proc.stdout) // 4) * 4
+    return np.frombuffer(proc.stdout[:n_bytes], dtype="<f4").copy(), _SR_16K
+
+
+def _swift_f0_track_np(
+    samples_f32: np.ndarray,
+    sr: int,
+    n_frames: int,
+    frame_s: float,
+    *,
+    fmin: float = 55.0,
+    fmax: float = 1200.0,
+    voicing_threshold: float = 0.5,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Vectorized NumPy equivalent of `_swift_f0_track` returning `(voiced_bool, f0_hz_f64)`."""
+    if n_frames <= 0 or samples_f32.size == 0:
+        return np.zeros(0, dtype=bool), np.zeros(0, dtype=np.float64)
+    detector = _get_swift_f0_detector()
+    if detector is None:
+        return np.zeros(n_frames, dtype=bool), np.zeros(n_frames, dtype=np.float64)
+    try:
+        arr = np.asarray(samples_f32, dtype=np.float32)
+        res = detector.detect(arr, sr, fmin=fmin, fmax=fmax)  # type: ignore[attr-defined]
+    except Exception:
+        return np.zeros(n_frames, dtype=bool), np.zeros(n_frames, dtype=np.float64)
+
+    ts = getattr(res, "timestamps", None)
+    pitches = getattr(res, "pitch_hz", None)
+    confs = getattr(res, "confidence", None)
+    if ts is None or pitches is None or confs is None or len(ts) == 0:
+        return np.zeros(n_frames, dtype=bool), np.zeros(n_frames, dtype=np.float64)
+
+    ts_a = np.asarray(ts, dtype=np.float64)
+    p_a = np.asarray(pitches, dtype=np.float64)
+    c_a = np.asarray(confs, dtype=np.float64)
+    m = min(len(ts_a), len(p_a), len(c_a))
+    if m == 0:
+        return np.zeros(n_frames, dtype=bool), np.zeros(n_frames, dtype=np.float64)
+
+    t0 = float(ts_a[0])
+    dt_ts = (
+        float(ts_a[1] - ts_a[0])
+        if m >= 2 and float(ts_a[1] - ts_a[0]) > 1e-6
+        else (256.0 / float(sr))
+    )
+    t_c = (np.arange(n_frames, dtype=np.float64) + 0.5) * frame_s
+    pos = (t_c - t0) / dt_ts
+    clamped = (pos <= 0.0) | (pos >= m - 1)
+    idx0 = np.where(pos <= 0.0, 0, np.where(pos >= m - 1, m - 1, np.floor(pos).astype(np.int64)))
+    idx1 = np.where(clamped, idx0, np.minimum(m - 1, idx0 + 1))
+    alpha = np.where(clamped, 0.0, pos - idx0)
+
+    c0, c1 = c_a[idx0], c_a[idx1]
+    p0, p1 = p_a[idx0], p_a[idx1]
+    conf = np.clip((1.0 - alpha) * c0 + alpha * c1, 0.0, 1.0)
+    active = conf >= voicing_threshold
+    both_ok = (
+        active & (c0 >= voicing_threshold) & (c1 >= voicing_threshold) & (p0 > 0.0) & (p1 > 0.0)
+    )
+    m0 = np.where(p0 > 0.0, 69.0 + 12.0 * np.log2(np.maximum(p0, 1e-9) / 440.0), 0.0)
+    m1 = np.where(p1 > 0.0, 69.0 + 12.0 * np.log2(np.maximum(p1, 1e-9) / 440.0), 0.0)
+    smooth = both_ok & (np.abs(m1 - m0) <= 2.0)
+    midi_interp = (1.0 - alpha) * m0 + alpha * m1
+    hz_smooth = 440.0 * (2.0 ** ((midi_interp - 69.0) / 12.0))
+    hz_step = np.where(alpha < 0.5, p0, p1)
+    hz_single = np.where((c0 >= c1) & (p0 > 0.0), p0, np.where(p1 > 0.0, p1, 0.0))
+    hz = np.where(both_ok, np.where(smooth, hz_smooth, hz_step), hz_single)
+    voiced = active & (hz > 0.0)
+    hz_out = np.where(voiced, np.round(hz, 3), 0.0)
+    return voiced, hz_out
+
+
 class CepstralVocalTractEncoder:
     """Zero-download liftered vocal-tract cepstral + full-band 44.1 kHz air encoder."""
 
     encoder_id = "acoustic_spectral_viterbi_v1"
     is_pitch_invariant_neural = False
 
-    def encode_line_spans(
+    def _encode_from_precomputed(
         self,
-        stems: StemSet,
+        power: np.ndarray,
+        tract_frames: np.ndarray,
         line_word_spans: list[list[tuple[float, float]]],
-        f0_hz_20ms: np.ndarray,
         f0_voiced_20ms: np.ndarray,
     ) -> np.ndarray:
-        samples_16k, _ = _load_mono_16k(stems.vocals)
-        power = _stft_power_frames_16k(np.asarray(samples_16k, dtype=np.float64))
-        tract_frames, _, _ = _frame_tract_features(power)
         n_frames = min(len(tract_frames), len(f0_voiced_20ms))
         out = np.full((len(line_word_spans), tract_frames.shape[1]), np.nan, dtype=np.float64)
         rms_db = _band_db_16k(power[:n_frames], 100.0, 7600.0) if n_frames > 0 else np.zeros(0)
@@ -470,6 +580,18 @@ class CepstralVocalTractEncoder:
             if int(np.sum(voiced_m)) >= 3:
                 out[i] = np.median(tract_frames[:n_frames][voiced_m], axis=0)
         return out
+
+    def encode_line_spans(
+        self,
+        stems: StemSet,
+        line_word_spans: list[list[tuple[float, float]]],
+        f0_hz_20ms: np.ndarray,
+        f0_voiced_20ms: np.ndarray,
+    ) -> np.ndarray:
+        samples_16k, _ = _load_mono_16k_f32(stems.vocals)
+        power = _stft_power_frames_16k(np.asarray(samples_16k, dtype=np.float64))
+        tract_frames, _, _ = _frame_tract_features(power)
+        return self._encode_from_precomputed(power, tract_frames, line_word_spans, f0_voiced_20ms)
 
 
 def _octave_and_pedal_metrics(
@@ -746,18 +868,28 @@ def _extract_song_raw_line_data(
             "audio_sha256s": dict(cached["audio_sha256s"]),
         }
 
-    samples_16k, sr16 = _load_mono_16k(stems.vocals)
-    x16 = np.asarray(samples_16k, dtype=np.float64)
-    power = _stft_power_frames_16k(x16)
-    n_frames = len(power)
-    f0_voiced_list, f0_hz_list, *_ = _swift_f0_track(
-        samples_16k, sr16, n_frames, _HOP_16K / float(_SR_16K)
+    has_dual_stems = bool(
+        stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists()
     )
-    f0_voiced = np.asarray(f0_voiced_list, dtype=bool)
-    f0_hz = np.asarray(f0_hz_list, dtype=np.float64)
-    _, tilt_frames, breath_frames = _frame_tract_features(power)
+    if has_dual_stems:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            f_vox16 = pool.submit(_load_mono_16k_f32, stems.vocals)
+            f_lead16 = pool.submit(_load_mono_16k_f32, stems.lead)  # type: ignore[arg-type]
+            f_back16 = pool.submit(_load_mono_16k_f32, stems.backing)  # type: ignore[arg-type]
+            native_vox, native_sr = load_native_wav_mono(stems.vocals)
+            vox_f32, sr16 = f_vox16.result()
+            l_f32, l_sr = f_lead16.result()
+            b_f32, b_sr = f_back16.result()
+    else:
+        vox_f32, sr16 = _load_mono_16k_f32(stems.vocals)
+        native_vox, native_sr = load_native_wav_mono(stems.vocals)
+        l_f32 = b_f32 = np.zeros(0, dtype=np.float32)
+        l_sr = b_sr = _SR_16K
 
-    native_vox, native_sr = load_native_wav_mono(stems.vocals)
+    power = _stft_power_frames_16k(vox_f32.astype(np.float64, copy=False))
+    n_frames = len(power)
+    tract_frames, tilt_frames, breath_frames = _frame_tract_features(power)
+    line_masks = [_frame_mask_for_spans(n_frames, spans) for spans in spans_per_line]
 
     lead_power: np.ndarray | None = None
     back_power: np.ndarray | None = None
@@ -768,27 +900,54 @@ def _extract_song_raw_line_data(
     back_f0_hz: np.ndarray | None = None
     back_f0_voiced: np.ndarray | None = None
 
-    if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
-        l_samps, l_sr = _load_mono_16k(stems.lead)
-        b_samps, b_sr = _load_mono_16k(stems.backing)
-        lead_power = _stft_power_frames_16k(np.asarray(l_samps, dtype=np.float64))
-        back_power = _stft_power_frames_16k(np.asarray(b_samps, dtype=np.float64))
+    if has_dual_stems:
+        lead_power = _stft_power_frames_16k(l_f32.astype(np.float64, copy=False))
+        back_power = _stft_power_frames_16k(b_f32.astype(np.float64, copy=False))
         lead_tract, _, _ = _frame_tract_features(lead_power)
         back_tract, _, _ = _frame_tract_features(back_power)
-        lv_l, lh_l, *_ = _swift_f0_track(l_samps, l_sr, len(lead_power), _HOP_16K / float(_SR_16K))
-        bv_l, bh_l, *_ = _swift_f0_track(b_samps, b_sr, len(back_power), _HOP_16K / float(_SR_16K))
-        lead_f0_voiced = np.asarray(lv_l, dtype=bool)
-        lead_f0_hz = np.asarray(lh_l, dtype=np.float64)
-        back_f0_voiced = np.asarray(bv_l, dtype=bool)
-        back_f0_hz = np.asarray(bh_l, dtype=np.float64)
+        nl = min(n_frames, len(lead_power), len(back_power))
+        l_db_chk = _band_db_16k(lead_power[:nl], 120.0, 7000.0) if nl > 0 else np.zeros(0)
+        b_db_chk = _band_db_16k(back_power[:nl], 120.0, 7000.0) if nl > 0 else np.zeros(0)
+        need_lead_f0 = any(int(np.sum(m[:nl] & (l_db_chk > -44.0))) >= 3 for m in line_masks)
+        need_back_f0 = any(int(np.sum(m[:nl] & (b_db_chk > -44.0))) >= 3 for m in line_masks)
 
-    # Pass full StemSet (preserving original 44.1 kHz paths) to the pluggable encoder
-    embs = encoder.encode_line_spans(stems, spans_per_line, f0_hz, f0_voiced)
+        frame_hop_s = _HOP_16K / float(_SR_16K)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            f_vf0 = pool.submit(_swift_f0_track_np, vox_f32, sr16, n_frames, frame_hop_s)
+            f_lf0 = (
+                pool.submit(_swift_f0_track_np, l_f32, l_sr, len(lead_power), frame_hop_s)
+                if need_lead_f0
+                else None
+            )
+            f_bf0 = (
+                pool.submit(_swift_f0_track_np, b_f32, b_sr, len(back_power), frame_hop_s)
+                if need_back_f0
+                else None
+            )
+            f0_voiced, f0_hz = f_vf0.result()
+            if f_lf0 is not None:
+                lead_f0_voiced, lead_f0_hz = f_lf0.result()
+            else:
+                lead_f0_voiced = np.zeros(len(lead_power), dtype=bool)
+                lead_f0_hz = np.zeros(len(lead_power), dtype=np.float64)
+            if f_bf0 is not None:
+                back_f0_voiced, back_f0_hz = f_bf0.result()
+            else:
+                back_f0_voiced = np.zeros(len(back_power), dtype=bool)
+                back_f0_hz = np.zeros(len(back_power), dtype=np.float64)
+    else:
+        f0_voiced, f0_hz = _swift_f0_track_np(vox_f32, sr16, n_frames, _HOP_16K / float(_SR_16K))
+
+    # Pass full StemSet (preserving original 44.1 kHz paths) to external pluggable encoders,
+    # while reusing already-computed STFT + cepstral frames for the built-in acoustic encoder.
+    if type(encoder) is CepstralVocalTractEncoder:
+        embs = encoder._encode_from_precomputed(power, tract_frames, spans_per_line, f0_voiced)
+    else:
+        embs = encoder.encode_line_spans(stems, spans_per_line, f0_hz, f0_voiced)
     rms_db = _band_db_16k(power[:n_frames], 100.0, 7600.0) if n_frames > 0 else np.zeros(0)
 
     evidences: list[LineAcousticVoiceEvidence] = []
-    for spans in spans_per_line:
-        m = _frame_mask_for_spans(n_frames, spans)
+    for spans, m in zip(spans_per_line, line_masks, strict=True):
         vm = m & f0_voiced[:n_frames] & (rms_db > -52.0)
         vf_count = int(np.sum(vm))
         if vf_count >= 2:

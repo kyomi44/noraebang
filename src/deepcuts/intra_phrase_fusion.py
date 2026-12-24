@@ -61,6 +61,46 @@ def _is_finite_valid_span(start: float | None, end: float | None, max_time_s: fl
     return -1e-6 <= s < e <= max_time_s + 2.0
 
 
+def _prefilter_finite_asr_chunks(raw_chunks: list[Any]) -> list[dict[str, Any]]:
+    """Normalize and retain only ASR chunks with finite numeric start timestamps.
+
+    Supports both Cohere (`{"start": s, "end": e}`) and HuggingFace (`{"timestamp": [s, e]}`)
+    chunk payloads while discarding open-ended or corrupt `[None, None]` / `NaN` entries before
+    downstream `extract_unambiguous_asr_cues_for_lines` parsing.
+    """
+    out: list[dict[str, Any]] = []
+    for raw in raw_chunks:
+        if not isinstance(raw, dict):
+            continue
+        s_raw = raw.get("start")
+        e_raw = raw.get("end")
+        ts = raw.get("timestamp")
+        if s_raw is None and isinstance(ts, (list, tuple)) and len(ts) >= 1:
+            s_raw = ts[0]
+            if e_raw is None and len(ts) >= 2:
+                e_raw = ts[1]
+        if s_raw is None or isinstance(s_raw, bool):
+            continue
+        try:
+            s_val = float(s_raw)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(s_val):
+            continue
+        item = dict(raw)
+        item["start"] = s_val
+        if e_raw is not None and not isinstance(e_raw, bool):
+            try:
+                e_val = float(e_raw)
+                item["end"] = e_val if math.isfinite(e_val) else s_val
+            except (TypeError, ValueError):
+                item.pop("end", None)
+        else:
+            item.pop("end", None)
+        out.append(item)
+    return out
+
+
 def _lines_have_valid_matching_words(base_ln: Line, nano_ln: Line, max_time_s: float) -> bool:
     """Verify word-count parity, normalized token parity, finite in-range bounds, and nano monotonicity."""
     if len(base_ln.words) < 2 or len(base_ln.words) != len(nano_ln.words):
@@ -388,7 +428,7 @@ def apply_phase62a_cross_encoder_intraphrase_onsets(
     unknown_win_lines = _unexecuted_window_covered_lines(candidate_windows, exec_wins)
 
     asr_dict = dict(asr_doc or {})
-    raw_chunks = list(asr_dict.get("chunks") or [])
+    raw_chunks = _prefilter_finite_asr_chunks(list(asr_dict.get("chunks") or []))
     # Sanitize valid lines only before passing to window assembler
     safe_nano_for_win = [
         nln if _lines_have_valid_matching_words(bln, nln, dur_total) else bln.model_copy(deep=True)
@@ -810,7 +850,7 @@ def apply_phase62b_unbroken_sustained_releases(
     step: list[float] = profile.note_step_st
     clp: dict[str, Any] = getattr(profile, "ctc_char_log_posteriors", None) or {}
 
-    raw_chunks = list((asr_doc or {}).get("chunks") or [])
+    raw_chunks = _prefilter_finite_asr_chunks(list((asr_doc or {}).get("chunks") or []))
     clean_asr, _ = sanitize_free_transcript_chunks(raw_chunks)
     asr_items = sorted(
         (float(c["start"]), _ascii_alpha_key(str(c.get("text", ""))))
@@ -969,7 +1009,7 @@ def attach_phase62c_intraphrase_review_alts(
         return (out, [])
 
     asr_dict = dict(asr_doc or {})
-    raw_chunks = list(asr_dict.get("chunks") or [])
+    raw_chunks = _prefilter_finite_asr_chunks(list(asr_dict.get("chunks") or []))
     safe_nano_for_win = [
         nln if _lines_have_valid_matching_words(bln, nln, dur_total) else bln.model_copy(deep=True)
         for bln, nln in zip(out, full_nano_lines, strict=True)
@@ -1295,7 +1335,7 @@ def apply_phase622_early_onset_and_seam_fusion(
     )
 
     asr_dict = asr_doc or {}
-    raw_chunks = list(asr_dict.get("chunks") or [])
+    raw_chunks = _prefilter_finite_asr_chunks(list(asr_dict.get("chunks") or []))
     asr_ok, _ = validate_free_transcript_health(
         raw_chunks,
         alignment_error=asr_dict.get("alignment_error"),

@@ -24,7 +24,7 @@ import numpy as np
 
 from deepcuts.config import Config
 from deepcuts.errors import DeepcutsError
-from deepcuts.models import compute_alignment_timing_sha256
+from deepcuts.models import Alignment, compute_alignment_timing_sha256
 from deepcuts.preflight import (
     PreflightSongReport,
     alignment_from_room_doc,
@@ -112,12 +112,10 @@ def build_publishable_room_json(
 
     off_aln_path = song.root / "alignment.official.json"
     if off_aln_path.exists() and song.alignment_path.exists():
-        orig_bytes = song.alignment_path.read_bytes()
-        try:
-            song.alignment_path.write_bytes(off_aln_path.read_bytes())
-            off_lines = [ln.model_dump(exclude_none=True) for ln in prepared_lines(song, cfg)]
-        finally:
-            song.alignment_path.write_bytes(orig_bytes)
+        off_aln = Alignment.model_validate_json(off_aln_path.read_text(encoding="utf-8"))
+        off_lines = [
+            ln.model_dump(exclude_none=True) for ln in prepared_lines(song, cfg, alignment=off_aln)
+        ]
         versions["official"] = {
             "label": "Official",
             "lines": off_lines,

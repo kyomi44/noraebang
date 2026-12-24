@@ -23,13 +23,18 @@ Strict Guardrails:
 from __future__ import annotations
 
 import array
+import concurrent.futures
+import contextlib
 import json
 import math
 import statistics
 import subprocess
+import wave
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+
+import numpy as np
 
 from deepcuts.dual_lane import count_dual_lane_overlaps
 from deepcuts.errors import DeepcutsError
@@ -46,8 +51,10 @@ from deepcuts.stages.align.islands import (
     Island,
     VocalFeatures,
     _swift_f0_track,
+    compute_onset_strength,
+    compute_soft_sbr_weights,
     detect_islands,
-    extract_vocal_features,
+    fuse_activity,
 )
 from deepcuts.stages.align.prosody import flat_fallback_reason
 from deepcuts.stages.lyrics import load_lyrics_file
@@ -238,42 +245,66 @@ def alignment_from_room_doc(
     parsed_lines: list[Line] = []
     for raw_ln in raw_lines:
         if not isinstance(raw_ln, dict):
-            continue
-        words = [
-            Word(
-                text=str(rw.get("text", "")),
-                start=rw.get("start"),
-                end=rw.get("end"),
-                confidence=rw.get("confidence"),
-                role=rw.get("role") if rw.get("role") in ("lead", "backing") else None,
-                audio_route=(
-                    rw.get("audio_route")
-                    if rw.get("audio_route") in ("auto", "sing", "keep")
-                    else None
-                ),
-                acoustic_lane=rw.get("acoustic_lane"),
-                provenance=rw.get("provenance"),
+            raise DeepcutsError("Room JSON `lines` entries must be JSON objects.")
+        raw_words = raw_ln.get("words")
+        if raw_words is not None and not isinstance(raw_words, list):
+            raise DeepcutsError("Room JSON line `words` must be a JSON array.")
+        raw_stanza = raw_ln.get("stanza")
+        if raw_stanza is None or raw_stanza == "":
+            stanza_val = 0
+        elif isinstance(raw_stanza, bool):
+            raise DeepcutsError("Room JSON line `stanza` must be an integer.")
+        else:
+            try:
+                stanza_f = float(raw_stanza)
+                if not math.isfinite(stanza_f) or int(stanza_f) != stanza_f:
+                    raise ValueError("non-integer stanza")
+                stanza_val = int(stanza_f)
+            except (TypeError, ValueError) as exc:
+                raise DeepcutsError(f"Invalid room JSON line `stanza`: {raw_stanza!r}") from exc
+        try:
+            words: list[Word] = []
+            for rw in raw_words or []:
+                if not isinstance(rw, dict):
+                    raise DeepcutsError("Room JSON `words` entries must be JSON objects.")
+                raw_txt = rw.get("text")
+                words.append(
+                    Word(
+                        text="" if raw_txt is None else str(raw_txt),
+                        start=rw.get("start"),
+                        end=rw.get("end"),
+                        confidence=rw.get("confidence"),
+                        role=rw.get("role") if rw.get("role") in ("lead", "backing") else None,
+                        audio_route=(
+                            rw.get("audio_route")
+                            if rw.get("audio_route") in ("auto", "sing", "keep")
+                            else None
+                        ),
+                        acoustic_lane=rw.get("acoustic_lane"),
+                        provenance=rw.get("provenance"),
+                    )
+                )
+            parsed_lines.append(
+                Line(
+                    words=words,
+                    anchor=raw_ln.get("anchor"),
+                    anchor_end=raw_ln.get("anchor_end"),
+                    stanza=stanza_val,
+                    role=raw_ln.get("role") if raw_ln.get("role") in ("lead", "backing") else None,
+                    audio_route=(
+                        raw_ln.get("audio_route")
+                        if raw_ln.get("audio_route") in ("auto", "sing", "keep")
+                        else None
+                    ),
+                    review_uncertain=raw_ln.get("review_uncertain"),
+                    review_reason=raw_ln.get("review_reason"),
+                    review_disagreement_ms=raw_ln.get("review_disagreement_ms"),
+                )
             )
-            for rw in (raw_ln.get("words") or [])
-            if isinstance(rw, dict)
-        ]
-        parsed_lines.append(
-            Line(
-                words=words,
-                anchor=raw_ln.get("anchor"),
-                anchor_end=raw_ln.get("anchor_end"),
-                stanza=int(raw_ln.get("stanza") or 0),
-                role=raw_ln.get("role") if raw_ln.get("role") in ("lead", "backing") else None,
-                audio_route=(
-                    raw_ln.get("audio_route")
-                    if raw_ln.get("audio_route") in ("auto", "sing", "keep")
-                    else None
-                ),
-                review_uncertain=raw_ln.get("review_uncertain"),
-                review_reason=raw_ln.get("review_reason"),
-                review_disagreement_ms=raw_ln.get("review_disagreement_ms"),
-            )
-        )
+        except DeepcutsError:
+            raise
+        except Exception as exc:
+            raise DeepcutsError(f"Invalid room JSON timing payload: {exc}") from exc
 
     default_ver = str(room_doc.get("default_lyrics_version") or "transcribed")
     v_meta_sha: str | None = None
@@ -698,8 +729,75 @@ def _check_global_and_stanza_shifts(
     return (issues, est_offset, med_shift, in_vocal_share)
 
 
+def _load_mono_16k_f64(audio_path: Path) -> np.ndarray:
+    """Fast 16 kHz mono loader: reads native 16 kHz WAVs directly in memory, else pipes ffmpeg."""
+    try:
+        with wave.open(str(audio_path), "rb") as wf:
+            sr = wf.getframerate()
+            ch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            if sr == 16000 and sw in (2, 4) and ch >= 1:
+                raw = wf.readframes(wf.getnframes())
+                frame_bytes = ch * sw
+                usable = (len(raw) // frame_bytes) * frame_bytes
+                if sw == 2:
+                    arr = np.frombuffer(raw[:usable], dtype="<i2").astype(np.float64) / 32768.0
+                else:
+                    arr = np.frombuffer(raw[:usable], dtype="<i4").astype(np.float64) / 2147483648.0
+                if ch > 1:
+                    arr = arr.reshape(-1, ch).mean(axis=1)
+                return arr
+    except Exception:
+        pass
+
+    proc = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(audio_path),
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-f",
+            "f32le",
+            "-",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    n_bytes = (len(proc.stdout) // 4) * 4
+    return np.frombuffer(proc.stdout[:n_bytes], dtype="<f4").astype(np.float64)
+
+
 def _load_slice_mono_16k(audio_path: Path, s0: float, s1: float) -> list[float]:
     dur = max(0.05, s1 - s0)
+    start_clamped = max(0.0, s0)
+    try:
+        with wave.open(str(audio_path), "rb") as wf:
+            sr = wf.getframerate()
+            ch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            total_f = wf.getnframes()
+            if sr == 16000 and sw in (2, 4) and ch >= 1:
+                i0 = min(total_f, max(0, int(round(start_clamped * sr))))
+                n_want = max(0, min(total_f - i0, int(round(dur * sr))))
+                wf.setpos(i0)
+                raw = wf.readframes(n_want)
+                frame_bytes = ch * sw
+                usable = (len(raw) // frame_bytes) * frame_bytes
+                if sw == 2:
+                    arr = np.frombuffer(raw[:usable], dtype="<i2").astype(np.float32) / 32768.0
+                else:
+                    arr = np.frombuffer(raw[:usable], dtype="<i4").astype(np.float32) / 2147483648.0
+                if ch > 1:
+                    arr = arr.reshape(-1, ch).mean(axis=1, dtype=np.float32)
+                return arr.tolist()
+    except Exception:
+        pass
+
     proc = subprocess.run(
         [
             "ffmpeg",
@@ -707,7 +805,7 @@ def _load_slice_mono_16k(audio_path: Path, s0: float, s1: float) -> list[float]:
             "-loglevel",
             "error",
             "-ss",
-            f"{max(0.0, s0):.3f}",
+            f"{start_clamped:.3f}",
             "-t",
             f"{dur:.3f}",
             "-i",
@@ -723,9 +821,9 @@ def _load_slice_mono_16k(audio_path: Path, s0: float, s1: float) -> list[float]:
         capture_output=True,
         check=True,
     )
-    arr = array.array("f")
-    arr.frombytes(proc.stdout)
-    return list(arr)
+    arr_f = array.array("f")
+    arr_f.frombytes(proc.stdout[: (len(proc.stdout) // 4) * 4])
+    return list(arr_f)
 
 
 def _extract_uncovered_windows_from_feats(
@@ -1129,6 +1227,76 @@ def _find_all_uncovered_stretches(
     return reports
 
 
+def _build_fast_preflight_features(
+    samples: np.ndarray,
+    *,
+    inst_levels_db: list[float] | None = None,
+    compute_zcr: bool = True,
+    sr: int = 16000,
+    frame_s: float = 0.02,
+    rel_db: float = 35.0,
+    floor_db: float = -55.0,
+    hangover_s: float = 0.08,
+) -> VocalFeatures:
+    """Vectorized NumPy equivalent of `extract_vocal_features(..., use_vad=False, use_f0=False)`."""
+    hop = max(1, round(sr * frame_s))
+    n = int(len(samples))
+    n_frames = max(1, math.ceil(n / hop))
+    duration = n / float(sr)
+    full_f = n // hop
+    levels = np.full(n_frames, -100.0, dtype=np.float64)
+    zcr = np.zeros(n_frames, dtype=np.float64)
+    if full_f > 0:
+        mat = samples[: full_f * hop].reshape(full_f, hop)
+        levels[:full_f] = 10.0 * np.log10(np.mean(mat * mat, axis=1) + 1e-10)
+        if compute_zcr and hop > 1:
+            zc = np.sum((mat[:, 1:] >= 0.0) != (mat[:, :-1] >= 0.0), axis=1)
+            zcr[:full_f] = zc / (hop / float(sr))
+    if full_f < n_frames:
+        rem = samples[full_f * hop :]
+        if len(rem) > 0:
+            levels[full_f] = 10.0 * np.log10(float(np.mean(rem * rem)) + 1e-10)
+            if compute_zcr and len(rem) > 1:
+                zc_r = int(np.sum((rem[1:] >= 0.0) != (rem[:-1] >= 0.0)))
+                zcr[full_f] = zc_r / (len(rem) / float(sr))
+
+    levels_db = levels.tolist()
+    zcr_hz = zcr.tolist() if compute_zcr else [0.0] * n_frames
+    hangover = max(0, round(hangover_s / frame_s))
+    active = fuse_activity(
+        levels_db,
+        None,
+        None,
+        rel_db=rel_db,
+        floor_db=floor_db,
+        hangover=hangover,
+    )
+    onset_strength = compute_onset_strength(levels_db, floor_db=floor_db)
+    sbr_weights = (
+        compute_soft_sbr_weights(levels_db, inst_levels_db[:n_frames])
+        if inst_levels_db is not None
+        else [1.0] * n_frames
+    )
+    zeros = [0.0] * n_frames
+    return VocalFeatures(
+        frame_s=frame_s,
+        duration=duration,
+        levels_db=levels_db,
+        vad_probs=zeros,
+        f0_voiced=[False] * n_frames,
+        onset_strength=onset_strength,
+        active=active,
+        open_db=[],
+        zcr_hz=zcr_hz,
+        sbr_weights=sbr_weights,
+        f0_hz=zeros,
+        f0_midi=zeros,
+        f0_confidence=zeros,
+        has_vad=False,
+        has_f0=False,
+    )
+
+
 def _load_song_stem_features(
     song: SongDir | None,
 ) -> tuple[
@@ -1146,11 +1314,38 @@ def _load_song_stem_features(
     if not stems.vocals.exists():
         return (None, None, [], None, None, None, None)
     inst_p = stems.instrumental if stems.instrumental.exists() else None
-    voc_feats = extract_vocal_features(
-        stems.vocals,
-        use_vad=False,
-        use_f0=False,
-        instrumental_path=inst_p,
+    lead_wav = stems.lead if (stems.lead and stems.lead.exists()) else None
+    back_wav = stems.backing if (stems.backing and stems.backing.exists()) else None
+
+    targets: dict[str, Path] = {"vocals": stems.vocals}
+    if inst_p is not None:
+        targets["inst"] = inst_p
+    if lead_wav is not None:
+        targets["lead"] = lead_wav
+    if back_wav is not None:
+        targets["back"] = back_wav
+
+    decoded: dict[str, np.ndarray] = {}
+    if len(targets) > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(targets)) as pool:
+            futs = {k: pool.submit(_load_mono_16k_f64, p) for k, p in targets.items()}
+            for k, fut in futs.items():
+                if k == "inst":
+                    with contextlib.suppress(Exception):
+                        decoded[k] = fut.result()
+                else:
+                    decoded[k] = fut.result()
+    else:
+        decoded["vocals"] = _load_mono_16k_f64(stems.vocals)
+
+    inst_levels: list[float] | None = None
+    if "inst" in decoded:
+        inst_levels = _build_fast_preflight_features(decoded["inst"], compute_zcr=False).levels_db
+
+    voc_feats = _build_fast_preflight_features(
+        decoded["vocals"],
+        inst_levels_db=inst_levels,
+        compute_zcr=True,
     )
     islands = detect_islands(
         voc_feats.active,
@@ -1159,26 +1354,14 @@ def _load_song_stem_features(
         None,
         voc_feats.frame_s,
     )
-    lead_wav = stems.lead if (stems.lead and stems.lead.exists()) else None
-    back_wav = stems.backing if (stems.backing and stems.backing.exists()) else None
     lead_feats = (
-        extract_vocal_features(
-            lead_wav,
-            use_vad=False,
-            use_f0=False,
-            instrumental_path=inst_p,
-        )
-        if lead_wav is not None
+        _build_fast_preflight_features(decoded["lead"], compute_zcr=False)
+        if "lead" in decoded
         else None
     )
     back_feats = (
-        extract_vocal_features(
-            back_wav,
-            use_vad=False,
-            use_f0=False,
-            instrumental_path=inst_p,
-        )
-        if back_wav is not None
+        _build_fast_preflight_features(decoded["back"], compute_zcr=False)
+        if "back" in decoded
         else None
     )
     return (stems.vocals, voc_feats, islands, lead_wav, lead_feats, back_wav, back_feats)
@@ -1449,10 +1632,25 @@ def run_room_json_preflight(
     else:
         room_doc = room_json_or_doc
 
+    if not isinstance(room_doc, dict):
+        raise DeepcutsError("Room JSON payload must be a JSON object.")
     meta = room_doc.get("meta") if isinstance(room_doc.get("meta"), dict) else {}
     artist = str(meta.get("artist") or "").strip()
     title = str(meta.get("title") or "").strip()
-    duration_s = float(meta.get("duration") or 0.0)
+    raw_dur = meta.get("duration")
+    if raw_dur is None or raw_dur == "":
+        duration_s = 0.0
+    elif isinstance(raw_dur, bool):
+        raise DeepcutsError("Room JSON `meta.duration` must be a finite non-negative number.")
+    else:
+        try:
+            duration_s = float(raw_dur)
+        except (TypeError, ValueError) as exc:
+            raise DeepcutsError(f"Invalid room JSON `meta.duration`: {raw_dur!r}") from exc
+        if not math.isfinite(duration_s) or duration_s < 0.0:
+            raise DeepcutsError(
+                f"Room JSON `meta.duration` must be finite and non-negative, got {raw_dur!r}"
+            )
 
     resolved_song = song or resolve_library_song_for_room(room_doc, library_root)
     song_label = (

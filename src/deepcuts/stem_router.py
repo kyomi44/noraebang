@@ -180,27 +180,37 @@ def read_wav_float32(path: Path) -> tuple[np.ndarray, int]:
             chunk_sz = struct.unpack_from("<I", raw, pos + 4)[0]
             body_start = pos + 8
             body_end = min(len(raw), body_start + chunk_sz)
-            if chunk_id == b"fmt " and chunk_sz >= 16:
+            body_len = body_end - body_start
+            if chunk_id == b"fmt " and chunk_sz >= 16 and body_len >= 16:
                 fmt_tag, channels, sample_rate, _byte_rate, _block_align, bits_per_sample = (
                     struct.unpack_from("<HHIIHH", raw, body_start)
                 )
-                if fmt_tag == 0xFFFE and chunk_sz >= 40:
+                if fmt_tag == 0xFFFE and chunk_sz >= 40 and body_len >= 26:
                     fmt_tag = struct.unpack_from("<H", raw, body_start + 24)[0]
             elif chunk_id == b"data":
                 data_bytes = raw[body_start:body_end]
                 break
             pos = body_start + chunk_sz + (chunk_sz & 1)
 
-        if fmt_tag in (1, 3) and channels >= 1 and sample_rate > 0 and data_bytes is not None:
+        if (
+            fmt_tag in (1, 3)
+            and channels >= 1
+            and sample_rate > 0
+            and bits_per_sample in (16, 24, 32, 64)
+            and data_bytes is not None
+        ):
+            frame_bytes = channels * (bits_per_sample // 8)
+            usable_bytes = (len(data_bytes) // frame_bytes) * frame_bytes
+            trimmed = data_bytes[:usable_bytes]
             if fmt_tag == 1 and bits_per_sample == 16:
-                arr = np.frombuffer(data_bytes, dtype="<i2").astype(np.float32) / 32768.0
+                arr = np.frombuffer(trimmed, dtype="<i2").astype(np.float32) / 32768.0
                 return arr.reshape(-1, channels), sample_rate
             if fmt_tag == 1 and bits_per_sample == 32:
-                arr = np.frombuffer(data_bytes, dtype="<i4").astype(np.float32) / 2147483648.0
+                arr = np.frombuffer(trimmed, dtype="<i4").astype(np.float32) / 2147483648.0
                 return arr.reshape(-1, channels), sample_rate
             if fmt_tag == 1 and bits_per_sample == 24:
-                n_samp = len(data_bytes) // 3
-                b_u8 = np.frombuffer(data_bytes[: n_samp * 3], dtype=np.uint8).reshape(n_samp, 3)
+                n_samp = len(trimmed) // 3
+                b_u8 = np.frombuffer(trimmed, dtype=np.uint8).reshape(n_samp, 3)
                 signed = (
                     b_u8[:, 0].astype(np.int32)
                     | (b_u8[:, 1].astype(np.int32) << 8)
@@ -210,10 +220,11 @@ def read_wav_float32(path: Path) -> tuple[np.ndarray, int]:
                 arr = signed.astype(np.float32) / 8388608.0
                 return arr.reshape(-1, channels), sample_rate
             if fmt_tag == 3 and bits_per_sample == 32:
-                arr = np.frombuffer(data_bytes, dtype="<f4").copy()
+                arr = np.frombuffer(trimmed, dtype="<f4").copy()
                 return arr.reshape(-1, channels), sample_rate
             if fmt_tag == 3 and bits_per_sample == 64:
-                arr = np.frombuffer(data_bytes, dtype="<f8").astype(np.float32)
+                with np.errstate(over="ignore", invalid="ignore"):
+                    arr = np.frombuffer(trimmed, dtype="<f8").astype(np.float32)
                 return arr.reshape(-1, channels), sample_rate
 
     # Fallback via ffmpeg -> temporary 32-bit float WAV
@@ -551,6 +562,24 @@ def measure_event_stem_evidence(
     """
     frame_s = max(0.005, float(lead_profile.frame_s))
     n_f = min(lead_profile.num_frames, back_profile.num_frames)
+    if n_f <= 0:
+        return EventStemEvidence(
+            lead_rms_db=-100.0,
+            back_rms_db=-100.0,
+            lead_voiced_frac=0.0,
+            back_voiced_frac=0.0,
+            zero_lag_f0_agreement=0.0,
+            lagged_f0_agreement=0.0,
+            best_f0_lag_ms=0,
+            joint_voiced_frames=0,
+            joint_harmony_frames=0,
+            median_harmony_interval_st=0.0,
+            envelope_corr=0.0,
+            ctc_lead=None,
+            ctc_back=None,
+            back_peak_db=-100.0,
+            f0_coverage=0.0,
+        )
     fa = max(0, min(n_f - 1, int(round(event.start_s / frame_s))))
     fb = max(fa + 1, min(n_f, int(round(event.end_s / frame_s))))
     span_f = max(1, fb - fa)
@@ -1574,6 +1603,8 @@ def route_song_karaoke_stems(
     if not np.isfinite(lead_pcm).all() or not np.isfinite(back_pcm).all():
         raise DeepcutsError("Raw lead.wav or backing.wav contains non-finite (NaN/Inf) samples")
     n_samples = int(lead_pcm.shape[0])
+    if n_samples <= 0 or l_prof.num_frames <= 0 or b_prof.num_frames <= 0:
+        raise DeepcutsError("Cannot route empty (0-sample) lead/backing audio stems")
 
     uncovered_gaps = list(getattr(aln, "uncovered_vocal_spans", None) or [])
     decisions = plan_bidirectional_stem_routing(

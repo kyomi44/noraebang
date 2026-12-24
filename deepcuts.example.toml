@@ -1,84 +1,110 @@
 # deepcuts configuration. Copy to ./deepcuts.toml or ~/.config/deepcuts/config.toml.
-# Every key is optional; these are the defaults.
+# Every key is optional; these are the defaults (verified by CI against `Config()`).
 
 library = "~/deepcuts"   # one folder per song lives here
 language = "eng"         # ISO 639-3 default for new songs (per-song: edit meta.json)
-compute = "local"        # where separation + alignment run: "local", "worker" (LAN GPU), or "modal"
+compute = "local"        # "local", "modal", "worker" (LAN GPU), "gcp", or "auto"
+compute_order = ["worker", "modal", "gcp"]   # failover order when compute = "auto"
 
 [worker]
 url = "http://127.0.0.1:8787"   # point at your spare RTX 2080 PC running `deepcuts worker`
 token_env = "DEEPCUTS_WORKER_TOKEN"
 timeout = 1200.0
 
+[gcp]
+url = ""
+token_env = "DEEPCUTS_GCP_TOKEN"
+timeout = 900.0
+
 [modal]
 gpu = ["L4", "A10G", "T4"]   # first free one wins; ~$0.80 / $1.10 / $0.59 per hour, per second
-scaledown_window = 120   # seconds a container stays warm after a call
+scaledown_window = 120       # seconds a container stays warm after a call
 timeout = 1200
 
 [separation]
-backend = "local"        # "local" (audio-separator) or "mvsep" (remote, needs MVSEP_API_TOKEN)
+backend = "local"            # "local" (audio-separator) or "mvsep" (remote, needs MVSEP_API_TOKEN)
 vocal_model = "vocals_mel_band_roformer.ckpt"   # `audio-separator --list_models` for others
-karaoke_models = [       # lead/backing split, tried in order until one loads
+karaoke_models = [           # lead/backing split, tried in order until one loads
   "mel_band_roformer_karaoke_becruily.ckpt",
   "mel_band_roformer_karaoke_gabox.ckpt",
   "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt",
 ]
-backing = "keep"         # "keep" harmonies in the karaoke track, or "remove"
+backing = "keep"             # "keep" harmonies in the karaoke track, or "remove"
+auto_remove_leaking_backing = true
 model_dir = "~/.cache/deepcuts/models"
-overlap = 2              # RoFormer chunk overlap: 2 = fast (default), 8 = best seams (~5x slower)
+overlap = 2                  # RoFormer chunk overlap: 2 = fast (default), 8 = best seams (~5x slower)
 
 [mvsep]
 api_token_env = "MVSEP_API_TOKEN"
-vocals_sep_type = 40     # BS Roformer (vocals, instrumental)
-vocals_add_opt1 = "81"   # model version; `deepcuts mvsep-algorithms roformer` lists newer ones
-karaoke_sep_type = 49    # MVSep Karaoke (lead/back vocals)
+base_url = "https://mvsep.com/api"
+vocals_sep_type = 40         # BS Roformer (vocals, instrumental)
+vocals_add_opt1 = "81"       # model version; `deepcuts mvsep-algorithms roformer` lists newer ones
+karaoke_sep_type = 49        # MVSep Karaoke (lead/back vocals)
 karaoke_add_opt1 = "6"
-output_format = 2        # 1 = wav16, 2 = flac16, 4 = wav32
+output_format = 2            # 1 = wav16, 2 = flac16, 4 = wav32
 poll_seconds = 5.0
 timeout_minutes = 30.0
 
 [lyrics]
 sources = ["lrclib", "syncedlyrics"]
 syncedlyrics_providers = ["Lrclib", "Musixmatch", "NetEase", "Megalobiz"]
-duration_tolerance = 3.0 # seconds of slack when matching LRCLIB entries to your file
-asr_fallback = false     # transcribe the vocal stem if nothing is found (needs whisperx)
+duration_tolerance = 3.0     # seconds of slack when matching LRCLIB entries to your file
+asr_fallback = false         # transcribe the vocal stem if nothing is found (needs whisperx)
 asr_model = "large-v3"
+mode = "official"            # "official" | "verify" | "transcribe"
+gemini_model = "gemini-3.5-flash"
+gemini_api_key_env = "GEMINI_API_KEY"
 
 [align]
-aligner = "ctc"          # "ctc" (MMS forced alignment) or "whisperx" (needs synced lyrics)
-stem = "vocals"          # "vocals" (lead+backing) or "lead" (cleaner, but misses backing lines)
-strategy = "auto"        # "auto" | "global" | "anchored"
-device = "auto"          # "auto" | "cuda" | "mps" | "cpu"
+aligner = "qwen3"            # "qwen3" | "ctc" | "whisperx"
+stem = "vocals"              # "vocals" (lead+backing) or "lead"
+strategy = "islands"         # "islands" | "auto" | "global" | "anchored"
+device = "auto"              # "auto" | "cuda" | "mps" | "cpu"
 batch_size = 8
 # ctc_model = "MahmoudAshraf/mms-300m-1130-forced-aligner"
-window_pad_before = 0.6
-window_pad_after = 1.0
+# qwen3_model = "Qwen/Qwen3-ForcedAligner-0.6B"
+use_vad = true
+use_f0 = true
+coarse_asr = true
+coarse_asr_model = "large-v3-turbo"
+island_merge_gap = 1.2
+island_min_dur = 0.25
+island_pad = 0.15
+onset_snap_ms = 60
+window_pad_before = 0.5
+window_pad_after = 0.8
 min_word_dur = 0.08
 max_word_dur = 6.0
-gap_close = 0.35         # close gaps shorter than this inside a line (smooth wipes)
-low_confidence = 0.35    # lines below this are flagged in `report` and the editor
-low_word_confidence = 0.2   # ...as are lines with any single word below this
-silence_rel_db = 35.0    # vocal activity threshold: words stretch through held notes, never silence
-silence_hangover = 0.2   # seconds of grace around vocal activity
+gap_close = 0.15             # close gaps shorter than this inside a line (smooth wipes)
+legato_gap_close = true
+low_confidence = 0.35        # lines below this are flagged in `report` and the editor
+low_word_confidence = 0.2    # ...as are lines with any single word below this
+silence_rel_db = 35.0        # vocal activity threshold: words stretch through held notes, never silence
+silence_hangover = 0.08      # seconds of grace around vocal activity
 
 [diarize]
 enabled = false
 model = "pyannote/speaker-diarization-community-1"
 hf_token_env = "HF_TOKEN"
 num_speakers = 2
-both_ratio = 0.35        # 2nd singer covering >= 35% of a line -> "AB"
+both_ratio = 0.35            # 2nd singer covering >= 35% of a line -> "AB"
 
-[singer_attribution]      # who sings each line: a background file only, never timing or the player
+[singer_attribution]          # who sings each line: a background file only, never timing or the player
 enabled = false
-backend = "auto"         # "auto" | "acoustic_spectral_viterbi_v1" | "voice_id_v1:eres2net" | ...
+non_blocking = true
+backend = "auto"             # "auto" | "acoustic_spectral_viterbi_v1" | "voice_id_v1:eres2net" | ...
 allow_noncommercial = false  # true = "auto" may use the best model (voicepalette, CC BY-NC 4.0)
+rosters_path = "evals/singer_rosters.json"
+catalog_link = false
+max_catalog_siblings = 8
+stickiness = 0.38
 
 [render]
 video = true
 width = 1920
 height = 1080
 fps = 30
-font = "Arial"           # any installed font; or point fonts_dir at a folder of .ttf/.otf
+font = "Arial"               # any installed font; or point fonts_dir at a folder of .ttf/.otf
 # fonts_dir = "~/fonts"
 font_size = 76
 bold = true
@@ -86,17 +112,20 @@ outline = 4.0
 sung_color = "#4FC3F7"
 unsung_color = "#FFFFFF"
 outline_color = "#000000"
-cover_intro = true       # open on the cover art + title, then fade into the lyrics
-cover_fade = 1.0         # seconds
-background = "#101014"   # hex colour, image/video path, or "cover" (blurred, dimmed cover art)
-                         # a song folder background.* file (--background FILE) wins
+cover_intro = true           # open on the cover art + title, then fade into the lyrics
+cover_fade = 1.0             # seconds
+background = "#101014"       # hex colour, image/video path, or "cover" (blurred, dimmed cover art)
+                             # a song folder background.* file (--background FILE) wins
 background_dim = 0.45
-lead_in = 1.2            # seconds a line is visible before it's sung
+lead_in = 1.2                # seconds a line is visible before it's sung
 hold = 0.4
-countdown_gap = 6.0      # 3-2-1 dots before lines after a gap this long
+countdown_gap = 6.0          # 3-2-1 dots before lines after a gap this long
+instrumental_gap = 10.0      # "Instrumental" card during breaks at least this long (0 = off)
+instrumental_label = "Instrumental"
 title_card = true
-highlight_lead_ms = 0    # start wipes early (50-100 feels good to some singers)
-guide_vocals = 0.0       # 0.1-0.2 = faint original vocal as a guide
+title_duration = 6.0
+highlight_lead_ms = 0        # start wipes early (50-100 feels good to some singers)
+guide_vocals = 0.0           # 0.1-0.2 = faint original vocal as a guide
 crf = 20
 preset = "veryfast"
 audio_bitrate = "320k"

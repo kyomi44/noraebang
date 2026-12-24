@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from deepcuts.config import Config
-from deepcuts.models import Line, StemSet
+from deepcuts.models import Alignment, Line, StemSet
 from deepcuts.stages.align.postprocess import apply_overrides
 from deepcuts.stages.diarize import assign_singers, load_turns
 from deepcuts.stages.lyrics.lrc import dump_lrc
@@ -16,16 +16,27 @@ from deepcuts.stages.render.video import render_video
 from deepcuts.workspace import SongDir
 
 
-def singer_lines(song: SongDir, cfg: Config) -> list[Line]:
+def singer_lines(
+    song: SongDir,
+    cfg: Config,
+    *,
+    alignment: Alignment | None = None,
+) -> list[Line]:
     """Alignment + diarized singer parts, *without* overrides (the editor applies those live)."""
-    lines = song.load_alignment().lines
+    aln = alignment if alignment is not None else song.load_alignment()
+    lines = [ln.model_copy(deep=True) for ln in aln.lines]
     if cfg.diarize.enabled and song.diarization_path.exists():
         lines = assign_singers(lines, load_turns(song.diarization_path), cfg.diarize.both_ratio)
     return lines
 
 
-def prepared_lines(song: SongDir, cfg: Config) -> list[Line]:
-    return apply_overrides(singer_lines(song, cfg), song.load_overrides())
+def prepared_lines(
+    song: SongDir,
+    cfg: Config,
+    *,
+    alignment: Alignment | None = None,
+) -> list[Line]:
+    return apply_overrides(singer_lines(song, cfg, alignment=alignment), song.load_overrides())
 
 
 def output_paths(song: SongDir) -> dict[str, Path]:
