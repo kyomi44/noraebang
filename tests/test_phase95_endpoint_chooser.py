@@ -526,7 +526,7 @@ def test_vocal_reconciler_recovers_foreground_lead_vocables_and_rejects_backing_
     )
     assert len(res_bk.inserted_lines) == 0
 
-    # Case C: Hallucinated Free-ASR lexical words without CTC consonant support -> falls back to vocable, NOT fake words!
+    # Case C: Hallucinated Free-ASR lexical words without CTC support -> rejected cleanly (NO fake words AND NO vocable fallthrough!)
     fake_asr = {
         "chunks": [
             {"text": "wish", "start": 4.4, "end": 5.0},
@@ -541,6 +541,4 @@ def test_vocal_reconciler_recovers_foreground_lead_vocables_and_rejects_backing_
         stem_frame_s=0.05,
         asr_doc=fake_asr,
     )
-    assert len(res_no_halluc.inserted_lines) == 1
-    assert res_no_halluc.inserted_lines[0].kind == "lead_vocalization"
-    assert "wish" not in res_no_halluc.inserted_lines[0].text
+    assert len(res_no_halluc.inserted_lines) == 0
