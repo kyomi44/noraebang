@@ -12,6 +12,7 @@ import pytest
 
 from deepcuts.remote.modal_swarm import (
     MANIFEST_FILENAME,
+    SLOW_TEST_WEIGHT_BONUS,
     SwarmJobSpec,
     _prepare_shallow_git_dir,
     build_cache_manifest,
@@ -183,16 +184,56 @@ def test_partition_pytest_files_balances_deterministically_and_executes_shard(
     )
     assert shard_of_591 != shard_of_101
 
-    # Run a tiny real pytest shard locally via `execute_pytest_shard_locally`
+    # Run a tiny real pytest shard locally via `execute_pytest_shard_locally` and verify BLAS thread caps
     mini_test = tmp_path / "test_mini_ok.py"
-    mini_test.write_text("def test_ok():\n    assert 1 + 1 == 2\n", encoding="utf-8")
-    shard_res = execute_pytest_shard_locally(
-        {"shard_index": 0, "test_files": [str(mini_test)], "pytest_args": ["-q"]},
-        workspace_root=REPO_ROOT,
-        bench_cache_root=tmp_path,
+    mini_test.write_text(
+        "import os\n"
+        "def test_ok():\n"
+        "    assert os.environ.get('OPENBLAS_NUM_THREADS') == '1'\n"
+        "    assert os.environ.get('OMP_NUM_THREADS') == '1'\n",
+        encoding="utf-8",
     )
+    old_ob = pytest.MonkeyPatch()
+    try:
+        old_ob.delenv("OPENBLAS_NUM_THREADS", raising=False)
+        old_ob.delenv("OMP_NUM_THREADS", raising=False)
+        shard_res = execute_pytest_shard_locally(
+            {"shard_index": 0, "test_files": [str(mini_test)], "pytest_args": ["-q"]},
+            workspace_root=REPO_ROOT,
+            bench_cache_root=tmp_path,
+        )
+    finally:
+        old_ob.undo()
     assert shard_res["returncode"] == 0
     assert "1 passed" in shard_res["stdout"]
+
+
+def test_slow_test_weight_bonus_keys_exist_and_balance_real_6shard_suite() -> None:
+    """Every `SLOW_TEST_WEIGHT_BONUS` filename must exist in `tests/` and prevent Shard-0 piling."""
+    existing_names = {p.name for p in (REPO_ROOT / "tests").glob("test_*.py")}
+    missing_keys = sorted(set(SLOW_TEST_WEIGHT_BONUS) - existing_names)
+    assert not missing_keys, f"Stale/typoed SLOW_TEST_WEIGHT_BONUS entries: {missing_keys}"
+
+    real_files = sorted(
+        p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "tests").glob("test_*.py")
+    )
+    shards_6 = partition_pytest_files(real_files, 6, repo_root=REPO_ROOT)
+    assert len(shards_6) == 6
+    ear_shard = next(sh for sh in shards_6 if "tests/test_prepare_unseen_song_ear_verify.py" in sh)
+    assert ear_shard == ["tests/test_prepare_unseen_song_ear_verify.py"]
+
+    heavy_anchors = [
+        "tests/test_prepare_unseen_song_ear_verify.py",
+        "tests/test_sp1_runtime_freeze_registry_parity.py",
+        "tests/test_phase104_anchorfree_lineage_coherence.py",
+        "tests/test_phase591_safety_and_recipe.py",
+        "tests/test_phase101_mbr_lattice.py",
+        "tests/test_phase103_dedup_max_marginal.py",
+    ]
+    anchor_shards = {
+        next(idx for idx, sh in enumerate(shards_6) if target in sh) for target in heavy_anchors
+    }
+    assert len(anchor_shards) == 6
 
 
 def test_swarm_job_spec_validation_and_runner_manifest_loader(tmp_path: Path) -> None:

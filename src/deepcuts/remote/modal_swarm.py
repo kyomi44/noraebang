@@ -85,18 +85,23 @@ DEFAULT_LOCAL_CACHE_SOURCES: dict[str, tuple[str, ...]] = {
 
 # Known longer-running test modules weighted higher when balancing pytest shards.
 SLOW_TEST_WEIGHT_BONUS: dict[str, float] = {
-    "test_phase591_safety_and_recipe.py": 8.0,
-    "test_prepare_unseen_song_ear_verify.py": 6.0,
-    "test_phase104_anchorfree_lineage_coherence.py": 6.0,
-    "test_phase98_clean_evidence_viterbi.py": 6.0,
-    "test_phase99_connected_phrase_optimizer.py": 6.0,
-    "test_phase101_mbr_lattice.py": 5.0,
-    "test_phase103_dedup_max_marginal.py": 5.0,
-    "test_phase102_candidate_falsification.py": 4.5,
-    "test_singer_attribution.py": 5.0,
-    "test_preflight.py": 5.0,
-    "test_stem_router.py": 5.0,
-    "test_routine_fuzz.py": 5.0,
+    "test_prepare_unseen_song_ear_verify.py": 85.0,
+    "test_sp1_runtime_freeze_registry_parity.py": 18.0,
+    "test_phase104_anchorfree_lineage_coherence.py": 15.0,
+    "test_phase591_safety_and_recipe.py": 14.0,
+    "test_phase103_dedup_max_marginal.py": 13.0,
+    "test_phase101_mbr_lattice.py": 13.0,
+    "test_phase98_clean_evidence_viterbi.py": 8.0,
+    "test_singer_attribution_sidecar.py": 7.0,
+    "test_preflight_gate.py": 7.0,
+    "test_phase70_stem_router.py": 7.0,
+    "test_routine_fuzz_and_config_parity.py": 6.0,
+    "test_vocal_reconciler.py": 6.0,
+    "test_phase97_joint_span_seam_viterbi.py": 5.5,
+    "test_phase96_acoustic_stem_chooser.py": 5.5,
+    "test_phase971_audit_hardening.py": 5.0,
+    "test_phase102_candidate_falsification.py": 2.5,
+    "test_phase99_connected_phrase_optimizer.py": 2.5,
 }
 
 
@@ -525,6 +530,12 @@ def execute_pytest_shard_locally(
     env = os.environ.copy()
     env["DEEPCUTS_CLOUD_SWARM"] = "1"
     env["DEEPCUTS_BENCH_CACHE_DIR"] = str(bench_cache_root)
+    # Prevent 20-24-thread OpenBLAS/OMP spin-wait thrashing on 4-vCPU cgroup containers
+    env.setdefault("OPENBLAS_NUM_THREADS", "1")
+    env.setdefault("OMP_NUM_THREADS", "1")
+    env.setdefault("MKL_NUM_THREADS", "1")
+    env.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+    env.setdefault("NUMEXPR_NUM_THREADS", "1")
     py_paths = [str(workspace_root / "src"), str(workspace_root / "scripts")]
     if env.get("PYTHONPATH"):
         py_paths.append(env["PYTHONPATH"])
