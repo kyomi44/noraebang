@@ -93,6 +93,47 @@ _NONBASE_ENCODER_CLUSTERS: tuple[tuple[str, ...], ...] = (
     ("cold", "anc"),
 )
 
+_MAX_VALID_TS_S: float = 1_000_000.0
+
+
+def _is_valid_ts_sec(val: Any) -> bool:
+    """Return True iff `val` is a finite timestamp in `[-1e6, 1e6]` seconds (int64-ms safe)."""
+    if isinstance(val, bool) or val is None:
+        return False
+    try:
+        fv = float(val)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(fv) and (-_MAX_VALID_TS_S <= fv <= _MAX_VALID_TS_S)
+
+
+def _safe_mat_sec(A: dict[str, Any], fam: str, row: int, col: int) -> float | None:
+    """Safely read `A[fam][row, col]` in seconds, returning `None` on missing/ragged/extreme entries."""
+    if not isinstance(A, dict) or row < 0 or col < 0:
+        return None
+    mat = A.get(fam)
+    if not isinstance(mat, np.ndarray) or mat.ndim != 2:
+        return None
+    if row >= mat.shape[0] or col >= mat.shape[1]:
+        return None
+    v = mat[row, col]
+    return float(v) if _is_valid_ts_sec(v) else None
+
+
+def _safe_times_to_ms(arr: np.ndarray) -> np.ndarray:
+    """Convert candidate timestamps (seconds) to `int64` ms without `RuntimeWarning` or overflow."""
+    if len(arr) == 0:
+        return np.zeros(0, dtype=np.int64)
+    arr64 = np.asarray(arr, dtype=np.float64)
+    if bool(np.all(np.isfinite(arr64) & (np.abs(arr64) <= _MAX_VALID_TS_S))):
+        return np.rint(arr64 * 1000.0).astype(np.int64)
+    san = np.clip(
+        np.nan_to_num(arr64, nan=-1.0, posinf=_MAX_VALID_TS_S, neginf=-1.0),
+        -_MAX_VALID_TS_S,
+        _MAX_VALID_TS_S,
+    )
+    return np.rint(san * 1000.0).astype(np.int64)
+
 
 def compute_phase104_lineage_coherence_code_sha256(src_dir: Path | None = None) -> str:
     """Return transitive SHA-256 across `phase104_anchorfree_lineage_coherence.py` + 8 Phase 10.3 modules."""
@@ -477,54 +518,59 @@ def compute_same_line_nonbase_coherence_matrix(
 
     On anchor-free tracks (`not has_machine_anchors`), `("cold", "anc")` base clones within
     `(40ms, 60ms)` of `_BASE_FAMS` on both words are excluded from non-base vote counting.
+    Gracefully ignores missing, `None`, ragged/short, or non-physical (`|t| > 1e6s`) family entries.
     """
-    if len(s_ms) == 0 or len(ep_ms) == 0:
-        return np.zeros((len(s_ms), len(ep_ms)), dtype=np.float64)
+    ep_i64 = np.asarray(ep_ms, dtype=np.int64)
+    s_i64 = np.asarray(s_ms, dtype=np.int64)
+    if len(s_i64) == 0 or len(ep_i64) == 0 or pk < 0 or ck < 0 or not isinstance(A, dict):
+        return np.zeros((len(s_i64), len(ep_i64)), dtype=np.float64)
 
-    base_prev = [
-        (int(round(float(A[bf][pk, 0]) * 1000.0)), int(round(float(A[bf][pk, 1]) * 1000.0)))
-        for bf in _BASE_FAMS
-        if bf in A and math.isfinite(A[bf][pk, 0]) and math.isfinite(A[bf][pk, 1])
-    ]
-    base_curr = [
-        (int(round(float(A[bf][ck, 0]) * 1000.0)), int(round(float(A[bf][ck, 1]) * 1000.0)))
-        for bf in _BASE_FAMS
-        if bf in A and math.isfinite(A[bf][ck, 0]) and math.isfinite(A[bf][ck, 1])
-    ]
+    base_prev: list[tuple[int, int]] = []
+    base_curr: list[tuple[int, int]] = []
+    for bf in _BASE_FAMS:
+        bs_p = _safe_mat_sec(A, bf, pk, 0)
+        be_p = _safe_mat_sec(A, bf, pk, 1)
+        if bs_p is not None and be_p is not None:
+            base_prev.append((int(round(bs_p * 1000.0)), int(round(be_p * 1000.0))))
+        bs_c = _safe_mat_sec(A, bf, ck, 0)
+        be_c = _safe_mat_sec(A, bf, ck, 1)
+        if bs_c is not None and be_c is not None:
+            base_curr.append((int(round(bs_c * 1000.0)), int(round(be_c * 1000.0))))
 
     t_tol = max(10, int(tol_ms))
-    cl_votes = np.zeros((len(s_ms), len(ep_ms)), dtype=np.float64)
+    cl_votes = np.zeros((len(s_i64), len(ep_i64)), dtype=np.float64)
     for cl_fams in _NONBASE_ENCODER_CLUSTERS:
         is_ca = cl_fams == ("cold", "anc") and (not has_machine_anchors)
-        cl_hit = np.zeros((len(s_ms), len(ep_ms)), dtype=bool)
+        cl_hit = np.zeros((len(s_i64), len(ep_i64)), dtype=bool)
         for fam in cl_fams:
-            if fam not in A:
-                continue
-            fe_p, fs_c = float(A[fam][pk, 1]), float(A[fam][ck, 0])
-            if not (math.isfinite(fe_p) and math.isfinite(fs_c)):
+            fe_p = _safe_mat_sec(A, fam, pk, 1)
+            fs_c = _safe_mat_sec(A, fam, ck, 0)
+            if fe_p is None or fs_c is None:
                 continue
             fep_ms = int(round(fe_p * 1000.0))
             fsc_ms = int(round(fs_c * 1000.0))
             if is_ca:
-                fs_p = float(A[fam][pk, 0])
-                fe_c = float(A[fam][ck, 1])
-                dup_p = math.isfinite(fs_p) and any(
+                fs_p = _safe_mat_sec(A, fam, pk, 0)
+                fe_c = _safe_mat_sec(A, fam, ck, 1)
+                dup_p = fs_p is not None and any(
                     abs(int(round(fs_p * 1000.0)) - bs) <= 40 and abs(fep_ms - be) <= 60
                     for bs, be in base_prev
                 )
-                dup_c = math.isfinite(fe_c) and any(
+                dup_c = fe_c is not None and any(
                     abs(fsc_ms - bs) <= 40 and abs(int(round(fe_c * 1000.0)) - be) <= 60
                     for bs, be in base_curr
                 )
                 if dup_p and dup_c:
                     continue
-            cl_hit |= (np.abs(s_ms[:, None] - fsc_ms) <= t_tol) & (
-                np.abs(ep_ms[None, :] - fep_ms) <= t_tol
+            cl_hit |= (np.abs(s_i64[:, None] - fsc_ms) <= t_tol) & (
+                np.abs(ep_i64[None, :] - fep_ms) <= t_tol
             )
         cl_votes += cl_hit.astype(np.float64)
 
-    departs_corrob = (np.abs(s_ms[:, None] - scor_curr_ms) > 25) | (
-        np.abs(ep_ms[None, :] - ecor_prev_ms) > 25
+    ec_prev = int(np.clip(int(ecor_prev_ms), -1_000_000_000, 1_000_000_000))
+    sc_curr = int(np.clip(int(scor_curr_ms), -1_000_000_000, 1_000_000_000))
+    departs_corrob = (np.abs(s_i64[:, None] - sc_curr) > 25) | (
+        np.abs(ep_i64[None, :] - ec_prev) > 25
     )
     return np.where(departs_corrob, 0.5 * np.minimum(2.0, cl_votes), 0.0)
 
@@ -631,6 +677,7 @@ def decode_phase104_lineage_coherence_viterbi(
         & np.isfinite(b[:, 1])
         & (b[:, 1] > b[:, 0])
         & (b[:, 0] >= 0.0)
+        & (b[:, 1] <= _MAX_VALID_TS_S)
     )
     out = b.copy()
     arr_621a = rec_abs.get("lines_621a_arr")
@@ -656,28 +703,54 @@ def decode_phase104_lineage_coherence_viterbi(
 
     span_u_by_k: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
     sp_sl = ss_rec.get("span_slices", [0])
-    for idx_m, meta_row in enumerate(ss_rec.get("span_meta", [])):
-        k_w, _ms, _me, ii_f, jj_f = meta_row
-        a0, a1 = int(sp_sl[idx_m]), int(sp_sl[idx_m + 1])
-        span_u_by_k[k_w] = (ii_f, jj_f, ss_preds["sp_g"][a0:a1], ss_preds["sp_h"][a0:a1])
+    sp_g_all = ss_preds.get("sp_g")
+    sp_h_all = ss_preds.get("sp_h")
+    if sp_g_all is not None and sp_h_all is not None:
+        n_sp_g = len(sp_g_all)
+        n_sp_h = len(sp_h_all)
+        for idx_m, meta_row in enumerate(ss_rec.get("span_meta", [])):
+            if idx_m + 1 >= len(sp_sl):
+                break
+            k_w, _ms, _me, ii_f, jj_f = meta_row
+            a0, a1 = int(sp_sl[idx_m]), int(sp_sl[idx_m + 1])
+            if 0 <= a0 <= a1 <= min(n_sp_g, n_sp_h) and (a1 - a0) == len(ii_f):
+                span_u_by_k[k_w] = (ii_f, jj_f, sp_g_all[a0:a1], sp_h_all[a0:a1])
 
+    seam_meta_rows = ss_rec.get("seam_meta", [])
+    has_any_seam_meta = bool(seam_meta_rows)
     seam_u_by_lp: dict[
         tuple[int, int],
         tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray],
     ] = {}
     sm_sl = ss_rec.get("seam_slices", [0])
-    for idx_m, meta_row in enumerate(ss_rec.get("seam_meta", [])):
+    sm_g_all = ss_preds.get("sm_g")
+    sm_h_all = ss_preds.get("sm_h")
+    for idx_m, meta_row in enumerate(seam_meta_rows):
+        if idx_m + 1 >= len(sm_sl):
+            break
         if len(meta_row) >= 10:
             lid, pos, _pk, _ck, _msc, _mep, ii_sf, pp_ef, voc_unc, corrob_vo_h = meta_row[:10]
         else:
             lid, pos, _pk, _ck, _msc, _mep, ii_sf, pp_ef, voc_unc = meta_row
             corrob_vo_h = np.zeros_like(voc_unc)
         a0, a1 = int(sm_sl[idx_m]), int(sm_sl[idx_m + 1])
+        m_len = len(ii_sf)
+        if (
+            sm_g_all is not None
+            and sm_h_all is not None
+            and 0 <= a0 <= a1 <= min(len(sm_g_all), len(sm_h_all))
+            and (a1 - a0) == m_len
+        ):
+            sm_g_slice = sm_g_all[a0:a1]
+            sm_h_slice = sm_h_all[a0:a1]
+        else:
+            sm_g_slice = np.zeros(m_len, dtype=np.float32)
+            sm_h_slice = np.zeros(m_len, dtype=np.float32)
         seam_u_by_lp[(lid, pos)] = (
             ii_sf,
             pp_ef,
-            ss_preds["sm_g"][a0:a1],
-            ss_preds["sm_h"][a0:a1],
+            sm_g_slice,
+            sm_h_slice,
             voc_unc,
             corrob_vo_h,
         )
@@ -687,15 +760,15 @@ def decode_phase104_lineage_coherence_viterbi(
         if not lane_words:
             continue
         m_lw = len(lane_words)
-        s_ms_list = [np.rint(ts[Si[k]] * 1000.0).astype(np.int64) for k in lane_words]
-        e_ms_list = [np.rint(te[Ei[k]] * 1000.0).astype(np.int64) for k in lane_words]
+        s_ms_list = [_safe_times_to_ms(ts[Si[k]]) for k in lane_words]
+        e_ms_list = [_safe_times_to_ms(te[Ei[k]]) for k in lane_words]
         bs_ms = np.array([int(round(float(b[k, 0]) * 1000.0)) for k in lane_words], dtype=np.int64)
         be_ms = np.array([int(round(float(b[k, 1]) * 1000.0)) for k in lane_words], dtype=np.int64)
         subms_base = [bool(be_ms[p] <= bs_ms[p]) for p in range(m_lw)]
         scor_ms = np.array(
             [
                 int(round(float(s_corrob[k]) * 1000.0))
-                if (s_corrob is not None and math.isfinite(float(s_corrob[k])))
+                if (s_corrob is not None and k < len(s_corrob) and _is_valid_ts_sec(s_corrob[k]))
                 else int(bs_ms[idx_p])
                 for idx_p, k in enumerate(lane_words)
             ],
@@ -704,7 +777,7 @@ def decode_phase104_lineage_coherence_viterbi(
         ecor_ms = np.array(
             [
                 int(round(float(e_corrob[k]) * 1000.0))
-                if (e_corrob is not None and math.isfinite(float(e_corrob[k])))
+                if (e_corrob is not None and k < len(e_corrob) and _is_valid_ts_sec(e_corrob[k]))
                 else int(be_ms[idx_p])
                 for idx_p, k in enumerate(lane_words)
             ],
@@ -740,7 +813,7 @@ def decode_phase104_lineage_coherence_viterbi(
 
             sp_g_mat = np.zeros((ms, me), dtype=np.float64)
             sp_h_mat = np.zeros((ms, me), dtype=np.float64)
-            has_span = k in span_u_by_k and len(ss_preds.get("sp_g", ())) > 0
+            has_span = k in span_u_by_k
             if has_span:
                 ii_f, jj_f, spg, sph = span_u_by_k[k]
                 sp_g_mat[ii_f, jj_f] = np.clip(
@@ -788,15 +861,21 @@ def decode_phase104_lineage_coherence_viterbi(
                     0.0, np.nan_to_num(e_ph_ab[Ei[k]].astype(np.float64), nan=0.0) - 1.0
                 )
 
-            if has_full_abs_cols and arr_621a is not None:
-                if math.isfinite(float(arr_621a[k, 0])):
+            if (
+                has_full_abs_cols
+                and isinstance(arr_621a, np.ndarray)
+                and arr_621a.ndim == 2
+                and k < arr_621a.shape[0]
+                and arr_621a.shape[1] >= 2
+            ):
+                if _is_valid_ts_sec(arr_621a[k, 0]):
                     s621_k = int(round(float(arr_621a[k, 0]) * 1000.0))
                     ds621 = np.abs(s_ms - s621_k).astype(np.float64) / 1000.0
                     nb_frac_s = xs_abs[Si[k], P101_COL_START_NB_V10_FRAC].astype(np.float64)
                     in_base_sv = xs_abs[Si[k], P101_COL_START_IN_BASE].astype(np.float64)
                     uncor_s = ((nb_frac_s < 0.20) & (in_base_sv < 0.5)).astype(np.float64)
                     sev_s_pen = sev_s_pen + uncor_s * 0.40 * np.maximum(0.0, ds621 - 1.00)
-                if math.isfinite(float(arr_621a[k, 1])):
+                if _is_valid_ts_sec(arr_621a[k, 1]):
                     e621_k = int(round(float(arr_621a[k, 1]) * 1000.0))
                     de621 = np.abs(e_ms - e621_k).astype(np.float64) / 1000.0
                     nb_frac_e = xe_abs[Ei[k], P101_COL_END_NB_VE16_FRAC].astype(np.float64)
@@ -841,6 +920,9 @@ def decode_phase104_lineage_coherence_viterbi(
             if idx_pos > 0:
                 prev_k = lane_words[idx_pos - 1]
                 same_line_edge = int(lines_arr[prev_k]) == int(lines_arr[k])
+                # Single-lane non-base aligners only form a direct word-to-word seam when
+                # `prev_k` and `k` are contiguous words in the line (`k - prev_k == 1`).
+                contiguous_same_line_edge = same_line_edge and (k - prev_k == 1)
                 ep_ms = e_ms_list[idx_pos - 1]
                 b_prev_e = be_ms[idx_pos - 1]
                 b_curr_s = bs_ms[idx_pos]
@@ -850,7 +932,7 @@ def decode_phase104_lineage_coherence_viterbi(
                 )
                 ok_edge = (ep_ms[None, :] <= s_ms[:, None]) | non_enlarging_ov
 
-                if same_line_edge and eff_eta_coh > 0.0 and A is not None:
+                if contiguous_same_line_edge and eff_eta_coh > 0.0 and A is not None:
                     coh_mat = compute_same_line_nonbase_coherence_matrix(
                         A,
                         prev_k,
@@ -863,14 +945,27 @@ def decode_phase104_lineage_coherence_viterbi(
                         tol_ms=coh_tol_ms,
                     )
                     coh_bonus_by_pos[idx_pos] = coh_mat
-                    if out_diag is not None and bool(np.any(coh_mat > 0.0)):
-                        out_diag["coherent_nonbase_seams_scored"] = (
-                            int(out_diag["coherent_nonbase_seams_scored"]) + 1
-                        )
+                    if out_diag is not None:
+                        if (lane_id, idx_pos) in seam_u_by_lp:
+                            ii_c, pp_c, _smg_c, _smh_c, _vu_c, cvo_c = seam_u_by_lp[
+                                (lane_id, idx_pos)
+                            ]
+                            cvo_ok = np.nan_to_num(cvo_c.astype(np.float64), nan=0.0) <= 1e-4
+                            scored_any = bool(
+                                np.any((coh_mat[ii_c, pp_c] > 0.0) & cvo_ok & ok_edge[ii_c, pp_c])
+                            )
+                        elif not has_any_seam_meta:
+                            scored_any = bool(np.any((coh_mat > 0.0) & ok_edge))
+                        else:
+                            scored_any = False
+                        if scored_any:
+                            out_diag["coherent_nonbase_seams_scored"] = (
+                                int(out_diag["coherent_nonbase_seams_scored"]) + 1
+                            )
 
                 if eta > 0.0:
                     psi_mat = np.zeros((len(s_ms), len(ep_ms)), dtype=np.float64)
-                    if (lane_id, idx_pos) in seam_u_by_lp and len(ss_preds.get("sm_g", ())) > 0:
+                    if (lane_id, idx_pos) in seam_u_by_lp:
                         ii_sf, pp_ef, smg, smh, voc_unc, corrob_vo_h = seam_u_by_lp[
                             (lane_id, idx_pos)
                         ]
@@ -896,39 +991,43 @@ def decode_phase104_lineage_coherence_viterbi(
                         if kappa_corrob_vo > 0.0:
                             val_fb = val_fb - float(kappa_corrob_vo) * cvo64
                         psi_mat[ii_sf, pp_ef] = np.clip(val_fb, -500.0, 50.0)
-                    elif tau_vocable_bonus > 0.0 and is_voc is not None and bool(is_voc[k]):
-                        d_cor_s = (
-                            np.abs(s_ms[:, None] - scor_ms[idx_pos]).astype(np.float64) / 1000.0
-                        )
-                        if not bool(is_voc[prev_k]):
-                            exempt = (
-                                (s_ms[:, None] > scor_ms[idx_pos] + 15)
-                                & (s_ms[:, None] <= scor_ms[idx_pos] + 900)
-                                & (ep_ms[None, :] >= s_ms[:, None] - 65)
+                    else:
+                        if not has_any_seam_meta and idx_pos in coh_bonus_by_pos:
+                            psi_mat = psi_mat + eff_eta_coh * coh_bonus_by_pos[idx_pos]
+                        if tau_vocable_bonus > 0.0 and is_voc is not None and bool(is_voc[k]):
+                            d_cor_s = (
+                                np.abs(s_ms[:, None] - scor_ms[idx_pos]).astype(np.float64) / 1000.0
                             )
-                            base_unc = (d_cor_s >= 0.020) & (~exempt)
-                            inv_s = (
-                                np.maximum(
-                                    0,
-                                    min(int(scor_ms[idx_pos]), int(ecor_ms[idx_pos - 1]))
-                                    - s_ms[:, None],
-                                ).astype(np.float64)
-                                / 1000.0
-                            )
-                            voc_pen = base_unc.astype(np.float64) * (
-                                1.0
-                                + 6.0 * np.where(inv_s > 0.12, inv_s, 0.0)
-                                + 1.5 * np.maximum(0.0, d_cor_s - 0.35)
-                            )
-                        else:
-                            micro_cov = (d_cor_s <= 0.160) & (ep_ms[None, :] >= s_ms[:, None] - 65)
-                            base_unc = (d_cor_s >= 0.020) & (~micro_cov)
-                            voc_pen = base_unc.astype(np.float64) * (
-                                1.0 + 2.5 * np.maximum(0.0, d_cor_s - 0.160)
-                            )
-                        psi_mat = np.clip(
-                            psi_mat - float(tau_vocable_bonus) * voc_pen, -500.0, 50.0
-                        )
+                            if not bool(is_voc[prev_k]):
+                                exempt = (
+                                    (s_ms[:, None] > scor_ms[idx_pos] + 15)
+                                    & (s_ms[:, None] <= scor_ms[idx_pos] + 900)
+                                    & (ep_ms[None, :] >= s_ms[:, None] - 65)
+                                )
+                                base_unc = (d_cor_s >= 0.020) & (~exempt)
+                                inv_s = (
+                                    np.maximum(
+                                        0,
+                                        min(int(scor_ms[idx_pos]), int(ecor_ms[idx_pos - 1]))
+                                        - s_ms[:, None],
+                                    ).astype(np.float64)
+                                    / 1000.0
+                                )
+                                voc_pen = base_unc.astype(np.float64) * (
+                                    1.0
+                                    + 6.0 * np.where(inv_s > 0.12, inv_s, 0.0)
+                                    + 1.5 * np.maximum(0.0, d_cor_s - 0.35)
+                                )
+                            else:
+                                micro_cov = (d_cor_s <= 0.160) & (
+                                    ep_ms[None, :] >= s_ms[:, None] - 65
+                                )
+                                base_unc = (d_cor_s >= 0.020) & (~micro_cov)
+                                voc_pen = base_unc.astype(np.float64) * (
+                                    1.0 + 2.5 * np.maximum(0.0, d_cor_s - 0.160)
+                                )
+                            psi_mat = psi_mat - float(tau_vocable_bonus) * voc_pen
+                        psi_mat = np.clip(psi_mat, -500.0, 50.0)
                     Psi_mm_jp_ic_list.append(np.where(ok_edge, psi_mat, -np.inf).T)
             else:
                 ok_edge = np.zeros((0, 0), dtype=bool)
@@ -1063,7 +1162,7 @@ def decode_phase104_lineage_coherence_viterbi(
                 ok = wp["ok_edge"]
                 sm_bonus = np.zeros((len(s_ms), len(ep_ms)), dtype=np.float64)
                 seam_learned_scale = (1.0 - eta) if mm_fb_ok else 1.0
-                if (lane_id, idx_pos) in seam_u_by_lp and len(ss_preds.get("sm_g", ())) > 0:
+                if (lane_id, idx_pos) in seam_u_by_lp:
                     ii_sf, pp_ef, smg, smh, voc_unc, corrob_vo_h = seam_u_by_lp[(lane_id, idx_pos)]
                     smg64 = np.nan_to_num(smg.astype(np.float64), nan=0.0)
                     smh64 = np.nan_to_num(smh.astype(np.float64), nan=0.0)
@@ -1088,36 +1187,43 @@ def decode_phase104_lineage_coherence_viterbi(
                     if kappa_corrob_vo > 0.0:
                         val_sm = val_sm - float(kappa_corrob_vo) * cvo64
                     sm_bonus[ii_sf, pp_ef] = val_sm
-                elif tau_vocable_bonus > 0.0 and is_voc is not None and bool(is_voc[k]):
-                    prev_k = lane_words[idx_pos - 1]
-                    d_cor_s = np.abs(s_ms[:, None] - scor_ms[idx_pos]).astype(np.float64) / 1000.0
-                    if not bool(is_voc[prev_k]):
-                        exempt = (
-                            (s_ms[:, None] > scor_ms[idx_pos] + 15)
-                            & (s_ms[:, None] <= scor_ms[idx_pos] + 900)
-                            & (ep_ms[None, :] >= s_ms[:, None] - 65)
+                else:
+                    if not has_any_seam_meta and idx_pos in coh_bonus_by_pos:
+                        sm_bonus = (
+                            sm_bonus + seam_learned_scale * eff_eta_coh * coh_bonus_by_pos[idx_pos]
                         )
-                        base_unc = (d_cor_s >= 0.020) & (~exempt)
-                        inv_s = (
-                            np.maximum(
-                                0,
-                                min(int(scor_ms[idx_pos]), int(ecor_ms[idx_pos - 1]))
-                                - s_ms[:, None],
-                            ).astype(np.float64)
-                            / 1000.0
+                    if tau_vocable_bonus > 0.0 and is_voc is not None and bool(is_voc[k]):
+                        prev_k = lane_words[idx_pos - 1]
+                        d_cor_s = (
+                            np.abs(s_ms[:, None] - scor_ms[idx_pos]).astype(np.float64) / 1000.0
                         )
-                        voc_pen = base_unc.astype(np.float64) * (
-                            1.0
-                            + 6.0 * np.where(inv_s > 0.12, inv_s, 0.0)
-                            + 1.5 * np.maximum(0.0, d_cor_s - 0.35)
-                        )
-                    else:
-                        micro_cov = (d_cor_s <= 0.160) & (ep_ms[None, :] >= s_ms[:, None] - 65)
-                        base_unc = (d_cor_s >= 0.020) & (~micro_cov)
-                        voc_pen = base_unc.astype(np.float64) * (
-                            1.0 + 2.5 * np.maximum(0.0, d_cor_s - 0.160)
-                        )
-                    sm_bonus = sm_bonus - float(tau_vocable_bonus) * voc_pen
+                        if not bool(is_voc[prev_k]):
+                            exempt = (
+                                (s_ms[:, None] > scor_ms[idx_pos] + 15)
+                                & (s_ms[:, None] <= scor_ms[idx_pos] + 900)
+                                & (ep_ms[None, :] >= s_ms[:, None] - 65)
+                            )
+                            base_unc = (d_cor_s >= 0.020) & (~exempt)
+                            inv_s = (
+                                np.maximum(
+                                    0,
+                                    min(int(scor_ms[idx_pos]), int(ecor_ms[idx_pos - 1]))
+                                    - s_ms[:, None],
+                                ).astype(np.float64)
+                                / 1000.0
+                            )
+                            voc_pen = base_unc.astype(np.float64) * (
+                                1.0
+                                + 6.0 * np.where(inv_s > 0.12, inv_s, 0.0)
+                                + 1.5 * np.maximum(0.0, d_cor_s - 0.35)
+                            )
+                        else:
+                            micro_cov = (d_cor_s <= 0.160) & (ep_ms[None, :] >= s_ms[:, None] - 65)
+                            base_unc = (d_cor_s >= 0.020) & (~micro_cov)
+                            voc_pen = base_unc.astype(np.float64) * (
+                                1.0 + 2.5 * np.maximum(0.0, d_cor_s - 0.160)
+                            )
+                        sm_bonus = sm_bonus - float(tau_vocable_bonus) * voc_pen
 
                 q = np.where(ok, V[None, :] + sm_bonus, -np.inf)
                 a = q.argmax(axis=1).astype(np.int32)

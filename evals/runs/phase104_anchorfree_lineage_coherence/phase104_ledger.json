@@ -23,8 +23,8 @@
   },
   "scoring_mask_sha256_int17": "5cac6ded2588a786f9a70b9d3844d968b8ba8a9769dcb1be7a12bba49b7162fe",
   "scoring_mask_sha256_jam20": "b7040b420c97f6b15bd24654b815d51f11f96da533575bfe959afa9fd833c2ca",
-  "phase104_code_sha256": "41c4ea7977bcd952557ed95ddaa4d0d6d7b832db4c2275e1f7a73de1782ea591",
-  "frozen_bundle_sha256": "90f3ebc376b444d56473cf523abe18a52a2b1a70e49bd7bd0d9dbe6ee59de17e",
+  "phase104_code_sha256": "c6950768ed024830e7eccadd0cf4f6e68759e5e8cc1df7c607a76bc80f63c2b0",
+  "frozen_bundle_sha256": "0a3a9af93b319c86347d688464add9475bbe2ab59e74948d0b1f6c832dadf75c",
   "selected_all_int17_operating_point": "r2_mbr25_p98cal",
   "abstain_folds_out_of_14": 0,
   "selected_operating_point_by_fold": {
@@ -230,7 +230,7 @@
       "zero_correction_songs_all37": 0,
       "matched_zero_timing_songs_int17": 1,
       "promotion_clauses_passed": "6 / 8",
-      "diagnosis": "Improved Jam-20 912->906 (+107/-4) and noStem 567->564, but firing un-anchored 'cold' on anchored Dean Blunt - 1 regressed 15->18 (c4 failed); fixed by gating eff_eta_coh=0 on has_machine_anchors=True."
+      "diagnosis": "Improved Jam-20 912->906 (+107/-4) and noStem 567->564, but counting non-deduped cold base-clone votes on anchor-free Dean Blunt - 1 regressed 15->18 (c4 failed); fixed by deduplicating (cold, anc) base clones and gating eff_eta_coh=0 on has_machine_anchors=True."
     },
     "H_line_v1_coarse_iso18_post_revert": {
       "selected_all_int17_op": "r2_mbr25_bal",
@@ -542,6 +542,41 @@
       "matched_zero_timing_songs_int17": 1,
       "promotion_clauses_passed": "4 / 8",
       "diagnosis": "Reached 890 Jam-20 words (+129 fixed lines, All-37=1465), but broke 13 Jam-20 lines and regressed Int-17 571->575."
+    },
+    "H_line_2cl_strict_w1_zero_e14_t25": {
+      "selected_all_int17_op": "r2_mbr25_bal",
+      "all_int17_inner_oof_corr_words": 592,
+      "all_int17_inner_oof_anchor_free_corr_words": 115,
+      "int17_corr_words": 570,
+      "int17_pure_timing_words": 354,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_lines_fixed_broken_vs_621a": [
+        34,
+        26
+      ],
+      "max_single_int17_song_reg_vs_p0": 2,
+      "nostem_corr_words": 567,
+      "jam20_corr_words": 904,
+      "jam20_new_sev_vs_621a": [
+        0,
+        2
+      ],
+      "jam20_lines_fixed_broken_vs_621a": [
+        108,
+        4
+      ],
+      "all37_corr_words": 1474,
+      "zero_correction_songs_all37": 0,
+      "matched_zero_timing_songs_int17": 1,
+      "promotion_clauses_passed": "7 / 8",
+      "diagnosis": "Zeroing single-cluster votes (w_one_vote=0.0, requiring >=2 non-base encoder lineages) reached Int-17=570, Jam-20=904 (+108/-4), All-37=1,474, but trailed afcoh14 on strict all_int17 inner-OOF (592 vs 591) and retained the 4th H1_pure_dedup broken line on Jam-20 (7/8 clauses)."
     }
   },
   "promotion_gate_evaluation": {
@@ -603,14 +638,19 @@
       }
     },
     "cert4_e2e_heldout_artist_perturbation": {
-      "held_out_artist": "ear",
+      "held_out_artist": "sweet trip",
       "held_out_songs": [
-        "ear - Real Life",
-        "ear - The Most Dear and The Future"
+        "Sweet Trip - Dsco",
+        "Sweet Trip - Milk (2021 Remaster)"
       ],
+      "held_out_has_machine_anchors": [
+        false,
+        false
+      ],
+      "held_out_coherent_nonbase_seams_scored": 286,
       "shift_s": 1.21,
       "max_heldout_decoded_timestamp_diff_s": 0.0,
-      "positive_train_perturbation_max_timestamp_diff_s": 0.6
+      "positive_train_perturbation_max_timestamp_diff_s": 1.41
     },
     "cert5_runtime_warning_overlap_and_max_marginal_constancy": {
       "passed": true,
@@ -4448,5 +4488,5 @@
       0
     ]
   },
-  "elapsed_seconds": 1690.75
+  "elapsed_seconds": 1930.05
 }

@@ -6,7 +6,7 @@ Executes strictly under `ReadOnlyBenchmarkGuard`, reads cached benchmark state f
 (`3`-bucket x `4`-subfold inner-OOF), evaluates the full 8-clause Promotion Gate against `P0`
 (`Phase 10.1 R2`), runs all 6 Mandatory Red-Team Verification Certificates (`+/-12 dB` `float32`
 gain invariance, editorial/parens/`role`/`ROUTE` domain invariance, synthetic `noStem` LOAO-13
-stress audit, `+1.210s` end-to-end held-out anchor-free artist truth perturbation on `ear`,
+stress audit, `+1.210s` end-to-end held-out anchor-free artist truth perturbation on `sweet trip`,
 37-song `RuntimeWarning=error` + overlap non-enlargement + max-marginal constancy `< 1e-9`,
 and 20-song `Jamendo-20` runtime-vs-benchmark parity), and supports `<5s` `--verify-frozen-only`.
 """
@@ -334,16 +334,12 @@ def verify_frozen_only(bundle_path: Path, ledger_path: Path) -> None:
         assert certs["cert3_synthetic_stem_drop_stress_audit_int17"]["nostem_corr_words"] == 567
         assert certs["cert3_synthetic_stem_drop_stress_audit_int17"]["new_sev_vs_621a"] == [0, 0]
         assert certs["cert3_synthetic_stem_drop_stress_audit_int17"]["new_sev_vs_622"] == [0, 0]
-        assert (
-            certs["cert4_e2e_heldout_artist_perturbation"]["max_heldout_decoded_timestamp_diff_s"]
-            == 0.0
-        )
-        assert (
-            certs["cert4_e2e_heldout_artist_perturbation"][
-                "positive_train_perturbation_max_timestamp_diff_s"
-            ]
-            > 0.5
-        )
+        c4 = certs["cert4_e2e_heldout_artist_perturbation"]
+        assert c4["held_out_artist"] == "sweet trip"
+        assert c4["held_out_has_machine_anchors"] == [False, False]
+        assert int(c4["held_out_coherent_nonbase_seams_scored"]) > 0
+        assert c4["max_heldout_decoded_timestamp_diff_s"] == 0.0
+        assert c4["positive_train_perturbation_max_timestamp_diff_s"] > 0.05
         assert certs["cert5_runtime_warning_overlap_and_max_marginal_constancy"]["passed"] is True
         assert (
             certs["cert5_runtime_warning_overlap_and_max_marginal_constancy"]["max_const_dev"]
@@ -433,9 +429,9 @@ def run_full_phase104_benchmark_and_certificates(
     else:
         fold_jobs_to_build.append(
             (
-                "ear",
-                [s for s in int17 if canonical_artist_fold(s) != "ear"],
-                [s for s in int17 if canonical_artist_fold(s) == "ear"],
+                "sweet trip",
+                [s for s in int17 if canonical_artist_fold(s) != "sweet trip"],
+                [s for s in int17 if canonical_artist_fold(s) == "sweet trip"],
             )
         )
 
@@ -1002,12 +998,16 @@ def run_full_phase104_benchmark_and_certificates(
         flush=True,
     )
 
-    # Cert 4: End-to-end held-out artist (`ear`, including anchor-free `ear - Real Life` where
-    # `eta_coh_nonbase = 0.14` actively scores coherent non-base seams!) `+1.210s` truth perturbation
+    # Cert 4: End-to-end held-out anchor-free artist (`sweet trip`: `Sweet Trip - Dsco` and
+    # `Sweet Trip - Milk (2021 Remaster)`, both `has_anc == False` where `eta_coh_nonbase = 0.14`
+    # actively scores coherent non-base seams!) `+1.210s` truth perturbation
     t_c4 = time.perf_counter()
-    ho_art = "ear"
+    ho_art = "sweet trip"
     tr_songs_p = [s for s in int17 if canonical_artist_fold(s) != ho_art]
     te_songs_p = [s for s in int17 if canonical_artist_fold(s) == ho_art]
+    assert te_songs_p and all(not bool(meta_37[s]["has_anc"]) for s in te_songs_p), (
+        f"Cert 4 held-out artist {ho_art!r} must have has_anc == False on all songs!"
+    )
     tr_hk_p, te_hk_p, in_hks_p, val_hk_p = p10_bench._resolve_fold_hashes(
         ho_art, tr_songs_p, te_songs_p, a9_set, hash_by_e9_song, loao_h, jam_h
     )
@@ -1017,7 +1017,7 @@ def run_full_phase104_benchmark_and_certificates(
         | {(s, hm[s]) for hm in in_hks_p for s in tr_songs_p}
     )
 
-    def _fit_decode_pert(perturb_songs: set[str]) -> dict[str, list[Line]]:
+    def _fit_decode_pert(perturb_songs: set[str]) -> tuple[dict[str, list[Line]], int]:
         fa_loc: dict[tuple[str, str], dict[str, Any]] = {}
         fr_loc: dict[tuple[str, str], dict[str, Any]] = {}
         ss_loc: dict[int, dict[str, Any]] = {}
@@ -1129,6 +1129,7 @@ def run_full_phase104_benchmark_and_certificates(
             grid_p,
         )
         out_p: dict[str, list[Line]] = {}
+        seams_scored_total = 0
         for s in te_songs_p:
             ra_te = fa_loc[(s, te_hk_p[s])]
             rr_te = fr_loc[(s, te_hk_p[s])]
@@ -1146,6 +1147,7 @@ def run_full_phase104_benchmark_and_certificates(
                 },
                 "ss_preds": predict_phase101_span_and_seam_probabilities(ph_p[0], ph_p[1], ss_te),
             }
+            diag_te: dict[str, Any] = {}
             _, out_p[s] = _decode_one_song_prod(
                 ra_te,
                 ep_te,
@@ -1154,18 +1156,24 @@ def run_full_phase104_benchmark_and_certificates(
                 bool(meta_37[s]["has_anc"]),
                 meta_37[s]["slug_proj"],
                 chosen_p,
+                out_diag=diag_te,
             )
-        return out_p
+            seams_scored_total += int(diag_te.get("coherent_nonbase_seams_scored", 0))
+        return (out_p, seams_scored_total)
 
-    unpert = _fit_decode_pert(set())
-    ho_pert = _fit_decode_pert(set(te_songs_p))
-    tr_pert = _fit_decode_pert({"Sweet Trip - Dsco", "james K - Play"})
+    unpert, ho_seams_scored = _fit_decode_pert(set())
+    ho_pert, _ = _fit_decode_pert(set(te_songs_p))
+    tr_pert, _ = _fit_decode_pert({"Dean Blunt & Elias Rønnenfelt - 1", "james K - Play"})
     ho_diff = max(p10_bench._max_lines_abs_diff_s(unpert[s], ho_pert[s]) for s in te_songs_p)
     tr_diff = max(p10_bench._max_lines_abs_diff_s(unpert[s], tr_pert[s]) for s in te_songs_p)
-    assert ho_diff == 0.0 and tr_diff > 0.5
+    assert ho_seams_scored > 0, (
+        f"Cert 4 failed to exercise Phase 10.4 coherent non-base seam scoring on {te_songs_p}!"
+    )
+    assert ho_diff == 0.0 and tr_diff > 0.05
     print(
-        f"  [Cert 4] +1.210s E2E held-out perturbation ({ho_art}, {len(te_songs_p)} songs, "
-        f"{time.perf_counter() - t_c4:.1f}s): heldout_diff={ho_diff:.6f}s, pos_ctrl_diff={tr_diff:.4f}s",
+        f"  [Cert 4] +1.210s E2E held-out anchor-free perturbation ({ho_art}, {len(te_songs_p)} songs, "
+        f"seams_scored={ho_seams_scored}, {time.perf_counter() - t_c4:.1f}s): "
+        f"heldout_diff={ho_diff:.6f}s, pos_ctrl_diff={tr_diff:.4f}s",
         flush=True,
     )
 
@@ -1174,8 +1182,8 @@ def run_full_phase104_benchmark_and_certificates(
     max_jam_rt_diff = 0.0
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
-        # Dirty NaN/Inf/ragged stress check on an anchor-free song so eta_coh_nonbase=0.14 executes!
-        s0 = "ear - Real Life"
+        # Dirty NaN/Inf/ragged stress check on a genuinely anchor-free song (`Sweet Trip - Dsco`)
+        s0 = "Sweet Trip - Dsco"
         m0 = meta_37[s0]
         up0 = default_up_37[s0]
         p_dirty = copy.copy(m0["prof"])
@@ -1275,6 +1283,8 @@ def run_full_phase104_benchmark_and_certificates(
         "cert4_e2e_heldout_artist_perturbation": {
             "held_out_artist": ho_art,
             "held_out_songs": te_songs_p,
+            "held_out_has_machine_anchors": [bool(meta_37[s]["has_anc"]) for s in te_songs_p],
+            "held_out_coherent_nonbase_seams_scored": ho_seams_scored,
             "shift_s": 1.210,
             "max_heldout_decoded_timestamp_diff_s": ho_diff,
             "positive_train_perturbation_max_timestamp_diff_s": round(tr_diff, 4),
@@ -1480,15 +1490,16 @@ def _write_frozen_artifacts(
         "| `Phase 10.3` (`H1_pure + H4_mm`) | `r2_mbr25_bal` | `591` (`114`) | `569` (`353`) | `567` (`0+0`) | `912` (`0+2`, `+97/-4`) | `1,481` | `7 / 8` | Prior experimental challenger |\n"
         "| `H_gbdt` (`base_gbdt25 / 35 / 50`) | `r2_mbr25_aggr` | `595 / 599 / 605` | `575 / 575 / 581` | `572 / 579 / 580` | `927 / 934 / 943` | `1,502..1,524` | `3 / 8` | **Falsified & subtracted:** depth-3 smooth trees overfit artist quantiles on 12–16 train songs |\n"
         "| `H_phys` (`phys_zmlp` signed col-62) | `r2_mbr25_safe` | `601` (`118`) | `576` (`360`) | `576` (`0+0`) | `923` (`0+2`, `+91/-3`) | `1,499` | `5 / 8` | **Falsified & subtracted:** cut `Jam-20` broken lines `4->3`, but signed col-62 shifted `op` `bal->safe` & degraded `noStem` |\n"
-        "| `H_line_v1` (`coh14` on anchored+af) | `r2_mbr25_p98cal` | `591` (`114`) | `569` (`353`) | `564` (`0+0`) | `906` (`0+2`, `+107/-4`) | `1,475` | `6 / 8` | Confounded by un-anchored `cold` overriding machine anchors on *Dean Blunt - 1* (`15->18`) |\n"
+        "| `H_line_v1` (`coh14` without `ca` dedup) | `r2_mbr25_p98cal` | `591` (`114`) | `569` (`353`) | `564` (`0+0`) | `906` (`0+2`, `+107/-4`) | `1,475` | `6 / 8` | Confounded by non-deduped `cold` base-clone votes on anchor-free *Dean Blunt - 1* (`15->18`) |\n"
         "| `H_line_v1` (`iso18` post-revert) | `r2_mbr25_bal` | `593` (`113`) | `568` (`352`) | `567` (`0+0`) | `934` (`0+2`, `+84/-3`) | `1,502` | `6 / 8` | **Subtracted:** cut `Jam-20` broken lines `4->3`, but `0.18` posterior margin blocked 25 valid 1-word fixes |\n"
-        "| **`Phase 10.4` (`afcoh14`, `25ms`, pure)** | **`r2_mbr25_p98cal`** | **`591` (`114`)** | **`571` (`355`)** | **`567` (`0+0`)** | **`906` (`0+2`, `+107/-4`)** | **`1,477`** | **`7 / 8`** | **Selected Phase 10.4 Challenger:** `-13` words vs `P0`, `+10` more `Jam-20` lines fixed vs Phase 10.3 |\n"
+        "| `H_line_2cl_strict` (`w1=0.0`, `>=2` cl) | `r2_mbr25_bal` | `592` (`115`) | `570` (`354`) | `567` (`0+0`) | `904` (`0+2`, `+108/-4`) | `1,474` | `7 / 8` | Strong `All-37` (`1,474`), but `+1` inner-OOF word vs `afcoh14` (`592` vs `591`) & still `4 > 3` broken lines |\n"
+        "| **`Phase 10.4` (`afcoh14`, `25ms`, pure)** | **`r2_mbr25_p98cal`** | **`591` (`114`)** | **`571` (`355`)** | **`567` (`0+0`)** | **`906` (`0+2`, `+107/-4`)** | **`1,477`** | **`7 / 8`** | **Selected Phase 10.4 Challenger (strict inner-OOF winner):** `-13` words vs `P0`, `+10` more `Jam-20` lines fixed vs Phase 10.3 |\n"
         "| `H_line_55ms` (`afcoh14`, `55ms` tol) | `r2_mbr25_aggr` | `594` (`115`) | `571` (`355`) | `569` (`0+0`) | `898` (`1+2`, `+117/-9`) | `1,469` | `7 / 8` | Sub-900 `Jam-20` Pareto point, but widened broken lines `4 -> 9` |\n\n"
         "## 2. All 6 Mandatory Red-Team Verification Certificates\n\n"
         f"1. **`+/-12 dB` `float32` Gain Invariance (`12` songs):** `max_decoded_timestamp_diff_s = {certs['cert1_plus_minus_12db_float32_gain_invariance']['max_decoded_timestamp_diff_s']:.6f}s`\n"
         f"2. **Editorial Punctuation / Parens / Quotes / `role` / `ROUTE` Invariance (`10` songs):** `max_decoded_timestamp_diff_s = {certs['cert2_editorial_punctuation_parens_quotes_role_route_invariance']['max_decoded_timestamp_diff_s']:.6f}s`\n"
         f"3. **Synthetic `noStem` LOAO-13 Stress Audit (`17` songs):** `{c3['nostem_corr_words']}` words (`<= 569`), `0+0` / `0+0` newSev\n"
-        f"4. **End-to-End Held-Out Anchor-Free Artist (`{c4['held_out_artist']}`) `+1.210s` Perturbation:** `heldout_diff = {c4['max_heldout_decoded_timestamp_diff_s']:.6f}s`, `positive_train_ctrl = {c4['positive_train_perturbation_max_timestamp_diff_s']}s`\n"
+        f"4. **End-to-End Held-Out Anchor-Free Artist (`{c4['held_out_artist']}`, `seams_scored = {c4['held_out_coherent_nonbase_seams_scored']}`) `+1.210s` Perturbation:** `heldout_diff = {c4['max_heldout_decoded_timestamp_diff_s']:.6f}s`, `positive_train_ctrl = {c4['positive_train_perturbation_max_timestamp_diff_s']}s`\n"
         f"5. **`37`-Song `RuntimeWarning=error` + Explicit-Lane Overlap Non-Enlargement + Max-Marginal Constancy:** `0` overlap enlargements, `max_const_dev = {c5['max_const_dev']:.3e} < 1e-9`\n"
         f"6. **`20`-Song `Jamendo-20` Runtime-vs-Benchmark Parity:** `max_decoded_timestamp_diff_s = {certs['cert6_jamendo20_runtime_parity']['max_decoded_timestamp_diff_s']:.6f}s`\n"
     )

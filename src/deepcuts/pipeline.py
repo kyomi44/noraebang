@@ -1880,6 +1880,32 @@ class Pipeline:
             or bool(acfg.use_phase103_dedup_max_marginal)
             or bool(acfg.use_phase104_lineage_coherence)
         ):
+            enabled_lattice_flags = [
+                flag_name
+                for flag_name, is_on in (
+                    (
+                        "use_phase98_clean_evidence_viterbi",
+                        bool(acfg.use_phase98_clean_evidence_viterbi),
+                    ),
+                    (
+                        "use_phase99_connected_phrase_optimizer",
+                        bool(acfg.use_phase99_connected_phrase_optimizer),
+                    ),
+                    ("use_phase101_mbr_lattice", bool(acfg.use_phase101_mbr_lattice)),
+                    ("use_phase103_dedup_max_marginal", bool(acfg.use_phase103_dedup_max_marginal)),
+                    ("use_phase104_lineage_coherence", bool(acfg.use_phase104_lineage_coherence)),
+                )
+                if is_on
+            ]
+            if len(enabled_lattice_flags) > 1 and set(enabled_lattice_flags) != {
+                "use_phase98_clean_evidence_viterbi",
+                "use_phase99_connected_phrase_optimizer",
+            }:
+                raise DeepcutsError(
+                    "Mutually exclusive alignment lattice/phrase decoder flags enabled simultaneously: "
+                    f"{', '.join(enabled_lattice_flags)}"
+                )
+
             from deepcuts.intra_phrase_fusion import select_phase62_disagreement_windows
             from deepcuts.phrase_repair import select_phase59_disagreement_windows
 
@@ -2240,6 +2266,11 @@ class Pipeline:
             note += (
                 f" + phase103[words:{p103_res.changed_words_count}, "
                 f"s:{p103_res.changed_starts_count}, e:{p103_res.changed_ends_count}]"
+            )
+        if p104_res is not None:
+            note += (
+                f" + phase104[words:{p104_res.changed_words_count}, "
+                f"s:{p104_res.changed_starts_count}, e:{p104_res.changed_ends_count}]"
             )
         if vrec_res is not None and vrec_res.inserted_lines:
             note += f" + vocal_reconciled:{len(vrec_res.inserted_lines)}"

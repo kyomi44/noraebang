@@ -8,6 +8,7 @@ import json
 import sys
 import warnings
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -474,6 +475,165 @@ def test_phase104_gain_domain_invariance_and_dirty_nan_resilience(
         assert _lines_preserve_explicit_lane_non_enlargement(base, res_dirty.lines)
 
 
+def test_coherence_matrix_and_decoder_adversarial_edge_cases() -> None:
+    """Guard extreme finite floats (`1e308`, `1e25`), ragged `A`, empty/partial `ss_preds`, and mixed-lane skips."""
+    ep_ms = np.array([1500, 1800], dtype=np.int64)
+    s_ms = np.array([1520, 1820], dtype=np.int64)
+
+    # 1. Extreme finite floats (`1e308`, `1e25`) and None / 1D / short matrices in `A`
+    A_adv: dict[str, Any] = {
+        "nano": np.array([[1.0, 1e308], [1.5, 2.0]], dtype=np.float64),
+        "vn": np.array([[1.0, 1e25], [1e25, 2.0]], dtype=np.float64),
+        "win": None,
+        "vb": np.array([1.0, 1.8], dtype=np.float64),
+        "fb": np.array([[1.0, 1.8]], dtype=np.float64),
+        "82ab": np.array([[1.0, 1e308]], dtype=np.float64),
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        coh_adv = compute_same_line_nonbase_coherence_matrix(
+            A_adv,
+            0,
+            1,
+            ep_ms,
+            s_ms,
+            1500,
+            1520,
+            has_machine_anchors=False,
+            tol_ms=25,
+        )
+    assert coh_adv.shape == (2, 2)
+    assert float(np.max(np.abs(coh_adv))) == 0.0
+
+    # 2. Synthetic decoder fallback (`ss_rec={}`, `ss_preds={}`) applies `coh_bonus` consistently
+    rec_abs: dict[str, Any] = {
+        "line": np.array([0, 0], dtype=np.int32),
+        "lane": np.array([0, 0], dtype=np.int32),
+        "base": np.array([[1.00, 1.50], [1.52, 2.10]], dtype=np.float64),
+        "valid_base": np.array([True, True]),
+        "s_corrob": np.array([1.00, 1.52], dtype=np.float64),
+        "e_corrob": np.array([1.50, 2.10], dtype=np.float64),
+        "lines_621a_arr": np.array([[1.00, 1e308], [1e25, 2.10]], dtype=np.float64),
+        "S": (
+            np.array([0, 1, 1], dtype=np.int32),
+            np.array([1.00, 1.52, 1.82], dtype=np.float64),
+            np.zeros((3, 64), dtype=np.float32),
+        ),
+        "E": (
+            np.array([0, 0, 1], dtype=np.int32),
+            np.array([1.50, 1.80, 2.10], dtype=np.float64),
+            np.zeros((3, 64), dtype=np.float32),
+        ),
+        "A": {
+            "82ab": np.array([[1.00, 1.50], [1.52, 2.10]], dtype=np.float64),
+            "nano": np.array([[1.00, 1.80], [1.82, 2.10]], dtype=np.float64),
+            "vb": np.array([[1.00, 1.80], [1.82, 2.10]], dtype=np.float64),
+        },
+    }
+    p_marg = {
+        "S_good": np.array([0.80, 0.50, 0.49], dtype=np.float32),
+        "E_good": np.array([0.50, 0.49, 0.80], dtype=np.float32),
+        "S_harm": np.zeros(3, dtype=np.float32),
+        "E_harm": np.zeros(3, dtype=np.float32),
+        "S_new_sev": np.zeros(3, dtype=np.float32),
+        "E_new_sev": np.zeros(3, dtype=np.float32),
+    }
+    diag_fb: dict[str, Any] = {}
+    arr_fb = decode_phase104_lineage_coherence_viterbi(
+        rec_abs,
+        p_marg,
+        {},
+        {},
+        has_machine_anchors=False,
+        eta_coh_nonbase=0.50,
+        tau_anchor_free=0.0,
+        out_diag=diag_fb,
+    )
+    assert diag_fb["coherent_nonbase_seams_scored"] == 1
+    assert float(diag_fb["max_const_dev"]) < 1e-9
+    assert np.allclose(arr_fb, [[1.00, 1.80], [1.82, 2.10]])
+
+    # 3. `seam_meta` present with missing `ss_preds` keys (`{}`) + `corrob_vo_h > 1e-4` vetoes bonus & diag count
+    ss_rec_vo = {
+        "seam_meta": [
+            (
+                0,
+                1,
+                0,
+                1,
+                2,
+                2,
+                np.array([0, 1], dtype=np.int32),
+                np.array([0, 1], dtype=np.int32),
+                np.zeros(2, dtype=np.float32),
+                np.array([0.25, 0.25], dtype=np.float32),
+            )
+        ],
+        "seam_slices": [0, 2],
+    }
+    diag_vo: dict[str, Any] = {}
+    arr_vo = decode_phase104_lineage_coherence_viterbi(
+        rec_abs,
+        p_marg,
+        ss_rec_vo,
+        {},
+        has_machine_anchors=False,
+        eta_coh_nonbase=0.50,
+        tau_anchor_free=0.0,
+        kappa_corrob_vo=0.0,
+        out_diag=diag_vo,
+    )
+    assert diag_vo["coherent_nonbase_seams_scored"] == 0
+    assert np.allclose(arr_vo, [[1.00, 1.50], [1.52, 2.10]])
+
+    # 4. Mixed-line dual-lane (`lane=[0, 1, 0]` on `line=[0, 0, 0]`): non-contiguous lane-0 words `(0, 2)`
+    # separated by intervening lane-1 word `1` must NOT couple single-lane non-base seams across word `1`!
+    rec_mixed: dict[str, Any] = {
+        "line": np.array([0, 0, 0], dtype=np.int32),
+        "lane": np.array([0, 1, 0], dtype=np.int32),
+        "base": np.array([[1.00, 1.50], [1.30, 1.90], [1.52, 2.10]], dtype=np.float64),
+        "valid_base": np.array([True, True, True]),
+        "s_corrob": np.array([1.00, 1.30, 1.52], dtype=np.float64),
+        "e_corrob": np.array([1.50, 1.90, 2.10], dtype=np.float64),
+        "S": (
+            np.array([0, 1, 2, 2], dtype=np.int32),
+            np.array([1.00, 1.30, 1.52, 1.82], dtype=np.float64),
+            np.zeros((4, 4), dtype=np.float32),
+        ),
+        "E": (
+            np.array([0, 0, 1, 2], dtype=np.int32),
+            np.array([1.50, 1.80, 1.90, 2.10], dtype=np.float64),
+            np.zeros((4, 4), dtype=np.float32),
+        ),
+        "A": {
+            "82ab": np.array([[1.00, 1.50], [1.30, 1.90], [1.52, 2.10]], dtype=np.float64),
+            "nano": np.array([[1.00, 1.80], [1.80, 1.81], [1.82, 2.10]], dtype=np.float64),
+            "vb": np.array([[1.00, 1.80], [1.80, 1.81], [1.82, 2.10]], dtype=np.float64),
+        },
+    }
+    p_marg_mixed = {
+        "S_good": np.array([0.80, 0.80, 0.50, 0.49], dtype=np.float32),
+        "E_good": np.array([0.50, 0.49, 0.80, 0.80], dtype=np.float32),
+        "S_harm": np.zeros(4, dtype=np.float32),
+        "E_harm": np.zeros(4, dtype=np.float32),
+        "S_new_sev": np.zeros(4, dtype=np.float32),
+        "E_new_sev": np.zeros(4, dtype=np.float32),
+    }
+    diag_mixed: dict[str, Any] = {}
+    arr_mixed = decode_phase104_lineage_coherence_viterbi(
+        rec_mixed,
+        p_marg_mixed,
+        {},
+        {},
+        has_machine_anchors=False,
+        eta_coh_nonbase=0.50,
+        tau_anchor_free=0.0,
+        out_diag=diag_mixed,
+    )
+    assert diag_mixed["coherent_nonbase_seams_scored"] == 0
+    assert np.allclose(arr_mixed[[0, 2]], [[1.00, 1.50], [1.52, 2.10]])
+
+
 def test_frozen_phase104_bundle_ledger_and_blind_freeze_integration(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -542,3 +702,84 @@ def test_frozen_phase104_bundle_ledger_and_blind_freeze_integration(
         for w in ln.words:
             for ts in (w.start, w.end):
                 assert f"{ts:.2f}" not in captured.out or ts in (0.0,)
+
+    # 4. End-to-end `Pipeline(cfg_p104).align()` 0.000000s freeze parity, alignment note, & mutual-exclusion guard
+    from deepcuts.pipeline import Pipeline
+    from deepcuts.stages.lyrics import load_lyrics_file
+
+    sd_pipe = _make_synthetic_unseen_song_dir(
+        tmp_path / "Phase104 Pipe Artist - Phase104 Pipe Track",
+        synced_lrc=False,
+    )
+    freeze_pipe_p = tmp_path / "p104_pipe_freeze.json"
+    fdoc_pipe = fz.freeze_unseen_song(
+        sd_pipe.root,
+        freeze_pipe_p,
+        export_studio_arm="p104_anchorfree_lineage_coherence",
+        _align_fn=_make_fake_qwen_align(late_line2_s=7.20),
+        _cohere_runner=_SyntheticCohereRunner(omit_line2_in_free_asr=False),
+    )
+
+    cfg_p104 = Config(library=tmp_path / "lib_p104")
+    cfg_p104.singer_attribution.enabled = False
+    cfg_p104.align.use_selector = True
+    cfg_p104.align.use_phrase_repair = True
+    cfg_p104.align.use_dual_lane_alignment = True
+    cfg_p104.align.use_phase59_recipe = True
+    cfg_p104.align.use_phase621_production_recipe = True
+    cfg_p104.align.use_phase72a_guarded_phrase_alts = True
+    cfg_p104.align.use_phase72b_raw_vocal_choir_rescue = True
+    cfg_p104.align.use_phase82a_corroborated_seam_snap = True
+    cfg_p104.align.use_phase82b_phoneme_melisma_releases = True
+    cfg_p104.align.use_phase104_lineage_coherence = True
+    cfg_p104.align.reconcile_uncovered_lead_vocals = False
+
+    lyr_f = sd_pipe.lyrics_file()
+    assert lyr_f is not None
+    pipe_lyrics = load_lyrics_file(lyr_f, sd_pipe.lyrics_source() or "file:test.txt")
+
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr("deepcuts.pipeline.run_alignment", _make_fake_qwen_align(late_line2_s=7.20))
+        pipe_obj = Pipeline(
+            cfg_p104, cohere_runner=_SyntheticCohereRunner(omit_line2_in_free_asr=False)
+        )
+        pipe_aln = pipe_obj.align(sd_pipe, pipe_lyrics, sd_pipe.load_stems())
+    finally:
+        mp.undo()
+
+    assert "+phase104_anchorfree_lineage_coherence" in pipe_aln.aligner
+    frozen_p104_lines = [
+        Line.model_validate(x)
+        for x in fdoc_pipe["frozen_arms"]["p104_anchorfree_lineage_coherence"]
+    ]
+    assert len(pipe_aln.lines) == len(frozen_p104_lines)
+    max_diff_p104_s = 0.0
+    for pln, fln in zip(pipe_aln.lines, frozen_p104_lines, strict=True):
+        assert len(pln.words) == len(fln.words)
+        for pw, fw in zip(pln.words, fln.words, strict=True):
+            assert pw.text == fw.text
+            max_diff_p104_s = max(
+                max_diff_p104_s,
+                abs(float(pw.start) - float(fw.start)),  # type: ignore[arg-type]
+                abs(float(pw.end) - float(fw.end)),  # type: ignore[arg-type]
+            )
+    assert max_diff_p104_s == 0.0
+
+    # Verify `_apply_canonical_phase59_recipe` emits `+ phase104[words:..., s:..., e:...]` telemetry note
+    # and rejects mutually-exclusive lattice/phrase decoder flag collisions!
+    _, p104_note = pipe_obj._apply_canonical_phase59_recipe(sd_pipe, sd_pipe.load_stems(), pipe_aln)
+    assert " + phase104[words:" in p104_note
+
+    for conflicting_flag in (
+        "use_phase98_clean_evidence_viterbi",
+        "use_phase99_connected_phrase_optimizer",
+        "use_phase101_mbr_lattice",
+        "use_phase103_dedup_max_marginal",
+    ):
+        cfg_bad = cfg_p104.model_copy(deep=True)
+        setattr(cfg_bad.align, conflicting_flag, True)
+        with pytest.raises(DeepcutsError, match="Mutually exclusive alignment"):
+            Pipeline(
+                cfg_bad, cohere_runner=_SyntheticCohereRunner(omit_line2_in_free_asr=False)
+            )._apply_canonical_phase59_recipe(sd_pipe, sd_pipe.load_stems(), pipe_aln)
