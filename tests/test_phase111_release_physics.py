@@ -106,8 +106,15 @@ def test_phase111_code_sha_and_config_ablation_controls() -> None:
     sha = compute_phase111_release_physics_code_sha256()
     assert len(sha) == 64 and all(ch in "0123456789abcdef" for ch in sha)
 
-    cfg = Phase111ReleasePhysicsConfig.coerce({"enable_pillar_a": False, "ignored_key": 123})
-    assert cfg.enable_pillar_a is False and cfg.enable_pillar_b is True
+    # Subtraction-Gate default: Pillar A disabled (opt-in only), Pillar B enabled (`B_cons`).
+    default_cfg = Phase111ReleasePhysicsConfig()
+    assert default_cfg.enable_pillar_a is False
+    assert default_cfg.enable_pillar_b is True
+    assert default_cfg.b_stem_bleed_active_pk_max_db == -6.0
+    assert default_cfg.b_min_ext_voiced_frac == 0.25
+
+    cfg = Phase111ReleasePhysicsConfig.coerce({"enable_pillar_a": True, "ignored_key": 123})
+    assert cfg.enable_pillar_a is True and cfg.enable_pillar_b is True
     assert dict(PHASE111_PILLAR_A_LOAO_GRID)["A_bal"]["a_min_trim_s"] == 0.28
     assert dict(PHASE111_PILLAR_B_LOAO_GRID)["B_cons"]["b_min_extension_s"] == 0.26
 
@@ -299,11 +306,89 @@ def test_pillar_b_vetoes_backing_bleed_instrumental_bed_and_8st_pitch_jump() -> 
     assert [ln.words[0].end for ln in res.lines] == [1.50, 4.50, 8.50, 12.50]
 
 
+def test_pillar_b_adversarial_c1_c2_bleed_and_c3_unvoiced_bed_vetoes() -> None:
+    """Adversarial falsification regressions C1, C2, C3 verified by rel-critic."""
+    prof = _make_blank_profile(16.0)
+    # C1: Unison -> backing Roformer bleed: lead drops -8.5 dB while backing holds 0 dB (-12 dB)
+    _paint_vocal(prof, 1.00, 2.50, db=-12.0, sbr=0.90, midi=60.0, f0_conf=0.90, coher=0.05)
+    # C2: Post-word backing entry: lead drops -9.0 dB while backing jumps +40 dB (-52 -> -12 dB)
+    _paint_vocal(prof, 5.00, 6.50, db=-12.0, sbr=0.90, midi=62.0, f0_conf=0.90, coher=0.05)
+    # C3: 100% unvoiced guitar/noise/hiss bed [9.50, 10.50] at eff_pk=-5 dB, sbr=0.76, coher=0.19
+    _paint_vocal(prof, 9.00, 9.50, db=-12.0, sbr=0.90, midi=64.0, f0_conf=0.92, coher=0.05)
+    _paint_vocal(
+        prof,
+        9.50,
+        10.50,
+        db=-17.0,
+        sbr=0.76,
+        midi=0.0,
+        f0_conf=0.0,
+        coher=0.19,
+    )
+    # Control (must still extend): brief unvoiced boundary dip [12.50, 12.60] followed by voiced sustain [12.60, 13.60]
+    _paint_vocal(prof, 12.00, 12.50, db=-12.0, sbr=0.90, midi=64.0, f0_conf=0.92, coher=0.05)
+    _paint_vocal(prof, 12.50, 12.60, db=-14.0, sbr=0.80, midi=0.0, f0_conf=0.0, coher=0.10)
+    _paint_vocal(prof, 12.60, 13.60, db=-12.0, sbr=0.90, midi=64.0, f0_conf=0.90, coher=0.05)
+    _paint_vocal(prof, 14.50, 15.50, db=-12.0, sbr=0.90, midi=60.0, f0_conf=0.90, coher=0.05)
+
+    lead_db = []
+    back_db = []
+    for i in range(320):
+        t = i * 0.05
+        if 1.00 <= t <= 1.50:
+            # C1 word core: unison lead + backing
+            lead_db.append(-12.0)
+            back_db.append(-12.0)
+        elif 1.50 < t <= 2.50:
+            # C1 post-end: lead drops -8.5 dB, backing holds 0 dB!
+            lead_db.append(-20.5)
+            back_db.append(-12.0)
+        elif 5.00 <= t <= 5.50:
+            # C2 word core: lead solo, backing silent
+            lead_db.append(-12.0)
+            back_db.append(-52.0)
+        elif 5.50 < t <= 6.50:
+            # C2 post-end: lead drops -9.0 dB, backing enters +40 dB!
+            lead_db.append(-21.0)
+            back_db.append(-12.0)
+        elif (9.00 <= t <= 10.50) or (12.00 <= t <= 13.60) or (14.50 <= t <= 15.50):
+            lead_db.append(-12.0)
+            back_db.append(-52.0)
+        else:
+            lead_db.append(-52.0)
+            back_db.append(-52.0)
+
+    lines = [
+        _line(("unison", 1.00, 1.50)),
+        _line(("entry", 5.00, 5.50)),
+        _line(("hiss", 9.00, 9.50)),
+        _line(("bridge", 12.00, 12.50)),
+        _line(("end", 14.50, 15.50)),
+    ]
+    res = apply_phase111_release_physics(
+        lines,
+        prof,
+        lead_levels_db=lead_db,
+        backing_levels_db=back_db,
+        stem_frame_s=0.05,
+    )
+    assert res.pillar_a_edits_count == 0
+    assert res.pillar_b_edits_count == 1
+    assert res.lines[0].words[0].end == 1.50  # C1 vetoed
+    assert res.lines[1].words[0].end == 5.50  # C2 vetoed
+    assert res.lines[2].words[0].end == 9.50  # C3 vetoed
+    e_bridge = res.lines[3].words[0].end
+    assert (
+        e_bridge is not None and 13.45 <= e_bridge <= 13.65
+    )  # unvoiced bdry -> voiced sustain kept
+    assert res.lines[4].words[0].end == 15.50
+
+
 def test_stale_floor_12db_float32_gain_and_editorial_invariances() -> None:
     prof = _make_blank_profile(12.0)
-    # Line 0: Pillar A gap-stuff across dead silence
+    # Line 0: Pillar A gap-stuff across dead silence (active only under opt-in enable_pillar_a=True)
     _paint_vocal(prof, 0.40, 1.40, db=-12.0, sbr=0.90, midi=60.0)
-    # Line 1: Pillar B early-chopped sustain
+    # Line 1: Pillar B early-chopped sustain (active under default config)
     _paint_vocal(prof, 2.50, 5.20, db=-12.0, sbr=0.90, midi=64.0)
     _paint_vocal(prof, 7.50, 8.80, db=-12.0, sbr=0.90, midi=62.0)
 
@@ -328,76 +413,84 @@ def test_stale_floor_12db_float32_gain_and_editorial_invariances() -> None:
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
-        res0 = apply_phase111_release_physics(
-            lines,
-            prof,
-            full_nano_lines=nano,
-            lead_levels_db=lead_db,
-            backing_levels_db=back_db,
-            stem_frame_s=0.05,
-        )
-        assert res0.pillar_a_edits_count == 1
-        assert res0.pillar_b_edits_count == 1
-        sig0 = [(w.start, w.end) for ln in res0.lines for w in ln.words]
-
-        # +/- 12 dB float32 shifts with STALE unshifted breath_floor_db/loud_floor_db
-        # AND opposite-sign lead vs. backing gain shifts!
-        for g_db in (-12.0, 12.0):
-            g32 = np.float32(g_db)
-            p_sh = dataclasses.replace(
-                copy.copy(prof),
-                eff_db=(np.asarray(prof.eff_db, dtype=np.float32) + g32).astype(float).tolist(),
-                levels_db=(np.asarray(prof.levels_db, dtype=np.float32) + g32)
-                .astype(float)
-                .tolist(),
-            )
-            lf_sh = (np.asarray(lead_db, dtype=np.float32) + g32).astype(float).tolist()
-            bk_sh = (np.asarray(back_db, dtype=np.float32) - g32).astype(float).tolist()
-            res_sh = apply_phase111_release_physics(
+        # Verify BOTH default (Pillar B only) AND opt-in (Pillar A+B)
+        for cfg_mode, exp_a, exp_b in (
+            (Phase111ReleasePhysicsConfig(), 0, 1),
+            (Phase111ReleasePhysicsConfig(enable_pillar_a=True, enable_pillar_b=True), 1, 1),
+        ):
+            res0 = apply_phase111_release_physics(
                 lines,
-                p_sh,
+                prof,
                 full_nano_lines=nano,
-                lead_levels_db=lf_sh,
-                backing_levels_db=bk_sh,
+                lead_levels_db=lead_db,
+                backing_levels_db=back_db,
                 stem_frame_s=0.05,
+                config=cfg_mode,
             )
-            sig_sh = [(w.start, w.end) for ln in res_sh.lines for w in ln.words]
-            assert sig_sh == sig0
+            assert res0.pillar_a_edits_count == exp_a
+            assert res0.pillar_b_edits_count == exp_b
+            sig0 = [(w.start, w.end) for ln in res0.lines for w in ln.words]
 
-        # Editorial punctuation / parens / quotes / role / ROUTE / singer invariance
-        decor_lines = [
-            ln.model_copy(
-                update={
-                    "role": "backing" if i % 2 == 0 else "mixed",
-                    "audio_route": "keep" if i % 2 == 0 else "sing",
-                    "singer": "B",
-                    "words": [
-                        w.model_copy(
-                            update={
-                                "text": f'"({w.text}?!)"',
-                                "role": "backing" if i % 2 == 0 else "lead",
-                                "audio_route": "keep" if i % 2 == 0 else "sing",
-                            }
-                        )
-                        for w in ln.words
-                    ],
-                }
+            # 6 arbitrary float32 shifts with STALE unshifted breath_floor_db/loud_floor_db
+            # AND opposite-sign lead vs. backing gain shifts!
+            for g_db in (-12.0, -7.35, -0.37, 0.37, 7.35, 12.0):
+                g32 = np.float32(g_db)
+                p_sh = dataclasses.replace(
+                    copy.copy(prof),
+                    eff_db=(np.asarray(prof.eff_db, dtype=np.float32) + g32).astype(float).tolist(),
+                    levels_db=(np.asarray(prof.levels_db, dtype=np.float32) + g32)
+                    .astype(float)
+                    .tolist(),
+                )
+                lf_sh = (np.asarray(lead_db, dtype=np.float32) + g32).astype(float).tolist()
+                bk_sh = (np.asarray(back_db, dtype=np.float32) - g32).astype(float).tolist()
+                res_sh = apply_phase111_release_physics(
+                    lines,
+                    p_sh,
+                    full_nano_lines=nano,
+                    lead_levels_db=lf_sh,
+                    backing_levels_db=bk_sh,
+                    stem_frame_s=0.05,
+                    config=cfg_mode,
+                )
+                sig_sh = [(w.start, w.end) for ln in res_sh.lines for w in ln.words]
+                assert sig_sh == sig0
+
+            # Asymmetric editorial decoration: lines decorated, full_nano untouched!
+            decor_lines = [
+                ln.model_copy(
+                    update={
+                        "role": "backing" if i % 2 == 0 else "mixed",
+                        "audio_route": "keep" if i % 2 == 0 else "sing",
+                        "singer": "B",
+                        "words": [
+                            w.model_copy(
+                                update={
+                                    "text": f'"({w.text}?!)"',
+                                    "role": "backing" if i % 2 == 0 else "lead",
+                                    "audio_route": "keep" if i % 2 == 0 else "sing",
+                                }
+                            )
+                            for w in ln.words
+                        ],
+                    }
+                )
+                for i, ln in enumerate(lines)
+            ]
+            res_dec = apply_phase111_release_physics(
+                decor_lines,
+                prof,
+                full_nano_lines=nano,
+                lead_levels_db=lead_db,
+                backing_levels_db=back_db,
+                stem_frame_s=0.05,
+                config=cfg_mode,
             )
-            for i, ln in enumerate(lines)
-        ]
-        res_dec = apply_phase111_release_physics(
-            decor_lines,
-            prof,
-            full_nano_lines=nano,
-            lead_levels_db=lead_db,
-            backing_levels_db=back_db,
-            stem_frame_s=0.05,
-        )
-        sig_dec = [(w.start, w.end) for ln in res_dec.lines for w in ln.words]
-        assert sig_dec == sig0
-        assert res_dec.lines[0].role == "backing"
-        assert res_dec.lines[0].audio_route == "keep"
-        assert res_dec.lines[0].words[0].text == '"(fade?!)"'
+            sig_dec = [(w.start, w.end) for ln in res_dec.lines for w in ln.words]
+            assert sig_dec == sig0
+            assert res_dec.lines[0].role == "backing"
+            assert res_dec.lines[0].audio_route == "keep"
+            assert res_dec.lines[0].words[0].text == '"(fade?!)"'
 
 
 def test_corrupt_profile_nan_inf_safety_and_preflight_structural_cleanliness() -> None:

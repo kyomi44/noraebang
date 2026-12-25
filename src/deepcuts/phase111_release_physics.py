@@ -100,11 +100,13 @@ def compute_phase111_release_physics_code_sha256(src_dir: Path | None = None) ->
 class Phase111ReleasePhysicsConfig:
     """Ablatable, physically grounded configuration for the Phase 11.1 Symmetric Release Engine.
 
-    Default operating point is selected strictly via `Int-17` `LOAO-13` (`A_bal` + `B_cons`,
-    zero touch on `Jamendo-20`).
+    Default operating point is the Subtraction-Gate survivor selected strictly via `Int-17`
+    `LOAO-13` (`enable_pillar_a=False`, `enable_pillar_b=True`, `B_cons` unanimous in `13/13`
+    artist folds, zero touch on `Jamendo-20`). Pillar A remains available as an opt-in ablation
+    switch (`enable_pillar_a=True`).
     """
 
-    enable_pillar_a: bool = True
+    enable_pillar_a: bool = False
     enable_pillar_b: bool = True
 
     # --- Pillar A: Dead-Silence Gap-Stuff Trimmer (Class 1) ---
@@ -143,7 +145,9 @@ class Phase111ReleasePhysicsConfig:
     b_max_foreign_ctc: float = 0.30
     b_max_own_cons_ctc: float = 0.72
     b_max_stem_bleed_diff_db: float = -8.0
+    b_stem_bleed_active_pk_max_db: float = -6.0
     b_min_active_stem_pk_db: float = -15.0
+    b_min_ext_voiced_frac: float = 0.25
     b_min_extension_s: float = 0.26
     b_max_extension_s: float = 3.00
     b_allow_gap_frames: int = 3
@@ -319,8 +323,8 @@ def extract_phase111_acoustic_signals(
     """Extract strictly `+/-12 dB` stale-floor gain-invariant frame arrays from `profile` + stems.
 
     NEVER reads `profile.breath_floor_db` or `profile.loud_floor_db`.
-    All energy arrays are centered on their own `p95` order statistic and quantized to `0.001 dB`
-    (`round(..., 3)`) so `float32` `+12/-12 dB` rounding jitter (`~1e-6 dB`) yields `0.000000s`
+    All energy arrays are centered on their own `p95` order statistic and quantized to `0.01 dB`
+    (`np.round(..., 2)`) so `float32` `+12/-12 dB` rounding jitter (`~1e-6 dB`) yields `0.000000s`
     decoded timestamp drift across both positive and opposite-sign stem gain shifts.
     """
     if profile is None:
@@ -753,7 +757,10 @@ def detect_pillar_b_voiced_sustain_extend(
     if has_stems:
         bleed_bdry = (
             b_act_pk < c.b_min_active_stem_pk_db
-            or ((b_act_pk - b_oth_pk) <= c.b_max_stem_bleed_diff_db and b_act_pk <= -10.0)
+            or (
+                (b_act_pk - b_oth_pk) <= c.b_max_stem_bleed_diff_db
+                and b_act_pk <= c.b_stem_bleed_active_pk_max_db
+            )
             or (active_stem_present_in_word and b_act_p95 < (c.b_min_bdry_eff_p95_db - 2.0))
         )
         if bleed_bdry:
@@ -799,7 +806,10 @@ def detect_pillar_b_voiced_sustain_extend(
             f_act_p95 = float(act[fi])
             bleed_frame = (
                 f_act_pk < (c.b_min_active_stem_pk_db - 2.0)
-                or ((f_act_pk - f_oth_pk) <= c.b_max_stem_bleed_diff_db and f_act_pk <= -10.0)
+                or (
+                    (f_act_pk - f_oth_pk) <= c.b_max_stem_bleed_diff_db
+                    and f_act_pk <= c.b_stem_bleed_active_pk_max_db
+                )
                 or (active_stem_present_in_word and f_act_p95 < (c.b_min_frame_eff_p95_db - 2.0))
             )
             if bleed_frame:
@@ -834,10 +844,17 @@ def detect_pillar_b_voiced_sustain_extend(
 
     t_out = round(min(t_cap, last_good * F), 3)
     ext = max(0.0, round(t_out - end_s, 3))
+    if last_good > i_e:
+        ext_voiced_frac = float(
+            np.mean((vo[i_e:last_good] > 0.5) & (f0c[i_e:last_good] >= c.b_min_frame_f0_conf))
+        )
+    else:
+        ext_voiced_frac = 0.0
     info: dict[str, Any] = {
         "ext_s": ext,
         "t_out_s": t_out,
         "stop_reason": stop_reason,
+        "ext_voiced_frac": round(ext_voiced_frac, 3),
         "bdry_eff_p95_db": round(b_eff_p95, 2),
         "bdry_eff_pk_db": round(b_eff_pk, 2),
         "bdry_act_pk_db": round(b_act_pk, 2),
@@ -845,7 +862,11 @@ def detect_pillar_b_voiced_sustain_extend(
         "bdry_coher": round(b_coher, 3),
         "bdry_ons": round(b_ons, 3),
     }
-    if ext < c.b_min_extension_s or t_out <= start_s + c.min_word_span_s:
+    if (
+        ext < c.b_min_extension_s
+        or ext_voiced_frac < c.b_min_ext_voiced_frac
+        or t_out <= start_s + c.min_word_span_s
+    ):
         return (None, None, info)
     return (t_out, "voiced_sustain_extend", info)
 

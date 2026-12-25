@@ -1,13 +1,18 @@
 {
   "schema_version": 1,
   "phase": "phase11_1_symmetric_release_physics",
-  "phase111_code_sha256": "88901a3a25688b73d312795ee3a243950649e32dacb60a6cd3bc4bda06763607",
+  "phase111_code_sha256": "74ae4e48571a8633e46fd0cf70740dce43a32ba3725120181b625e5765439e49",
+  "promoted_arm": "loao13_pillar_b_only",
+  "subtraction_gate_status": {
+    "pillar_a_dead_silence_trim": "REJECTED_SUBTRACTED_FROM_DEFAULT",
+    "pillar_b_voiced_sustain_extend": "PROMOTED_DEFAULT"
+  },
   "jamendolyrics_used_in_training": false,
   "zero_touch_jamendo20_protocol": true,
   "zero_song_specific_rules": true,
   "cloud_spend_usd": 0.0,
   "default_config": {
-    "enable_pillar_a": true,
+    "enable_pillar_a": false,
     "enable_pillar_b": true,
     "a_eff_p95_thr_db": -18.0,
     "a_eff_pk_thr_db": -15.0,
@@ -41,7 +46,9 @@
     "b_max_foreign_ctc": 0.3,
     "b_max_own_cons_ctc": 0.72,
     "b_max_stem_bleed_diff_db": -8.0,
+    "b_stem_bleed_active_pk_max_db": -6.0,
     "b_min_active_stem_pk_db": -15.0,
+    "b_min_ext_voiced_frac": 0.25,
     "b_min_extension_s": 0.26,
     "b_max_extension_s": 3.0,
     "b_allow_gap_frames": 3,
@@ -1274,6 +1281,189 @@
         "Tom Orlando - The One (feat Tina G)": -3
       }
     },
+    "upstream_plus_post105_pillar_b": {
+      "label": "Upstream + 10.5 + Post-10.5 (Pillar B)",
+      "edits_int17": 15,
+      "edits_jam20": 11,
+      "pillar_a_edits_37": 0,
+      "pillar_b_edits_37": 26,
+      "int17_corr_words": 566,
+      "int17_pure_timing_words": 350,
+      "int17_delta_vs_p105": -3,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "int17_sev_rel_removed_vs_p105": 1,
+      "int17_rel_gt_1s": 24,
+      "int17_lines_fixed_broken_vs_621a": [
+        40,
+        27
+      ],
+      "int17_lines_fixed_broken_vs_p105": [
+        3,
+        0
+      ],
+      "int17_songs_wtl_vs_p105": [
+        3,
+        14,
+        0
+      ],
+      "int17_max_song_reg_vs_p105": 0,
+      "int17_lottery_noises_pure": 0,
+      "int17_zero_corr_songs": 0,
+      "int17_matched_zero_songs": 1,
+      "int17_le2_corr_songs": 0,
+      "jam20_corr_words": 913,
+      "jam20_delta_vs_p105": -2,
+      "jam20_new_sev_vs_621a": [
+        0,
+        2
+      ],
+      "jam20_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "jam20_sev_rel_removed_vs_p105": 1,
+      "jam20_rel_gt_1s": 293,
+      "jam20_lines_fixed_broken_vs_621a": [
+        102,
+        3
+      ],
+      "jam20_lines_fixed_broken_vs_p105": [
+        2,
+        0
+      ],
+      "jam20_songs_wtl_vs_p105": [
+        1,
+        19,
+        0
+      ],
+      "jam20_max_song_reg_vs_p105": 0,
+      "jam20_zero_corr_songs": 0,
+      "jam20_le2_corr_songs": 0,
+      "all37_corr_words": 1479,
+      "all37_delta_vs_p105": -5,
+      "all37_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "all37_sev_rel_removed_vs_p105": 2,
+      "all37_zero_corr_songs": 0,
+      "all37_matched_zero_songs": 1,
+      "all37_le2_corr_songs": 0,
+      "all37_lead_overlaps": 0,
+      "all37_backing_overlaps": 0,
+      "non_enlarging_ok_37": true,
+      "per_song_int17": {
+        "Alvvays - Lottery Noises": [
+          163,
+          0
+        ],
+        "Belle & Sebastian - Sleep the Clock Around": [
+          26,
+          3
+        ],
+        "Black Country, New Road - Salem Sisters": [
+          46,
+          35
+        ],
+        "Cameron Winter - Drinking Age": [
+          24,
+          24
+        ],
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
+          29,
+          29
+        ],
+        "Cameron Winter - The Rolling Stones": [
+          19,
+          19
+        ],
+        "Dean Blunt & Elias Rønnenfelt - 1": [
+          17,
+          17
+        ],
+        "Faye Wong - Eyes On Me": [
+          27,
+          27
+        ],
+        "Fine - Losing Tennessee": [
+          17,
+          17
+        ],
+        "LCD Soundsystem - Christmas Will Break Your Heart": [
+          11,
+          11
+        ],
+        "LUCY (Cooper B. Handy) - Radiation": [
+          10,
+          10
+        ],
+        "Standing on the Corner - Girl": [
+          19,
+          12
+        ],
+        "Sweet Trip - Dsco": [
+          28,
+          28
+        ],
+        "Sweet Trip - Milk (2021 Remaster)": [
+          28,
+          19
+        ],
+        "ear - Real Life": [
+          9,
+          9
+        ],
+        "ear - The Most Dear and The Future": [
+          8,
+          8
+        ],
+        "james K - Play": [
+          85,
+          82
+        ]
+      },
+      "per_song_int17_delta_vs_p105": {
+        "LCD Soundsystem - Christmas Will Break Your Heart": -1,
+        "LUCY (Cooper B. Handy) - Radiation": -1,
+        "Sweet Trip - Dsco": -1
+      },
+      "per_song_jam20": {
+        "Avercage - Embers": 85,
+        "Colour Out - Falling Star": 63,
+        "Cortez - Feel (Stripped)": 41,
+        "Explosive ear candy - Like The Sun": 10,
+        "HILA - Give Me The Same": 102,
+        "Jason Miller - Crowdpleaser": 9,
+        "KINEMATIC - Peyote": 14,
+        "LUNABLIND - Vision": 22,
+        "Lower Loveday - Is It Right?": 18,
+        "Moon I mean - Wrong Concept": 86,
+        "Pure Mids - The Leader": 47,
+        "Quentin Hannappe - Keep On": 7,
+        "Ridgway - Fire Inside": 100,
+        "Rxbyn - Bad Side": 77,
+        "Slingshot miracle - Whistler": 27,
+        "Songwriterz - Back In Time": 58,
+        "The RINN - Voices": 43,
+        "The.Madpix.Project - One Way Street": 17,
+        "Tom Orlando - The One (feat Tina G)": 56,
+        "Wordsmith - The statement": 31
+      },
+      "per_song_jam20_delta_vs_p105": {
+        "Tom Orlando - The One (feat Tina G)": -2
+      }
+    },
     "upstream_plus_post105_combined": {
       "label": "Upstream + 10.5 + Post-10.5 (A+B)",
       "edits_int17": 23,
@@ -1465,27 +1655,42 @@
   "certificates": {
     "cert1_stale_floor_plus_minus_12db_float32_gain_invariance": {
       "songs_tested": 37,
+      "modes_tested": [
+        "default_pillar_b",
+        "opt_in_pillar_a_plus_b"
+      ],
       "max_decoded_timestamp_diff_s": 0.0,
       "passed": true
     },
     "cert2_editorial_punctuation_parens_role_route_invariance": {
       "songs_tested": 37,
+      "symmetric_and_asymmetric_tested": true,
+      "modes_tested": [
+        "default_pillar_b",
+        "opt_in_pillar_a_plus_b"
+      ],
       "max_decoded_timestamp_diff_s": 0.0,
       "passed": true
     },
     "cert3_overlap_non_enlargement_preflight_and_runtime_warnings": {
       "songs_tested": 37,
+      "modes_tested": [
+        "default_pillar_b",
+        "opt_in_pillar_a_plus_b"
+      ],
       "runtime_warning_as_error": true,
       "explicit_lane_overlap_enlargements": 0,
       "preflight_fail_songs": 0,
       "passed": true
     },
-    "cert4_synthetic_nostem_stress_audit_int17": {
-      "songs_tested": 17,
-      "edits_int17": 20,
-      "int17_corr_words": 559,
-      "int17_pure_timing_words": 343,
-      "int17_delta_vs_p105": -10,
+    "cert4_synthetic_nostem_stress_audit_all37": {
+      "songs_tested": 37,
+      "arm_tested": "default_pillar_b",
+      "edits_int17": 13,
+      "edits_jam20": 8,
+      "int17_corr_words": 565,
+      "int17_pure_timing_words": 349,
+      "int17_delta_vs_p105": -4,
       "int17_new_sev_vs_621a": [
         0,
         0
@@ -1495,6 +1700,19 @@
         0
       ],
       "int17_max_song_reg_vs_p105": 0,
+      "jam20_corr_words": 914,
+      "jam20_delta_vs_p105": -1,
+      "jam20_new_sev_vs_621a": [
+        0,
+        2
+      ],
+      "jam20_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "jam20_sev_rel_removed_vs_p105": 1,
+      "all37_corr_words": 1479,
+      "all37_delta_vs_p105": -5,
       "passed": true
     },
     "cert5_heldout_artist_perturbation_zero_leakage": {
@@ -1574,6 +1792,6 @@
     ],
     "all_edits": []
   },
-  "elapsed_seconds": 220.31,
-  "ledger_payload_sha256": "bf190720f2c2f165744ff852d0f1c547f4aab176a07b0cb5b3840a301051d94f"
+  "elapsed_seconds": 243.49,
+  "ledger_payload_sha256": "585b80795ae35065e0807395250e1751aae2067a2b73657299efe023262828ba"
 }

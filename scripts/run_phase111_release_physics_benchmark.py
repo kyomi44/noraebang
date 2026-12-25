@@ -580,29 +580,34 @@ def _render_phase111_readme_markdown(ledger: dict[str, Any]) -> str:
             ),
             _fmt_arm(
                 "loao13_pillar_a_only",
-                "`+ Pillar A only` (`LOAO-13`)",
-                "Dead-Silence Gap-Stuff Trimmer only",
+                "`+ Pillar A only` (`LOAO-13`, Opt-in Ablation)",
+                "Dead-Silence Gap-Stuff Trimmer only (rejected by Subtraction Gate)",
             ),
             _fmt_arm(
                 "loao13_pillar_b_only",
-                "`+ Pillar B only` (`LOAO-13`)",
-                "Voiced-Sustain Protector/Extender only",
-            ),
-            _fmt_arm(
-                "loao13_combined_post105",
-                "`+ Pillar A + B Combined` (`LOAO-13`, Post-10.5)",
-                "Strict nested 13-fold `Int-17` + zero-touch `Jam-20`",
+                "`+ Pillar B only` (`LOAO-13`, Surviving Default)",
+                "Voiced-Sustain Protector/Extender (`enable_pillar_a=False, enable_pillar_b=True`)",
                 bold=True,
             ),
             _fmt_arm(
+                "loao13_combined_post105",
+                "`+ Pillar A + B Combined` (`LOAO-13`, Opt-in Ablation)",
+                "Strict nested 13-fold `Int-17` + zero-touch `Jam-20`",
+            ),
+            _fmt_arm(
                 "locked_all17_combined_post105",
-                "`+ Pillar A + B Combined` (Locked `all_int17`, Post-10.5)",
-                f"Default config (`{loao['all_int17_selected_pillar_a']}` + `{loao['all_int17_selected_pillar_b']}`)",
+                "`+ Pillar A + B Combined` (Locked `all_int17`, Opt-in)",
+                f"Opt-in ablation (`{loao['all_int17_selected_pillar_a']}` + `{loao['all_int17_selected_pillar_b']}`)",
+            ),
+            _fmt_arm(
+                "upstream_plus_post105_pillar_b",
+                "`Upstream Base-Clean + 10.5 + Post-10.5` (`Pillar B`)",
+                "Placement ablation: cleaning `base` upstream of frozen `10.5` (Pillar B)",
             ),
             _fmt_arm(
                 "upstream_plus_post105_combined",
                 "`Upstream Base-Clean + 10.5 + Post-10.5` (`A + B`)",
-                "Placement ablation: cleaning `base` upstream of frozen `10.5`",
+                "Placement ablation: cleaning `base` upstream of frozen `10.5` (A + B)",
             ),
         ]
     )
@@ -623,51 +628,61 @@ def _render_phase111_readme_markdown(ledger: dict[str, Any]) -> str:
     c1 = certs["cert1_stale_floor_plus_minus_12db_float32_gain_invariance"]
     c2 = certs["cert2_editorial_punctuation_parens_role_route_invariance"]
     c3 = certs["cert3_overlap_non_enlargement_preflight_and_runtime_warnings"]
-    c4 = certs["cert4_synthetic_nostem_stress_audit_int17"]
+    c4 = certs["cert4_synthetic_nostem_stress_audit_all37"]
     c5 = certs["cert5_heldout_artist_perturbation_zero_leakage"]
 
     a_only = arms["loao13_pillar_a_only"]
     b_only = arms["loao13_pillar_b_only"]
     comb_loao = arms["loao13_combined_post105"]
-    up_post = arms["upstream_plus_post105_combined"]
+    up_post_b = arms["upstream_plus_post105_pillar_b"]
+    up_post_ab = arms["upstream_plus_post105_combined"]
     a_jam_sev621 = a_only["jam20_new_sev_vs_621a"]
     a_jam_sev105 = a_only["jam20_new_sev_vs_p105"]
     b_jam_sev621 = b_only["jam20_new_sev_vs_621a"]
     b_jam_sev105 = b_only["jam20_new_sev_vs_p105"]
+    b_all37_lf_105 = int(b_only["int17_lines_fixed_broken_vs_p105"][0]) + int(
+        b_only["jam20_lines_fixed_broken_vs_p105"][0]
+    )
+    b_all37_lb_105 = int(b_only["int17_lines_fixed_broken_vs_p105"][1]) + int(
+        b_only["jam20_lines_fixed_broken_vs_p105"][1]
+    )
     a_passes_jam_cap = (a_jam_sev621[0] == 0) and (a_jam_sev621[1] <= 2)
     b_passes_jam_cap = (b_jam_sev621[0] == 0) and (b_jam_sev621[1] <= 2)
 
     return (
-        "# Phase 11.1 — Symmetric Release Physics Engine (`Pillar A + Pillar B`) 37-Song `LOAO-13` Ledger\n\n"
+        "# Phase 11.1 — Symmetric Release Physics Engine (`Pillar B` Default, `Pillar A` Subtracted) 37-Song `LOAO-13` Ledger\n\n"
         "## Governance, Zero-Touch `Jamendo-20` Discipline & Provenance (`AGENTS.md` §4)\n\n"
         f"- **Phase 11.1 Standalone Code SHA-256:** `{ledger['phase111_code_sha256']}`\n"
         f"- **Ledger Payload SHA-256:** `{ledger['ledger_payload_sha256']}`\n"
+        "- **Surviving Default (`Subtraction Gate`):** `enable_pillar_a=False, enable_pillar_b=True` "
+        f"(`{loao['all_int17_selected_pillar_b']}`, unanimous in `13/13` `Int-17` artist folds). "
+        "Pillar A remains opt-in (`enable_pillar_a=True`) solely for honest ablation reporting.\n"
         "- **Protected Boundaries:** `0` edits to all `10` SHA-locked `PHASE105_TRANSITIVE_CODE_FILES`, "
         "`4` `MIXED_PERFORMANCE_LATTICE_CODE_FILES`, `evals/models/*.json`, sealed goldens, sealed `#18-#20`, "
         "or `/Users/aseo/deepcuts/*`. `$0.00` Modal / cloud spend.\n"
         "- **Zero-Touch `Jamendo-20` Protocol:** All physical feature selection and nested `LOAO-13` "
         f"operating-point selection (`13` artist folds) ran strictly on `Int-17` ONLY "
-        f"(`all_int17` selected: `{loao['all_int17_selected_pillar_a']}` + `{loao['all_int17_selected_pillar_b']}`). "
+        f"(`all_int17` selected: Pillar B = `{loao['all_int17_selected_pillar_b']}`, opt-in Pillar A = `{loao['all_int17_selected_pillar_a']}`). "
         "`Jamendo-20` (`20` unseen songs) and *Alvvays — Bored in Bristol* were evaluated strictly zero-touch out-of-sample.\n\n"
         "## 1. 37-Song (`Int-17` `LOAO-13` + Zero-Touch `Jamendo-20`) Ablation & Placement Scoreboard\n\n"
         "| Arm | `Int-17` (`Pure`, `Δ10.5`) | `Int-17` `newSev` (`vs 6.2.1A` / `10.5`) | `Int-17` Lines (`vs 10.5`) | `Jam-20` (`Δ10.5`) | `Jam-20` `newSev` (`vs 6.2.1A` / `10.5`) | `Jam-20` Lines (`vs 6.2.1A` / `10.5`) | `All-37` (`Δ10.5`) | `0-corr/m0` (`<=2`) | Notes |\n"
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |\n"
         f"{rows}\n\n"
         "## 2. Mandatory Red-Team & Structural Verification Certificates (`37 / 37` Songs)\n\n"
-        f"1. **`+/-12 dB` Stale-Floor `float32` Stem-Gain Invariance (`{c1['songs_tested']}` songs, unshifted stale floors + opposite-sign lead/back shifts):** "
+        f"1. **`+/-12 dB` Stale-Floor `float32` Stem-Gain Invariance (`{c1['songs_tested']}` songs, unshifted stale floors + opposite-sign lead/back shifts, default Pillar B & opt-in A+B):** "
         f"`max_decoded_timestamp_diff_s = {c1['max_decoded_timestamp_diff_s']:.6f}s` (`PASS = {c1['passed']}`)\n"
-        f"2. **Editorial Punctuation / Parens / Quotes / `role` / `ROUTE` / `singer` Invariance (`{c2['songs_tested']}` songs):** "
+        f"2. **Editorial Punctuation / Parens / Quotes / `role` / `ROUTE` / `singer` Invariance (`{c2['songs_tested']}` songs, symmetric + asymmetric `lines`-only decoration, default Pillar B & opt-in A+B):** "
         f"`max_decoded_timestamp_diff_s = {c2['max_decoded_timestamp_diff_s']:.6f}s` (`PASS = {c2['passed']}`)\n"
-        f"3. **`(0, 0)` Explicit-Lane Overlap Non-Enlargement + `preflight.py` Structural Audit + `RuntimeWarning=error` (`{c3['songs_tested']}` songs):** "
+        f"3. **`(0, 0)` Explicit-Lane Overlap Non-Enlargement + `preflight.py` Structural Audit + `RuntimeWarning=error` (`{c3['songs_tested']}` songs, default Pillar B & opt-in A+B):** "
         f"`overlap_enlargements = {c3['explicit_lane_overlap_enlargements']}`, "
         f"`preflight_fail_songs = {c3['preflight_fail_songs']}`, `PASS = {c3['passed']}`\n"
-        f"4. **Synthetic `noStem` Stress Audit (`17` `Int-17` songs):** "
-        f"`Int-17 = {c4['int17_corr_words']}` (`{c4['int17_pure_timing_words']}p`, `{c4['int17_delta_vs_p105']:+d}` vs `10.5`), "
-        f"`newSev vs 6.2.1A = {c4['int17_new_sev_vs_621a']}`, `newSev vs 10.5 = {c4['int17_new_sev_vs_p105']}`, "
-        f"`maxReg = {c4['int17_max_song_reg_vs_p105']:+d}`\n"
+        f"4. **Synthetic `noStem` Stress Audit (`{c4['songs_tested']}` songs, Promoted Pillar B Default):** "
+        f"`Int-17 = {c4['int17_corr_words']}` (`{c4['int17_pure_timing_words']}p`, `{c4['int17_delta_vs_p105']:+d}`, `newSev = {c4['int17_new_sev_vs_621a']}` / `{c4['int17_new_sev_vs_p105']}`, `maxReg = {c4['int17_max_song_reg_vs_p105']:+d}`), "
+        f"`Jam-20 = {c4['jam20_corr_words']}` (`{c4['jam20_delta_vs_p105']:+d}`, `newSev = {c4['jam20_new_sev_vs_621a']}` / `{c4['jam20_new_sev_vs_p105']}`, `rem1s = {c4['jam20_sev_rel_removed_vs_p105']}`), "
+        f"`All-37 = {c4['all37_corr_words']:,}` (`{c4['all37_delta_vs_p105']:+d}`), `PASS = {c4['passed']}`\n"
         f"5. **End-to-End Held-Out Artist (`{c5['held_out_artist']}`) `+1.210s` Perturbation Zero-Leakage Check:** "
         f"`heldout_diff = {c5['max_heldout_decoded_timestamp_diff_s']:.6f}s`, `PASS = {c5['passed']}`\n\n"
-        "## 3. Bonus Zero-Tuning Out-of-Sample Check — *Alvvays — Bored in Bristol (Mixed Lattice)*\n\n"
+        "## 3. Bonus Zero-Tuning Out-of-Sample Check — *Alvvays — Bored in Bristol (Mixed Lattice)* (Promoted Pillar B Default)\n\n"
         f"- **Total Edits:** `{bib.get('combined_edits_count', 0)}` "
         f"(`Pillar A = {bib.get('pillar_a_edits_count', 0)}`, `Pillar B = {bib.get('pillar_b_edits_count', 0)}`), "
         f"`non_enlarging_ok = {bib.get('non_enlarging_ok')}`, `preflight_fail_codes = {bib.get('preflight_fail_codes')}`\n\n"
@@ -675,14 +690,14 @@ def _render_phase111_readme_markdown(ledger: dict[str, Any]) -> str:
         "| :---: | :---: | :---: | :---: | :---: | :---: | :--- |\n"
         f"{bib_rows}\n\n"
         "## 4. Honest Subtraction-Gate & Placement Accounting (`AGENTS.md` §4)\n\n"
-        f"- **Pillar B (`Voiced-Sustain Protector/Extender`, `{loao['all_int17_selected_pillar_b']}`, 13/13 unanimous `LOAO-13`):** "
+        f"- **Pillar B (`Voiced-Sustain Protector/Extender`, `{loao['all_int17_selected_pillar_b']}`, 13/13 unanimous `LOAO-13`, PROMOTED DEFAULT):** "
         f"`Int-17 = {b_only['int17_corr_words']}` (`{b_only['int17_delta_vs_p105']:+d}`), "
         f"`Jam-20 = {b_only['jam20_corr_words']}` (`{b_only['jam20_delta_vs_p105']:+d}`), "
         f"`All-37 = {b_only['all37_corr_words']:,}` (`{b_only['all37_delta_vs_p105']:+d}`), "
         f"`Jam-20 newSev = {b_jam_sev621[0]}+{b_jam_sev621[1]}` vs `6.2.1A` (`{b_jam_sev105[0]}+{b_jam_sev105[1]}` vs `10.5`), "
-        f"`+5/-0` lines across all 37 songs (`0` broken lines), `rem1s = {b_only['all37_sev_rel_removed_vs_p105']}`. "
+        f"`+{b_all37_lf_105}/-{b_all37_lb_105}` lines across all 37 songs (`{b_all37_lb_105}` broken lines), `rem1s = {b_only['all37_sev_rel_removed_vs_p105']}`. "
         f"Strict `<= 0+2` `Jam-20` safety ceiling: **`{'PASS' if b_passes_jam_cap else 'FAIL'}`**.\n"
-        f"- **Pillar A (`Dead-Silence Gap-Stuff Trimmer`, `{loao['all_int17_selected_pillar_a']}`, 12/13 `LOAO-13`):** "
+        f"- **Pillar A (`Dead-Silence Gap-Stuff Trimmer`, `{loao['all_int17_selected_pillar_a']}`, 12/13 `LOAO-13`, SUBTRACTED FROM DEFAULT):** "
         f"`Int-17 = {a_only['int17_corr_words']}` (`{a_only['int17_delta_vs_p105']:+d}`, `0+0` newSev, `+2/-0` lines), "
         f"`Jam-20 = {a_only['jam20_corr_words']}` (`{a_only['jam20_delta_vs_p105']:+d}`, "
         f"`+{a_only['jam20_lines_fixed_broken_vs_p105'][0]}/-{a_only['jam20_lines_fixed_broken_vs_p105'][1]}` lines vs `10.5`), "
@@ -690,11 +705,12 @@ def _render_phase111_readme_markdown(ledger: dict[str, Any]) -> str:
         f"**HOWEVER** zero-touch `Jam-20 newSev = {a_jam_sev621[0]}+{a_jam_sev621[1]}` vs `6.2.1A` "
         f"(`{a_jam_sev105[0]}+{a_jam_sev105[1]}` vs `10.5`). "
         f"Strict `<= 0+2` `Jam-20` safety ceiling: **`{'PASS' if a_passes_jam_cap else 'FAIL (0+1 Jam-20 severe release)'}`**. "
-        "In strict compliance with Zero-Touch `Jamendo-20`, Pillar A was NOT tuned on `Jamendo-20`; under the Subtraction Gate, "
-        "`enable_pillar_a=False, enable_pillar_b=True` is the strictly zero-regression production candidate.\n"
+        "In strict compliance with Zero-Touch `Jamendo-20`, Pillar A was NOT tuned on `Jamendo-20` and is subtracted from the default config (`enable_pillar_a=False, enable_pillar_b=True`).\n"
         f"- **Placement Ablation (`Post-10.5` vs `Upstream Base-Clean + 10.5 + Post-10.5`):** "
-        f"`Post-10.5` only (`All-37 = {comb_loao['all37_corr_words']:,}`, `{comb_loao['all37_delta_vs_p105']:+d}`) "
-        f"strictly dominates `Upstream + 10.5 + Post-10.5` (`All-37 = {up_post['all37_corr_words']:,}`, `{up_post['all37_delta_vs_p105']:+d}`) "
+        f"For the promoted Pillar B default, `Post-10.5` only (`All-37 = {b_only['all37_corr_words']:,}`, `{b_only['all37_delta_vs_p105']:+d}`) "
+        f"vs `Upstream + 10.5 + Post-10.5` (`All-37 = {up_post_b['all37_corr_words']:,}`, `{up_post_b['all37_delta_vs_p105']:+d}`); "
+        f"for opt-in `A + B`, `Post-10.5` only (`All-37 = {comb_loao['all37_corr_words']:,}`, `{comb_loao['all37_delta_vs_p105']:+d}`) "
+        f"strictly dominates `Upstream + 10.5 + Post-10.5` (`All-37 = {up_post_ab['all37_corr_words']:,}`, `{up_post_ab['all37_delta_vs_p105']:+d}`) "
         "because mutating `base` upstream shifts frozen `Phase 10.5` candidate features out of distribution.\n"
     )
 
@@ -712,6 +728,9 @@ def verify_ledger_only(ledger_path: Path, readme_path: Path | None = None) -> No
             f"Phase 11.1 ledger payload SHA mismatch: {ledger['ledger_payload_sha256']} != {expected_sha}"
         )
         assert ledger["jamendolyrics_used_in_training"] is False
+        assert ledger["default_config"]["enable_pillar_a"] is False
+        assert ledger["default_config"]["enable_pillar_b"] is True
+        assert ledger["promoted_arm"] == "loao13_pillar_b_only"
         certs = ledger["certificates"]
         assert (
             certs["cert1_stale_floor_plus_minus_12db_float32_gain_invariance"][
@@ -728,6 +747,7 @@ def verify_ledger_only(ledger_path: Path, readme_path: Path | None = None) -> No
         assert (
             certs["cert3_overlap_non_enlargement_preflight_and_runtime_warnings"]["passed"] is True
         )
+        assert certs["cert4_synthetic_nostem_stress_audit_all37"]["passed"] is True
         assert certs["cert5_heldout_artist_perturbation_zero_leakage"]["passed"] is True
 
         eff_readme = readme_path if readme_path is not None else (ledger_path.parent / "README.md")
@@ -736,13 +756,13 @@ def verify_ledger_only(ledger_path: Path, readme_path: Path | None = None) -> No
             actual_md = eff_readme.read_text(encoding="utf-8")
             assert actual_md == expected_md, f"README drift vs {ledger_path} at {eff_readme}!"
 
-    comb = ledger["arms"]["loao13_combined_post105"]
+    prom = ledger["arms"][ledger["promoted_arm"]]
     print(
         f"Phase 11.1 ledger verified OK: code_sha={live_code_sha[:12]}... "
-        f"ledger_sha={expected_sha[:12]}... "
-        f"Int-17={comb['int17_corr_words']}({comb['int17_pure_timing_words']}p, {comb['int17_delta_vs_p105']:+d}) "
-        f"Jam-20={comb['jam20_corr_words']}({comb['jam20_delta_vs_p105']:+d}) "
-        f"All-37={comb['all37_corr_words']}({comb['all37_delta_vs_p105']:+d})",
+        f"ledger_sha={expected_sha[:12]}... promoted={ledger['promoted_arm']} "
+        f"Int-17={prom['int17_corr_words']}({prom['int17_pure_timing_words']}p, {prom['int17_delta_vs_p105']:+d}) "
+        f"Jam-20={prom['jam20_corr_words']}({prom['jam20_delta_vs_p105']:+d}) "
+        f"All-37={prom['all37_corr_words']}({prom['all37_delta_vs_p105']:+d})",
         flush=True,
     )
 
@@ -869,14 +889,14 @@ def run_full_phase111_benchmark(
         )
         for s in all37
     }
-    sigs_nostem_17 = {
+    sigs_nostem_37 = {
         s: extract_phase111_acoustic_signals(
             meta_37[s]["prof"],
             lead_levels_db=None,
             backing_levels_db=None,
             stem_frame_s=0.05,
         )
-        for s in int17
+        for s in all37
     }
 
     def _run_cfg_on_songs(
@@ -982,10 +1002,12 @@ def run_full_phase111_benchmark(
     locked_cfg_a = _build_combined_cfg(all17_op_a, "ABSTAIN")
     locked_cfg_b = _build_combined_cfg("ABSTAIN", all17_op_b)
     locked_cfg_ab = _build_combined_cfg(all17_op_a, all17_op_b)
+    locked_cfg_default = locked_cfg_b
 
-    # Verify default Phase111ReleasePhysicsConfig() matches all_int17 LOAO-selected operating point
-    assert locked_cfg_ab == Phase111ReleasePhysicsConfig(), (
-        f"Default Phase111ReleasePhysicsConfig() drift vs all_int17 LOAO selection ({all17_op_a} + {all17_op_b})!"
+    # Verify default Phase111ReleasePhysicsConfig() matches the surviving Subtraction-Gate Pillar B
+    # all_int17 LOAO-selected operating point (`enable_pillar_a=False, enable_pillar_b=True`).
+    assert locked_cfg_default == Phase111ReleasePhysicsConfig(), (
+        f"Default Phase111ReleasePhysicsConfig() drift vs Subtraction-Gate Pillar B selection ({all17_op_b})!"
     )
 
     # Assemble strict nested LOAO-13 (Int-17) + zero-touch all_int17 (Jamendo-20) predictions
@@ -1030,104 +1052,118 @@ def run_full_phase111_benchmark(
 
     # === 3. Placement Ablation: Upstream Base-Clean + Phase 10.5 + Post-10.5 (Honest Report) ===
     print("\n=== Placement Ablation: Upstream Base-Clean + Phase 10.5 + Post-10.5 ===", flush=True)
-    up_post_u: dict[str, list[Line]] = {}
-    up_post_p: dict[str, list[Line]] = {}
-    up_ei = up_ej = up_pa = up_pb = 0
-    for s in all37:
-        m = meta_37[s]
-        u = default_up_37[s]
-        slug_proj = m["slug_proj"] if s in int17 else None
-        fold_key = canonical_artist_fold(s) if s in int17 else "all_int17"
-        cfg_105 = op_by_id_105[p105_ledger["selected_operating_point_by_fold"][fold_key]]
-        cfg_rel = (
-            _build_combined_cfg(fold_ops_a[fold_key], fold_ops_b[fold_key])
-            if s in int17
-            else locked_cfg_ab
-        )
-        res_up = apply_phase111_release_physics(
-            u["base_94a_p10"],
-            m["prof"],
-            full_nano_lines=m["full_nano"],
-            asr_doc=m["asr_doc"],
-            selected_windows=u["sel_wins"],
-            lead_levels_db=m["lf_levels"],
-            backing_levels_db=m["bk_levels"],
-            stem_frame_s=float(m["lf_fs"]),
-            config=cfg_rel,
-            precomputed_signals=sigs_37[s],
-        )
-        if res_up.changed_words_count > 0:
-            mh_f, svh_f, ph_f = ckpt["heads_by_fold"][fold_key]
-            ra_c, rr_c, _ = build_phase103_dedup_mbr_lattice_features(
-                res_up.lines,
-                m["full_nano"],
-                m["asr_doc"],
-                u["sel_wins"],
-                m["prof"],
-                lines_621a=u["lines_621a"],
-                lines_72ab=u["lines_72ab"],
-                cold_lines=m["cold"],
-                anchored_lines=m["anc"] if (s in int17 and bool(m["has_anc"])) else None,
-                has_machine_anchors=bool(m["has_anc"]) if s in int17 else False,
-                lead_levels_db=m["lf_levels"],
-                backing_levels_db=m["bk_levels"],
-                stem_frame_s=float(m["lf_fs"]),
-            )
-            pm_c = predict_phase101_marginal_and_severe_probabilities(
-                mh_f, svh_f, ra_c, rr_c, alpha_rel=0.50
-            )
-            ss_c = build_phase103_dedup_span_and_seam_tensors(
-                ra_c,
-                pm_c,
-                m["prof"],
-                lead_levels_db=m["lf_levels"],
-                backing_levels_db=m["bk_levels"],
-                stem_frame_s=float(m["lf_fs"]),
-            )
-            ep_c = {
-                "p_marg": pm_c,
-                "ss_meta": {
-                    "span_meta": ss_c["span_meta"],
-                    "span_slices": ss_c["span_slices"],
-                    "seam_meta": ss_c["seam_meta"],
-                    "seam_slices": ss_c["seam_slices"],
-                },
-                "ss_preds": predict_phase101_span_and_seam_probabilities(ph_f[0], ph_f[1], ss_c),
-            }
-            arr_c, _ = _decode_one_song_prod(
-                ra_c,
-                ep_c,
-                res_up.lines,
-                u["lines_82ab"],
-                bool(m["has_anc"]) if s in int17 else False,
-                slug_proj,
-                cfg_105,
-            )
-            mid_lines = apply_phase101_endpoint_array_to_lines(res_up.lines, arr_c)
-        else:
-            mid_lines = p105_unproj[s]
 
-        res_post = apply_phase111_release_physics(
-            mid_lines,
-            m["prof"],
-            full_nano_lines=m["full_nano"],
-            asr_doc=m["asr_doc"],
-            selected_windows=u["sel_wins"],
-            lead_levels_db=m["lf_levels"],
-            backing_levels_db=m["bk_levels"],
-            stem_frame_s=float(m["lf_fs"]),
-            config=cfg_rel,
-            precomputed_signals=sigs_37[s],
-        )
-        up_post_u[s] = res_post.lines
-        up_post_p[s] = p10_bench._project_song_lines(slug_proj, res_post.lines)
-        tot_s = res_up.changed_words_count + res_post.changed_words_count
-        if s in int17:
-            up_ei += tot_s
-        else:
-            up_ej += tot_s
-        up_pa += res_up.pillar_a_edits_count + res_post.pillar_a_edits_count
-        up_pb += res_up.pillar_b_edits_count + res_post.pillar_b_edits_count
+    def _run_upstream_plus_post_placement(
+        fold_a: dict[str, str],
+        fold_b: dict[str, str],
+        jam_cfg: Phase111ReleasePhysicsConfig,
+    ) -> tuple[dict[str, list[Line]], dict[str, list[Line]], int, int, int, int]:
+        up_u: dict[str, list[Line]] = {}
+        up_p: dict[str, list[Line]] = {}
+        ei = ej = pa = pb = 0
+        for s in all37:
+            m = meta_37[s]
+            u = default_up_37[s]
+            slug_proj = m["slug_proj"] if s in int17 else None
+            fold_key = canonical_artist_fold(s) if s in int17 else "all_int17"
+            cfg_105 = op_by_id_105[p105_ledger["selected_operating_point_by_fold"][fold_key]]
+            cfg_rel = (
+                _build_combined_cfg(fold_a[fold_key], fold_b[fold_key]) if s in int17 else jam_cfg
+            )
+            res_up = apply_phase111_release_physics(
+                u["base_94a_p10"],
+                m["prof"],
+                full_nano_lines=m["full_nano"],
+                asr_doc=m["asr_doc"],
+                selected_windows=u["sel_wins"],
+                lead_levels_db=m["lf_levels"],
+                backing_levels_db=m["bk_levels"],
+                stem_frame_s=float(m["lf_fs"]),
+                config=cfg_rel,
+                precomputed_signals=sigs_37[s],
+            )
+            if res_up.changed_words_count > 0:
+                mh_f, svh_f, ph_f = ckpt["heads_by_fold"][fold_key]
+                ra_c, rr_c, _ = build_phase103_dedup_mbr_lattice_features(
+                    res_up.lines,
+                    m["full_nano"],
+                    m["asr_doc"],
+                    u["sel_wins"],
+                    m["prof"],
+                    lines_621a=u["lines_621a"],
+                    lines_72ab=u["lines_72ab"],
+                    cold_lines=m["cold"],
+                    anchored_lines=m["anc"] if (s in int17 and bool(m["has_anc"])) else None,
+                    has_machine_anchors=bool(m["has_anc"]) if s in int17 else False,
+                    lead_levels_db=m["lf_levels"],
+                    backing_levels_db=m["bk_levels"],
+                    stem_frame_s=float(m["lf_fs"]),
+                )
+                pm_c = predict_phase101_marginal_and_severe_probabilities(
+                    mh_f, svh_f, ra_c, rr_c, alpha_rel=0.50
+                )
+                ss_c = build_phase103_dedup_span_and_seam_tensors(
+                    ra_c,
+                    pm_c,
+                    m["prof"],
+                    lead_levels_db=m["lf_levels"],
+                    backing_levels_db=m["bk_levels"],
+                    stem_frame_s=float(m["lf_fs"]),
+                )
+                ep_c = {
+                    "p_marg": pm_c,
+                    "ss_meta": {
+                        "span_meta": ss_c["span_meta"],
+                        "span_slices": ss_c["span_slices"],
+                        "seam_meta": ss_c["seam_meta"],
+                        "seam_slices": ss_c["seam_slices"],
+                    },
+                    "ss_preds": predict_phase101_span_and_seam_probabilities(
+                        ph_f[0], ph_f[1], ss_c
+                    ),
+                }
+                arr_c, _ = _decode_one_song_prod(
+                    ra_c,
+                    ep_c,
+                    res_up.lines,
+                    u["lines_82ab"],
+                    bool(m["has_anc"]) if s in int17 else False,
+                    slug_proj,
+                    cfg_105,
+                )
+                mid_lines = apply_phase101_endpoint_array_to_lines(res_up.lines, arr_c)
+            else:
+                mid_lines = p105_unproj[s]
+
+            res_post = apply_phase111_release_physics(
+                mid_lines,
+                m["prof"],
+                full_nano_lines=m["full_nano"],
+                asr_doc=m["asr_doc"],
+                selected_windows=u["sel_wins"],
+                lead_levels_db=m["lf_levels"],
+                backing_levels_db=m["bk_levels"],
+                stem_frame_s=float(m["lf_fs"]),
+                config=cfg_rel,
+                precomputed_signals=sigs_37[s],
+            )
+            up_u[s] = res_post.lines
+            up_p[s] = p10_bench._project_song_lines(slug_proj, res_post.lines)
+            tot_s = res_up.changed_words_count + res_post.changed_words_count
+            if s in int17:
+                ei += tot_s
+            else:
+                ej += tot_s
+            pa += res_up.pillar_a_edits_count + res_post.pillar_a_edits_count
+            pb += res_up.pillar_b_edits_count + res_post.pillar_b_edits_count
+        return (up_u, up_p, ei, ej, pa, pb)
+
+    up_b_u, up_b_p, up_b_ei, up_b_ej, up_b_pa, up_b_pb = _run_upstream_plus_post_placement(
+        abstain_folds, fold_ops_b, locked_cfg_b
+    )
+    up_post_u, up_post_p, up_ei, up_ej, up_pa, up_pb = _run_upstream_plus_post_placement(
+        fold_ops_a, fold_ops_b, locked_cfg_ab
+    )
 
     # === 4. Score All Arms Consistently ===
     print("\n=== 37-Song Scoreboard (Int-17 LOAO-13 + Zero-Touch Jamendo-20) ===", flush=True)
@@ -1188,6 +1224,16 @@ def run_full_phase111_benchmark(
             pillar_b_edits_37=sum(locked_ab_b.values()),
             **common_kw,
         ),
+        "upstream_plus_post105_pillar_b": _summarize_arm_metrics(
+            "Upstream + 10.5 + Post-10.5 (Pillar B)",
+            up_b_p,
+            up_b_u,
+            edits_int17=up_b_ei,
+            edits_jam20=up_b_ej,
+            pillar_a_edits_37=up_b_pa,
+            pillar_b_edits_37=up_b_pb,
+            **common_kw,
+        ),
         "upstream_plus_post105_combined": _summarize_arm_metrics(
             "Upstream + 10.5 + Post-10.5 (A+B)",
             up_post_p,
@@ -1207,6 +1253,7 @@ def run_full_phase111_benchmark(
     )
 
     # Cert 1: +/-12 dB STALE-FLOOR float32 stem-gain invariance (37/37 songs, opposite-sign lead/back shifts!)
+    # Verified across BOTH promoted default Pillar B AND opt-in Pillar A+B!
     max_gain_diff_s = 0.0
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
@@ -1214,47 +1261,55 @@ def run_full_phase111_benchmark(
             m = meta_37[s]
             u = default_up_37[s]
             p_orig = m["prof"]
-            ref_lns = locked_ab_u[s]
-            for g_db in (-12.0, 12.0):
-                g32 = np.float32(g_db)
-                sh_eff = (np.asarray(p_orig.eff_db, dtype=np.float32) + g32).astype(float).tolist()
-                sh_lvl = (
-                    (np.asarray(p_orig.levels_db, dtype=np.float32) + g32).astype(float).tolist()
-                    if getattr(p_orig, "levels_db", None) is not None
-                    else sh_eff
-                )
-                # Intentionally leave breath_floor_db and loud_floor_db STALE / UNSHIFTED!
-                p_sh = dataclasses.replace(copy.copy(p_orig), eff_db=sh_eff, levels_db=sh_lvl)
-                lf_sh = (
-                    (np.asarray(m["lf_levels"], dtype=np.float32) + g32).astype(float).tolist()
-                    if m["lf_levels"]
-                    else None
-                )
-                bk_sh = (
-                    (np.asarray(m["bk_levels"], dtype=np.float32) - g32).astype(float).tolist()
-                    if m["bk_levels"]
-                    else None
-                )
-                res_sh = apply_phase111_release_physics(
-                    p105_unproj[s],
-                    p_sh,
-                    full_nano_lines=m["full_nano"],
-                    asr_doc=m["asr_doc"],
-                    selected_windows=u["sel_wins"],
-                    lead_levels_db=lf_sh,
-                    backing_levels_db=bk_sh,
-                    stem_frame_s=float(m["lf_fs"]),
-                    config=locked_cfg_ab,
-                )
-                max_gain_diff_s = max(
-                    max_gain_diff_s, p10_bench._max_lines_abs_diff_s(ref_lns, res_sh.lines)
-                )
+            for cfg_chk, ref_lns in (
+                (locked_cfg_default, loao_b_u[s]),
+                (locked_cfg_ab, locked_ab_u[s]),
+            ):
+                for g_db in (-12.0, 12.0):
+                    g32 = np.float32(g_db)
+                    sh_eff = (
+                        (np.asarray(p_orig.eff_db, dtype=np.float32) + g32).astype(float).tolist()
+                    )
+                    sh_lvl = (
+                        (np.asarray(p_orig.levels_db, dtype=np.float32) + g32)
+                        .astype(float)
+                        .tolist()
+                        if getattr(p_orig, "levels_db", None) is not None
+                        else sh_eff
+                    )
+                    # Intentionally leave breath_floor_db and loud_floor_db STALE / UNSHIFTED!
+                    p_sh = dataclasses.replace(copy.copy(p_orig), eff_db=sh_eff, levels_db=sh_lvl)
+                    lf_sh = (
+                        (np.asarray(m["lf_levels"], dtype=np.float32) + g32).astype(float).tolist()
+                        if m["lf_levels"]
+                        else None
+                    )
+                    bk_sh = (
+                        (np.asarray(m["bk_levels"], dtype=np.float32) - g32).astype(float).tolist()
+                        if m["bk_levels"]
+                        else None
+                    )
+                    res_sh = apply_phase111_release_physics(
+                        p105_unproj[s],
+                        p_sh,
+                        full_nano_lines=m["full_nano"],
+                        asr_doc=m["asr_doc"],
+                        selected_windows=u["sel_wins"],
+                        lead_levels_db=lf_sh,
+                        backing_levels_db=bk_sh,
+                        stem_frame_s=float(m["lf_fs"]),
+                        config=cfg_chk,
+                    )
+                    max_gain_diff_s = max(
+                        max_gain_diff_s, p10_bench._max_lines_abs_diff_s(ref_lns, res_sh.lines)
+                    )
     print(
-        f"  [Cert 1] +/-12 dB stale-floor float32 gain invariance (37/37): {max_gain_diff_s:.6f}s",
+        f"  [Cert 1] +/-12 dB stale-floor float32 gain invariance (37/37, default+opt-in): {max_gain_diff_s:.6f}s",
         flush=True,
     )
 
     # Cert 2: Editorial punctuation / parens / quotes / role / ROUTE / singer invariance (37/37 songs)
+    # Tests BOTH symmetric (lines + full_nano decorated) AND asymmetric (lines decorated, full_nano/windows untouched)!
     max_editorial_diff_s = 0.0
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
@@ -1263,24 +1318,29 @@ def run_full_phase111_benchmark(
             u = default_up_37[s]
             dec_in = _decorate_lines_for_domain_audit(p105_unproj[s], idx_s + 1)
             dec_nano = _decorate_lines_for_domain_audit(m["full_nano"], idx_s + 5)
-            res_dec = apply_phase111_release_physics(
-                dec_in,
-                m["prof"],
-                full_nano_lines=dec_nano,
-                asr_doc=m["asr_doc"],
-                selected_windows=u["sel_wins"],
-                lead_levels_db=m["lf_levels"],
-                backing_levels_db=m["bk_levels"],
-                stem_frame_s=float(m["lf_fs"]),
-                config=locked_cfg_ab,
-                precomputed_signals=sigs_37[s],
-            )
-            max_editorial_diff_s = max(
-                max_editorial_diff_s,
-                p10_bench._max_lines_abs_diff_s(locked_ab_u[s], res_dec.lines),
-            )
+            for cfg_chk, ref_lns in (
+                (locked_cfg_default, loao_b_u[s]),
+                (locked_cfg_ab, locked_ab_u[s]),
+            ):
+                for nano_variant in (dec_nano, m["full_nano"]):
+                    res_dec = apply_phase111_release_physics(
+                        dec_in,
+                        m["prof"],
+                        full_nano_lines=nano_variant,
+                        asr_doc=m["asr_doc"],
+                        selected_windows=u["sel_wins"],
+                        lead_levels_db=m["lf_levels"],
+                        backing_levels_db=m["bk_levels"],
+                        stem_frame_s=float(m["lf_fs"]),
+                        config=cfg_chk,
+                        precomputed_signals=sigs_37[s],
+                    )
+                    max_editorial_diff_s = max(
+                        max_editorial_diff_s,
+                        p10_bench._max_lines_abs_diff_s(ref_lns, res_dec.lines),
+                    )
     print(
-        f"  [Cert 2] Editorial/parens/role/ROUTE invariance (37/37): {max_editorial_diff_s:.6f}s",
+        f"  [Cert 2] Editorial/parens/role/ROUTE invariance (37/37, sym+asym): {max_editorial_diff_s:.6f}s",
         flush=True,
     )
 
@@ -1289,49 +1349,75 @@ def run_full_phase111_benchmark(
     preflight_fail_songs = 0
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
-        for s in all37:
-            if not _explicit_lane_overlaps_non_enlarging_ms(raw82_by_song[s], loao_ab_u[s]):
-                ov_enlargements += 1
-            if not _explicit_lane_overlaps_non_enlarging_ms(p105_unproj[s], loao_ab_u[s]):
-                ov_enlargements += 1
-            dur_s = float(meta_37[s]["prof"].duration)
-            pf_issues = _check_structural_integrity(loao_ab_u[s], dur_s, ear_verified=False)
-            if any(iss.severity == "fail" for iss in pf_issues):
-                preflight_fail_songs += 1
+        for arm_u in (loao_b_u, loao_ab_u):
+            for s in all37:
+                if not _explicit_lane_overlaps_non_enlarging_ms(raw82_by_song[s], arm_u[s]):
+                    ov_enlargements += 1
+                if not _explicit_lane_overlaps_non_enlarging_ms(p105_unproj[s], arm_u[s]):
+                    ov_enlargements += 1
+                dur_s = float(meta_37[s]["prof"].duration)
+                pf_issues = _check_structural_integrity(arm_u[s], dur_s, ear_verified=False)
+                if any(iss.severity == "fail" for iss in pf_issues):
+                    preflight_fail_songs += 1
     print(
-        f"  [Cert 3] Overlap non-enlargement + preflight structural (37/37): "
+        f"  [Cert 3] Overlap non-enlargement + preflight structural (37/37, default+opt-in): "
         f"enlargements={ov_enlargements}, preflight_fails={preflight_fail_songs}",
         flush=True,
     )
 
-    # Cert 4: Synthetic noStem LOAO-13 stress audit on Int-17
+    # Cert 4: Synthetic noStem stress audit across ALL 37 songs (Int-17 + Jam-20) on promoted Pillar B default
     ns_u, ns_p, ns_t, _, _ = _run_cfg_on_songs(
-        int17, locked_cfg_ab, base_map=p105_unproj, sig_map=sigs_nostem_17
+        all37, locked_cfg_default, base_map=p105_unproj, sig_map=sigs_nostem_37
     )
-    sc_ns_621 = score_authoritative_alignment_corpus(
-        ns_p,
+    sc_ns_int_621 = score_authoritative_alignment_corpus(
+        {s: ns_p[s] for s in int17},
         {s: clips_all[s] for s in int17},
         control_preds_by_song={s: ctrl621_proj[s] for s in int17},
     )
-    sc_ns_105 = score_authoritative_alignment_corpus(
-        ns_p,
+    sc_ns_int_105 = score_authoritative_alignment_corpus(
+        {s: ns_p[s] for s in int17},
         {s: clips_all[s] for s in int17},
         control_preds_by_song={s: p105_proj[s] for s in int17},
+    )
+    sc_ns_jam_621 = score_authoritative_alignment_corpus(
+        {s: ns_p[s] for s in jam20},
+        {s: clips_all[s] for s in jam20},
+        control_preds_by_song={s: ctrl621_proj[s] for s in jam20},
+    )
+    sc_ns_jam_105 = score_authoritative_alignment_corpus(
+        {s: ns_p[s] for s in jam20},
+        {s: clips_all[s] for s in jam20},
+        control_preds_by_song={s: p105_proj[s] for s in jam20},
     )
     sc_105_ref_i = score_authoritative_alignment_corpus(
         {s: p105_proj[s] for s in int17}, {s: clips_all[s] for s in int17}
     )
-    ns_max_reg = max(
-        int(sc_ns_621["north_star"]["per_song"][s]["words_requiring_correction"])
+    sc_105_ref_j = score_authoritative_alignment_corpus(
+        {s: p105_proj[s] for s in jam20}, {s: clips_all[s] for s in jam20}
+    )
+    ns_max_reg_int = max(
+        int(sc_ns_int_621["north_star"]["per_song"][s]["words_requiring_correction"])
         - int(sc_105_ref_i["north_star"]["per_song"][s]["words_requiring_correction"])
         for s in int17
     )
+    ns_all37_words = int(sc_ns_int_621["total_words_requiring_correction"]) + int(
+        sc_ns_jam_621["total_words_requiring_correction"]
+    )
+    ns_all37_delta = ns_all37_words - (
+        int(sc_105_ref_i["total_words_requiring_correction"])
+        + int(sc_105_ref_j["total_words_requiring_correction"])
+    )
     print(
-        f"  [Cert 4] Synthetic noStem Int-17: words={sc_ns_621['total_words_requiring_correction']} "
-        f"({sc_ns_621['pure_matched_timing_only_correction_words']}p), "
-        f"nSev621={[sc_ns_621['severe_onsets_created'], sc_ns_621['severe_releases_created']]}, "
-        f"nSev105={[sc_ns_105['severe_onsets_created'], sc_ns_105['severe_releases_created']]}, "
-        f"maxReg={ns_max_reg:+d}",
+        f"  [Cert 4] Synthetic noStem All-37 (Pillar B default): "
+        f"Int17={sc_ns_int_621['total_words_requiring_correction']} "
+        f"({sc_ns_int_621['pure_matched_timing_only_correction_words']}p, "
+        f"nSev621={[sc_ns_int_621['severe_onsets_created'], sc_ns_int_621['severe_releases_created']]}, "
+        f"nSev105={[sc_ns_int_105['severe_onsets_created'], sc_ns_int_105['severe_releases_created']]}, "
+        f"maxReg={ns_max_reg_int:+d}) | "
+        f"Jam20={sc_ns_jam_621['total_words_requiring_correction']} "
+        f"(nSev621={[sc_ns_jam_621['severe_onsets_created'], sc_ns_jam_621['severe_releases_created']]}, "
+        f"nSev105={[sc_ns_jam_105['severe_onsets_created'], sc_ns_jam_105['severe_releases_created']]}, "
+        f"rem1s={sc_ns_jam_105['severe_releases_removed']}) | All37={ns_all37_words}({ns_all37_delta:+d})",
         flush=True,
     )
 
@@ -1348,10 +1434,13 @@ def run_full_phase111_benchmark(
     pert_op_b, _ = _select_loao_pillar_op(
         tr_ho, b_proj_int17, p105_proj, ctrl621_proj, clips_pert, b_ed_int17
     )
-    cfg_pert_ho = _build_combined_cfg(pert_op_a, pert_op_b)
-    pert_u, _, _, _, _ = _run_cfg_on_songs(te_ho, cfg_pert_ho, base_map=p105_unproj)
+    cfg_pert_b = _build_combined_cfg("ABSTAIN", pert_op_b)
+    cfg_pert_ab = _build_combined_cfg(pert_op_a, pert_op_b)
+    pert_b_u, _, _, _, _ = _run_cfg_on_songs(te_ho, cfg_pert_b, base_map=p105_unproj)
+    pert_ab_u, _, _, _, _ = _run_cfg_on_songs(te_ho, cfg_pert_ab, base_map=p105_unproj)
     ho_pert_diff_s = max(
-        p10_bench._max_lines_abs_diff_s(loao_ab_u[s_te], pert_u[s_te]) for s_te in te_ho
+        max(p10_bench._max_lines_abs_diff_s(loao_b_u[s_te], pert_b_u[s_te]) for s_te in te_ho),
+        max(p10_bench._max_lines_abs_diff_s(loao_ab_u[s_te], pert_ab_u[s_te]) for s_te in te_ho),
     )
     print(
         f"  [Cert 5] Held-out artist ({ho_art}) +1.210s perturbation zero-leakage: "
@@ -1359,11 +1448,11 @@ def run_full_phase111_benchmark(
         flush=True,
     )
 
-    # === 6. Bonus Zero-Tuning Out-of-Sample Check on Bored in Bristol ===
+    # === 6. Bonus Zero-Tuning Out-of-Sample Check on Bored in Bristol (Promoted Pillar B Default) ===
     print(
         "\n=== Bonus Zero-Tuning Check: Alvvays - Bored in Bristol (Mixed Lattice) ===", flush=True
     )
-    bib_doc = run_bored_in_bristol_zero_tuning_check(bored_in_bristol_dir, locked_cfg_ab)
+    bib_doc = run_bored_in_bristol_zero_tuning_check(bored_in_bristol_dir, locked_cfg_default)
     if bib_doc.get("available"):
         for sp in bib_doc["spotlight_p2_p5"]:
             print(
@@ -1382,42 +1471,68 @@ def run_full_phase111_benchmark(
     certificates = {
         "cert1_stale_floor_plus_minus_12db_float32_gain_invariance": {
             "songs_tested": len(all37),
+            "modes_tested": ["default_pillar_b", "opt_in_pillar_a_plus_b"],
             "max_decoded_timestamp_diff_s": round(max_gain_diff_s, 6),
             "passed": max_gain_diff_s == 0.0,
         },
         "cert2_editorial_punctuation_parens_role_route_invariance": {
             "songs_tested": len(all37),
+            "symmetric_and_asymmetric_tested": True,
+            "modes_tested": ["default_pillar_b", "opt_in_pillar_a_plus_b"],
             "max_decoded_timestamp_diff_s": round(max_editorial_diff_s, 6),
             "passed": max_editorial_diff_s == 0.0,
         },
         "cert3_overlap_non_enlargement_preflight_and_runtime_warnings": {
             "songs_tested": len(all37),
+            "modes_tested": ["default_pillar_b", "opt_in_pillar_a_plus_b"],
             "runtime_warning_as_error": True,
             "explicit_lane_overlap_enlargements": ov_enlargements,
             "preflight_fail_songs": preflight_fail_songs,
             "passed": (ov_enlargements == 0 and preflight_fail_songs == 0),
         },
-        "cert4_synthetic_nostem_stress_audit_int17": {
-            "songs_tested": len(int17),
-            "edits_int17": sum(ns_t.values()),
-            "int17_corr_words": int(sc_ns_621["total_words_requiring_correction"]),
-            "int17_pure_timing_words": int(sc_ns_621["pure_matched_timing_only_correction_words"]),
-            "int17_delta_vs_p105": int(sc_ns_621["total_words_requiring_correction"])
+        "cert4_synthetic_nostem_stress_audit_all37": {
+            "songs_tested": len(all37),
+            "arm_tested": "default_pillar_b",
+            "edits_int17": sum(ns_t[s] for s in int17),
+            "edits_jam20": sum(ns_t[s] for s in jam20),
+            "int17_corr_words": int(sc_ns_int_621["total_words_requiring_correction"]),
+            "int17_pure_timing_words": int(
+                sc_ns_int_621["pure_matched_timing_only_correction_words"]
+            ),
+            "int17_delta_vs_p105": int(sc_ns_int_621["total_words_requiring_correction"])
             - int(sc_105_ref_i["total_words_requiring_correction"]),
             "int17_new_sev_vs_621a": [
-                int(sc_ns_621["severe_onsets_created"]),
-                int(sc_ns_621["severe_releases_created"]),
+                int(sc_ns_int_621["severe_onsets_created"]),
+                int(sc_ns_int_621["severe_releases_created"]),
             ],
             "int17_new_sev_vs_p105": [
-                int(sc_ns_105["severe_onsets_created"]),
-                int(sc_ns_105["severe_releases_created"]),
+                int(sc_ns_int_105["severe_onsets_created"]),
+                int(sc_ns_int_105["severe_releases_created"]),
             ],
-            "int17_max_song_reg_vs_p105": int(ns_max_reg),
+            "int17_max_song_reg_vs_p105": int(ns_max_reg_int),
+            "jam20_corr_words": int(sc_ns_jam_621["total_words_requiring_correction"]),
+            "jam20_delta_vs_p105": int(sc_ns_jam_621["total_words_requiring_correction"])
+            - int(sc_105_ref_j["total_words_requiring_correction"]),
+            "jam20_new_sev_vs_621a": [
+                int(sc_ns_jam_621["severe_onsets_created"]),
+                int(sc_ns_jam_621["severe_releases_created"]),
+            ],
+            "jam20_new_sev_vs_p105": [
+                int(sc_ns_jam_105["severe_onsets_created"]),
+                int(sc_ns_jam_105["severe_releases_created"]),
+            ],
+            "jam20_sev_rel_removed_vs_p105": int(sc_ns_jam_105["severe_releases_removed"]),
+            "all37_corr_words": int(ns_all37_words),
+            "all37_delta_vs_p105": int(ns_all37_delta),
             "passed": (
-                int(sc_ns_621["severe_onsets_created"]) == 0
-                and int(sc_ns_621["severe_releases_created"]) == 0
-                and int(sc_ns_105["severe_onsets_created"]) == 0
-                and int(sc_ns_105["severe_releases_created"]) == 0
+                int(sc_ns_int_621["severe_onsets_created"]) == 0
+                and int(sc_ns_int_621["severe_releases_created"]) == 0
+                and int(sc_ns_int_105["severe_onsets_created"]) == 0
+                and int(sc_ns_int_105["severe_releases_created"]) == 0
+                and int(sc_ns_jam_621["severe_onsets_created"]) == 0
+                and int(sc_ns_jam_621["severe_releases_created"]) <= 2
+                and int(sc_ns_jam_105["severe_onsets_created"]) == 0
+                and int(sc_ns_jam_105["severe_releases_created"]) == 0
             ),
         },
         "cert5_heldout_artist_perturbation_zero_leakage": {
@@ -1434,11 +1549,16 @@ def run_full_phase111_benchmark(
         "schema_version": 1,
         "phase": "phase11_1_symmetric_release_physics",
         "phase111_code_sha256": live_code_sha,
+        "promoted_arm": "loao13_pillar_b_only",
+        "subtraction_gate_status": {
+            "pillar_a_dead_silence_trim": "REJECTED_SUBTRACTED_FROM_DEFAULT",
+            "pillar_b_voiced_sustain_extend": "PROMOTED_DEFAULT",
+        },
         "jamendolyrics_used_in_training": False,
         "zero_touch_jamendo20_protocol": True,
         "zero_song_specific_rules": True,
         "cloud_spend_usd": 0.0,
-        "default_config": dataclasses.asdict(locked_cfg_ab),
+        "default_config": dataclasses.asdict(locked_cfg_default),
         "loao13_nested_selection": {
             "all_int17_selected_pillar_a": all17_op_a,
             "all_int17_selected_pillar_b": all17_op_b,
