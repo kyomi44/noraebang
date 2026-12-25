@@ -183,7 +183,12 @@ def _shift_gain_stale_floors_f32(prof: Any, gain_db: float) -> Any:
     )
 
 
-def _inject_unison_bleed_plus_12db(lead_prof: Any, backing_prof: Any) -> Any:
+def _inject_unison_bleed_plus_12db(
+    lead_prof: Any,
+    backing_prof: Any,
+    *,
+    fallback_ctc_prof: Any = None,
+) -> Any:
     if lead_prof is None or backing_prof is None:
         return backing_prof
     sh_lead = _shift_gain_stale_floors_f32(lead_prof, +12.0)
@@ -214,17 +219,23 @@ def _inject_unison_bleed_plus_12db(lead_prof: Any, backing_prof: Any) -> Any:
         "sbr_weights": np.maximum(sh_lead.sbr_weights[:nf], backing_prof.sbr_weights[:nf]).tolist(),
     }
     l_ctc = getattr(sh_lead, "ctc_char_log_posteriors", None)
+    if not isinstance(l_ctc, dict) and fallback_ctc_prof is not None:
+        l_ctc = getattr(fallback_ctc_prof, "ctc_char_log_posteriors", None)
     b_ctc = getattr(backing_prof, "ctc_char_log_posteriors", None)
     if isinstance(l_ctc, dict) and isinstance(b_ctc, dict):
         mix_ctc: dict[str, list[float]] = {}
         for k, b_col in b_ctc.items():
             if b_col is None:
                 continue
-            if k in l_ctc and l_ctc[k] is not None:
+            if k in l_ctc and l_ctc[k] is not None and len(l_ctc[k]) >= nf:
                 mix_ctc[k] = np.where(lead_dom, l_ctc[k][:nf], b_col[:nf]).tolist()
             else:
                 mix_ctc[k] = list(b_col[:nf])
         updates["ctc_char_log_posteriors"] = mix_ctc
+    elif isinstance(l_ctc, dict):
+        updates["ctc_char_log_posteriors"] = {
+            k: list(col[:nf]) for k, col in l_ctc.items() if col is not None and len(col) >= nf
+        }
     return dataclasses.replace(copy.copy(backing_prof), **updates)
 
 
@@ -462,7 +473,11 @@ def _worker_execute_job(job: tuple[str, str]) -> tuple[str, str, Any]:
         if kind == "unison_bleed":
             eff_lead_for_bleed = l_prof if l_prof is not None else v_prof
             eff_back_base = b_prof if b_prof is not None else v_prof
-            bleed_back = _inject_unison_bleed_plus_12db(eff_lead_for_bleed, eff_back_base)
+            bleed_back = _inject_unison_bleed_plus_12db(
+                eff_lead_for_bleed,
+                eff_back_base,
+                fallback_ctc_prof=v_prof,
+            )
             res_bleed = resolve_mixed_performance_lattice(
                 inp.official_lines,
                 vocals_prof=v_prof,

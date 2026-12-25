@@ -1,8 +1,8 @@
 {
-  "ledger_payload_sha256": "c60d46579a5e001dfde91d1247ba1f613e418ff3886425848a1838a06fcd9a0a",
+  "ledger_payload_sha256": "9872e42b36beba52ad5381e60a5cc893441e57deb25afeb02678f22749d6b0b6",
   "schema_version": 1,
   "phase": "phase110_mixed_performance_lattice",
-  "mixed_performance_lattice_code_sha256": "e8464bd19f1366690a26309eb3e609c54cda419843ee3d1292bcf5c802283517",
+  "mixed_performance_lattice_code_sha256": "19277bf67378d6929b75e9e5a588c287984a13087c950ec7bb85812a0a494ce5",
   "governance": {
     "default_align_config_flag": false,
     "production_control_unchanged": "p621a_hardened_onsets",
@@ -12,8 +12,8 @@
     "read_only_benchmark_guard": true
   },
   "runtime_telemetry": {
-    "load_elapsed_s": 4.038,
-    "total_elapsed_s": 27.226,
+    "load_elapsed_s": 4.144,
+    "total_elapsed_s": 28.57,
     "worker_count": 10,
     "corpus_song_count": 37
   },

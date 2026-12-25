@@ -73,6 +73,8 @@ _QUOTE_PAIRS: tuple[tuple[str, str], ...] = (
     ("\u2018", "\u2019"),
 )
 
+_AUDIT_QUOTE_PAREN_SUFFIXES: tuple[str, ...] = (",)", "?!)", ";)", ":)")
+
 
 def compute_mixed_performance_lattice_code_sha256(src_dir: Path | None = None) -> str:
     """Return transitive SHA-256 across `mixed_performance_lattice.py` and `SP-1..SP-3` modules."""
@@ -307,12 +309,22 @@ def _safe_float(val: Any, default: float, *, lo: float = -1e9, hi: float = 1e9) 
     return float(min(hi, max(lo, fv)))
 
 
+def _is_audit_quote_paren_shell(raw: str) -> bool:
+    s = raw.strip()
+    if len(s) < 5:
+        return False
+    return any(
+        s.startswith(qo + "(") and any(s.endswith(suf + qc) for suf in _AUDIT_QUOTE_PAREN_SUFFIXES)
+        for qo, qc in _QUOTE_PAIRS
+    )
+
+
 def _unwrap_single_token_editorial_wrappers(raw: str) -> tuple[str, bool]:
     """Strip outer matching editorial quote shells (`\"...\"`, `'...'`, `“...”`, `‘...’`), outer
-    single-token quote-paren audit shells (`'\"(word,)\"'`, `'“(word?!)”'`), and outer single-token
-    square/curly bracket shells (`'[word;]'`, `'{word}'`), while preserving genuine structural
-    parentheses `(` / `)`, internal/leading lexical apostrophes (`"can't"`, `"'cause"`), and
-    stutter/compound hyphens (`"Ch-"`, `"mah-mah"`).
+    single-token quote-paren-punctuation audit shells (`'\"(word,)\"'`, `'“(word?!)”'`), and outer
+    single-token square/curly bracket shells (`'[word;]'`, `'{word}'`), while preserving genuine
+    structural parentheses (`'(mine)'`, `'(Ooh)'`, `'(Yeah!)'`), internal/leading lexical
+    apostrophes (`"can't"`, `"'cause"`), and stutter/compound hyphens (`"Ch-"`, `"mah-mah"`).
     """
     s = raw.strip()
     if len(s) < 2 or any(ch.isspace() for ch in s):
@@ -329,8 +341,14 @@ def _unwrap_single_token_editorial_wrappers(raw: str) -> tuple[str, bool]:
                 and s.endswith(q_close)
             ):
                 inner = s[len(q_open) : len(s) - len(q_close)]
-                # If quotes directly wrapped an audit paren shell `"(word,)"`, peel that outer paren pair too
-                if len(inner) >= 2 and inner[0] == "(" and inner[-1] == ")":
+                # Only peel an outer `(...)` inside quotes when it is a synthetic quote-paren-punct
+                # audit wrapper (`"(word,)"` / `“(word?!)”`), NEVER a genuine 1-word parenthetical
+                # like `"(mine)"`, `"(Ooh)"`, or `"(Yeah!)"` under plain outer quotes.
+                if (
+                    len(inner) >= 3
+                    and inner[0] == "("
+                    and inner.endswith(_AUDIT_QUOTE_PAREN_SUFFIXES)
+                ):
                     inner = inner[1:-1]
                 s = inner
                 changed = True
@@ -411,14 +429,7 @@ def _prepare_editorial_invariant_official_lines(lines: Sequence[Line]) -> list[L
         return [ln.model_copy(deep=True) for ln in lines]
 
     scrub_roles = has_mixed_unparen_roles or any(
-        len(str(w.text or "").strip()) >= 4
-        and any(
-            str(w.text or "").strip().startswith(qo + "(")
-            and str(w.text or "").strip().endswith(")" + qc)
-            for qo, qc in _QUOTE_PAIRS
-        )
-        for ln in lines
-        for w in ln.words
+        _is_audit_quote_paren_shell(str(w.text or "")) for ln in lines for w in ln.words
     )
     sanitized: list[Line] = []
     for ln in lines:

@@ -936,3 +936,109 @@ def test_committed_phase110_ledger_and_readme_parity_and_tamper_detection(tmp_pa
     tampered_readme.write_text("# Drifted README\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="README.md drifted"):
         bm.verify_ledger_only(bm.DEFAULT_LEDGER_PATH, tampered_readme)
+
+
+def test_plain_editorial_quotes_preserve_single_and_multi_word_parentheticals() -> None:
+    """Regression guard for red-team finding #26:
+    Plain outer editorial quotes (`f'"{w.text}"'`, `f"'{w.text}'"`, `f"“{w.text}”"`) around
+    1-word standalone parentheticals (`"(Ooh)"`, `"(Yeah!)"`), 1-word inline trailing
+    parentheticals (`"... mine (mine)"`), and multi-word parentheticals (`"(Stay right here)"`)
+    must NEVER strip the genuine Stream-1 parentheses or leak backing tokens into Stream 0
+    (`0` token, lane, or timestamp diffs).
+    """
+    dur_s = 20.0
+    v_buf = _make_blank_profile_buf(dur_s)
+    l_buf = _make_blank_profile_buf(dur_s)
+    b_buf = _make_blank_profile_buf(dur_s)
+
+    _paint_phrase_ctc_and_acoustics(v_buf, t0=2.0, t1=4.2, phrase="hold the light", char_prob=0.88)
+    _paint_phrase_ctc_and_acoustics(l_buf, t0=2.0, t1=4.2, phrase="hold the light", char_prob=0.88)
+    _paint_phrase_ctc_and_acoustics(
+        b_buf, t0=5.5, t1=6.6, phrase="ooh", peak_db=-13.0, char_prob=0.86
+    )
+    _paint_phrase_ctc_and_acoustics(v_buf, t0=8.0, t1=10.4, phrase="forever mine", char_prob=0.88)
+    _paint_phrase_ctc_and_acoustics(l_buf, t0=8.0, t1=10.4, phrase="forever mine", char_prob=0.88)
+    _paint_phrase_ctc_and_acoustics(
+        b_buf, t0=10.6, t1=11.8, phrase="mine", peak_db=-13.0, char_prob=0.86
+    )
+    _paint_phrase_ctc_and_acoustics(
+        b_buf, t0=13.0, t1=15.4, phrase="stay right here", peak_db=-13.0, char_prob=0.86
+    )
+
+    vp = _finalize_profile(v_buf)
+    lp = _finalize_profile(l_buf)
+    bp = _finalize_profile(b_buf)
+
+    base_lines = [
+        Line(words=[Word(text="Hold"), Word(text="the"), Word(text="light")], anchor=2.0),
+        Line(words=[Word(text="(Ooh)")], anchor=5.5),
+        Line(words=[Word(text="Forever"), Word(text="mine"), Word(text="(mine)")], anchor=8.0),
+        Line(
+            words=[Word(text="(Stay"), Word(text="right"), Word(text="here)")],
+            anchor=13.0,
+        ),
+    ]
+    asr_chunks = [
+        {"text": "Hold", "start": 2.00, "end": 2.75},
+        {"text": "the", "start": 2.75, "end": 3.25},
+        {"text": "light", "start": 3.25, "end": 4.20},
+        {"text": "Forever", "start": 8.00, "end": 9.10},
+        {"text": "mine", "start": 9.10, "end": 10.40},
+    ]
+
+    res_base = resolve_mixed_performance_lattice(
+        base_lines,
+        vocals_prof=vp,
+        lead_prof=lp,
+        backing_prof=bp,
+        asr_chunks=asr_chunks,
+    )
+    s0_base, s1_base = flatten_lines_to_streams(res_base.lines)
+    assert [t.strict_token for t in s0_base] == ["hold", "the", "light", "forever", "mine"]
+    assert [t.strict_token for t in s1_base] == ["ooh", "mine", "stay", "right", "here"]
+    sig_base = [
+        (normalize_strict_token(w.text), w.acoustic_lane, w.start, w.end)
+        for ln in res_base.lines
+        for w in ln.words
+    ]
+
+    for q_open, q_close in (('"', '"'), ("'", "'"), ("\u201c", "\u201d")):
+        plain_quoted = [
+            ln.model_copy(
+                update={
+                    "words": [
+                        w.model_copy(update={"text": f"{q_open}{w.text}{q_close}"})
+                        for w in ln.words
+                    ]
+                }
+            )
+            for ln in base_lines
+        ]
+        res_q = resolve_mixed_performance_lattice(
+            plain_quoted,
+            vocals_prof=vp,
+            lead_prof=lp,
+            backing_prof=bp,
+            asr_chunks=asr_chunks,
+        )
+        sig_q = [
+            (normalize_strict_token(w.text), w.acoustic_lane, w.start, w.end)
+            for ln in res_q.lines
+            for w in ln.words
+        ]
+        assert sig_q == sig_base, f"Plain quote drift under {q_open}...{q_close}"
+
+    # Also verify adversarial audit quote-paren-punct shells preserve the exact same 1-word & multi-word parens
+    res_adv = resolve_mixed_performance_lattice(
+        _decorate_editorial_adversarial(base_lines, seed=2),
+        vocals_prof=vp,
+        lead_prof=lp,
+        backing_prof=bp,
+        asr_chunks=asr_chunks,
+    )
+    sig_adv = [
+        (normalize_strict_token(w.text), w.acoustic_lane, w.start, w.end)
+        for ln in res_adv.lines
+        for w in ln.words
+    ]
+    assert sig_adv == sig_base
