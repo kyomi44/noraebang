@@ -313,6 +313,7 @@ class Pipeline:
             or acfg_fp.use_phase98_clean_evidence_viterbi
             or acfg_fp.use_phase99_connected_phrase_optimizer
             or acfg_fp.use_phase101_mbr_lattice
+            or acfg_fp.use_phase103_dedup_max_marginal
         ):
             repo_root_fp = Path(__file__).resolve().parents[2]
             if stems.lead and stems.lead.exists():
@@ -408,6 +409,16 @@ class Pipeline:
                 params["phase101_mbr_lattice_code_sha256"] = (
                     compute_phase101_mbr_lattice_code_sha256()
                 )
+            if acfg_fp.use_phase103_dedup_max_marginal:
+                rp103 = Path(acfg_fp.phase103_dedup_max_marginal_model)
+                fp_inputs.append(rp103 if rp103.is_absolute() else (repo_root_fp / rp103))
+                from deepcuts.phase103_dedup_max_marginal import (
+                    compute_phase103_dedup_max_marginal_code_sha256,
+                )
+
+                params["phase103_dedup_max_marginal_code_sha256"] = (
+                    compute_phase103_dedup_max_marginal_code_sha256()
+                )
             if (
                 acfg_fp.use_phase95_endpoint_chooser
                 or acfg_fp.use_phase96_acoustic_stem_chooser
@@ -415,6 +426,7 @@ class Pipeline:
                 or acfg_fp.use_phase98_clean_evidence_viterbi
                 or acfg_fp.use_phase99_connected_phrase_optimizer
                 or acfg_fp.use_phase101_mbr_lattice
+                or acfg_fp.use_phase103_dedup_max_marginal
             ):
                 snap_fp = song.root / "alignment.oneshot_snapshot.json"
                 if snap_fp.exists():
@@ -469,9 +481,36 @@ class Pipeline:
             else:
                 anc_aln = cold_aln.model_copy(deep=True)
 
+            needs_post_recipe = bool(
+                self.cfg.align.use_phase59_recipe
+                or self.cfg.align.use_phase621_production_recipe
+                or self.cfg.align.use_phase622_early_onset_and_seam_fusion
+                or self.cfg.align.use_phase72a_guarded_phrase_alts
+                or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
+                or self.cfg.align.use_phase82a_corroborated_seam_snap
+                or self.cfg.align.use_phase82b_phoneme_melisma_releases
+                or self.cfg.align.use_phase91_learned_refiner
+                or self.cfg.align.use_phase92_learned_refiner
+                or self.cfg.align.use_phase93_sequence_selector
+                or self.cfg.align.use_phase94_seam_selector
+                or self.cfg.align.use_phase95_endpoint_chooser
+                or self.cfg.align.use_phase96_acoustic_stem_chooser
+                or self.cfg.align.use_phase97_joint_span_seam_viterbi
+                or self.cfg.align.use_phase98_clean_evidence_viterbi
+                or self.cfg.align.use_phase99_connected_phrase_optimizer
+                or self.cfg.align.use_phase101_mbr_lattice
+                or self.cfg.align.use_phase103_dedup_max_marginal
+                or self.cfg.align.use_all_line_sustained_release_repair
+                or self.cfg.align.use_ungated_solo_rescue
+                or self.cfg.align.use_phase59_opening_repair
+            )
+            ctc_flag = True if needs_post_recipe else None
             with self._step("Extracting 20ms SwiftF0 acoustic profile & 4.1A-D candidates"):
                 prof = extract_label_free_acoustic_profile(
-                    song.root, stem_name=cold_aln.stem, use_f0=True
+                    song.root,
+                    stem_name=cold_aln.stem,
+                    use_f0=True,
+                    use_ctc_posteriors=ctc_flag,
                 )
                 if prof is None or prof.num_frames == 0:
                     raise DeepcutsError(
@@ -484,7 +523,10 @@ class Pipeline:
                     )
                 back_prof = (
                     extract_label_free_acoustic_profile(
-                        song.root, stem_name="backing.wav", use_f0=False
+                        song.root,
+                        stem_name="backing.wav",
+                        use_f0=False,
+                        use_ctc_posteriors=ctc_flag,
                     )
                     if (stems.backing and stems.backing.exists())
                     else None
@@ -574,6 +616,7 @@ class Pipeline:
                 or self.cfg.align.use_phase98_clean_evidence_viterbi
                 or self.cfg.align.use_phase99_connected_phrase_optimizer
                 or self.cfg.align.use_phase101_mbr_lattice
+                or self.cfg.align.use_phase103_dedup_max_marginal
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -614,6 +657,7 @@ class Pipeline:
             or self.cfg.align.use_phase98_clean_evidence_viterbi
             or self.cfg.align.use_phase99_connected_phrase_optimizer
             or self.cfg.align.use_phase101_mbr_lattice
+            or self.cfg.align.use_phase103_dedup_max_marginal
             or self.cfg.align.use_all_line_sustained_release_repair
             or self.cfg.align.use_ungated_solo_rescue
             or self.cfg.align.use_phase59_opening_repair
@@ -1337,6 +1381,7 @@ class Pipeline:
             or acfg.use_phase98_clean_evidence_viterbi
             or acfg.use_phase99_connected_phrase_optimizer
             or acfg.use_phase101_mbr_lattice
+            or acfg.use_phase103_dedup_max_marginal
         )
         eff_72b = bool(
             acfg.use_phase72b_raw_vocal_choir_rescue
@@ -1347,6 +1392,7 @@ class Pipeline:
             or acfg.use_phase98_clean_evidence_viterbi
             or acfg.use_phase99_connected_phrase_optimizer
             or acfg.use_phase101_mbr_lattice
+            or acfg.use_phase103_dedup_max_marginal
         )
         if eff_72a or eff_72b:
             from deepcuts.evals import _is_lead_globally_gutted
@@ -1436,6 +1482,7 @@ class Pipeline:
                     or acfg.use_phase99_connected_phrase_optimizer
                 ),
                 acfg.use_phase101_mbr_lattice,
+                acfg.use_phase103_dedup_max_marginal,
             )
         )
         if n_endpoint_flags > 0 and (
@@ -1447,7 +1494,7 @@ class Pipeline:
             from deepcuts.errors import DeepcutsError
 
             raise DeepcutsError(
-                "Do not enable Phase 9.5 / 9.6 / 9.7 / 9.8 / 9.9 / 10.1 endpoint choosers alongside Phase 9.1 / 9.2 / 9.3 / 9.4 flags."
+                "Do not enable Phase 9.5 / 9.6 / 9.7 / 9.8 / 9.9 / 10.1 / 10.3 endpoint choosers alongside Phase 9.1 / 9.2 / 9.3 / 9.4 flags."
             )
         if n_endpoint_flags > 1:
             from deepcuts.errors import DeepcutsError
@@ -1455,7 +1502,7 @@ class Pipeline:
             raise DeepcutsError(
                 "Enable at most one of use_phase95_endpoint_chooser, use_phase96_acoustic_stem_chooser, "
                 "use_phase97_joint_span_seam_viterbi, use_phase98_clean_evidence_viterbi/use_phase99_connected_phrase_optimizer, "
-                "and use_phase101_mbr_lattice."
+                "use_phase101_mbr_lattice, and use_phase103_dedup_max_marginal."
             )
 
         lines_72ab_saved = list(final_lines)
@@ -1469,6 +1516,7 @@ class Pipeline:
             or acfg.use_phase98_clean_evidence_viterbi
             or acfg.use_phase99_connected_phrase_optimizer
             or acfg.use_phase101_mbr_lattice
+            or acfg.use_phase103_dedup_max_marginal
         )
         eff_82b = bool(
             acfg.use_phase82b_phoneme_melisma_releases
@@ -1478,6 +1526,7 @@ class Pipeline:
             or acfg.use_phase98_clean_evidence_viterbi
             or acfg.use_phase99_connected_phrase_optimizer
             or acfg.use_phase101_mbr_lattice
+            or acfg.use_phase103_dedup_max_marginal
         )
         if eff_82a or eff_82b:
             from deepcuts.phase82_micro_seams import run_phase82_micro_seam_refinement
@@ -1822,10 +1871,12 @@ class Pipeline:
         p98_res = None
         p99_res = None
         p101_res = None
+        p103_res = None
         if (
             bool(acfg.use_phase98_clean_evidence_viterbi)
             or bool(acfg.use_phase99_connected_phrase_optimizer)
             or bool(acfg.use_phase101_mbr_lattice)
+            or bool(acfg.use_phase103_dedup_max_marginal)
         ):
             from deepcuts.intra_phrase_fusion import select_phase62_disagreement_windows
             from deepcuts.phrase_repair import select_phase59_disagreement_windows
@@ -1836,13 +1887,21 @@ class Pipeline:
             p98_99_w62 = select_phase62_disagreement_windows(
                 cand_wins, res.lines, full_nano_lines, profile=prof, asr_doc=asr_doc
             )
-            p57_id_set = {str(x) for x in res.p57_bundle.selected_window_ids if str(x)}
+            p98_99_budget_id_set = (
+                {str(x) for x in res.p57_bundle.selected_window_ids if str(x)}
+                | {str(x) for x in res.phase59_selected_window_ids if str(x)}
+                | {
+                    str(x)
+                    for x in (p621_res.selected_window_ids if p621_res is not None else [])
+                    if str(x)
+                }
+            )
             direct_bind_keys = {_spec_binding_key(w) for w in (*p98_99_w59, *p98_99_w62)}
             p98_99_sel_specs = [
                 w
                 for w in cand_wins
                 if _spec_binding_key(w) in direct_bind_keys
-                or str(w.get("window_id", "")) in p57_id_set
+                or str(w.get("window_id", "")) in p98_99_budget_id_set
             ]
             p98_99_exec_wins = _run_needed_windows(p98_99_sel_specs) if p98_99_sel_specs else []
             if len(win_cache_by_bind) != cache_cnt_before_98_99:
@@ -1961,6 +2020,49 @@ class Pipeline:
                 )
                 final_lines = p101_res.lines
                 p91_tag = "+phase101_mbr_lattice"
+            elif bool(acfg.use_phase103_dedup_max_marginal):
+                from deepcuts.phase103_dedup_max_marginal import (
+                    FrozenPhase103DedupMaxMarginalBundle,
+                    run_canonical_phase103_dedup_max_marginal,
+                )
+                from deepcuts.stages.align.islands import extract_vocal_features
+
+                repo_root = Path(__file__).resolve().parents[2]
+                ref103_path = Path(acfg.phase103_dedup_max_marginal_model)
+                if not ref103_path.is_absolute():
+                    ref103_path = repo_root / ref103_path
+                ref103_bundle, _ = FrozenPhase103DedupMaxMarginalBundle.load(ref103_path)
+                cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                    song.root,
+                    lines_pre_p98,
+                    lead_override=stems.lead,
+                    backing_override=stems.backing,
+                )
+                l_db = b_db = None
+                s_fs = 0.05
+                if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+                    lf_103 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+                    bf_103 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+                    l_db, b_db, s_fs = lf_103.levels_db, bf_103.levels_db, lf_103.frame_s
+                p103_res = run_canonical_phase103_dedup_max_marginal(
+                    lines_pre_p98,
+                    full_nano_lines,
+                    asr_doc,
+                    p98_99_exec_wins,
+                    prof,
+                    ref103_bundle,
+                    lines_621a=lines_621a_saved,
+                    lines_72ab=lines_72ab_saved,
+                    cold_lines=cold_lns,
+                    anchored_lines=anc_lns,
+                    has_machine_anchors=has_mach_anc,
+                    lead_levels_db=l_db,
+                    backing_levels_db=b_db,
+                    stem_frame_s=s_fs,
+                    song_dir_root=song.root,
+                )
+                final_lines = p103_res.lines
+                p91_tag = "+phase103_dedup_max_marginal"
             else:
                 from deepcuts.clean_evidence_viterbi import (
                     FrozenCleanEvidenceViterbiBundle,
@@ -2088,6 +2190,11 @@ class Pipeline:
             note += (
                 f" + phase101[words:{p101_res.changed_words_count}, "
                 f"s:{p101_res.changed_starts_count}, e:{p101_res.changed_ends_count}]"
+            )
+        if p103_res is not None:
+            note += (
+                f" + phase103[words:{p103_res.changed_words_count}, "
+                f"s:{p103_res.changed_starts_count}, e:{p103_res.changed_ends_count}]"
             )
         if vrec_res is not None and vrec_res.inserted_lines:
             note += f" + vocal_reconciled:{len(vrec_res.inserted_lines)}"

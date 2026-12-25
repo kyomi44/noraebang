@@ -24,6 +24,10 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from deepcuts.config import Config
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
@@ -98,8 +102,289 @@ def validate_blind_freeze_preconditions(song_root: Path, out_freeze_path: Path) 
             )
 
 
-def parse_freeze_cli_args(argv: list[str] | None = None) -> tuple[Path, Path]:
-    """Require explicit `song_dir` and `out_freeze_path` with zero default target paths."""
+FRONTIER_PROSPECTIVE_ARM = "p101_mbr_lattice"
+DEFAULT_EXPORT_STUDIO_ARM = "p621c_surgical_alt_proposals"
+
+# Phase 10.3 (`H1_pure_dedup + H4_max_marginal`) sealed as experimental prospective challenger arms
+# (`FRONTIER_PROSPECTIVE_ARM` stays `"p101_mbr_lattice"` under the strict pre-registered gate).
+OPTIONAL_PHASE103_ARM_NAMES: tuple[str, ...] = (
+    "p103_dedup_max_marginal",
+    "anchor_free_p103_dedup_max_marginal",
+)
+
+BASE_FROZEN_ARM_NAMES: tuple[str, ...] = (
+    "cold",
+    "anchored",
+    "phase54_baseline",
+    "cohere_nano_10ms_raw",
+    "p1b_audio_parity",
+    "full_p2",
+    "selective_p2",
+    "p1b_plus_p3",
+    "full_p2_plus_p3",
+    "selective_p2_plus_p3",
+    "p1b_plus_p3_plus_p58_dual_lane",
+    "selective_p2_plus_p3_plus_p58_dual_lane",
+    "p59_production_review_only",
+    "p59_auto_guarded",
+    "p621a_hardened_onsets",
+    "p621ab_experimental_releases",
+    "p621c_surgical_alt_proposals",
+    "p72a_guarded_phrase_alts",
+    "p72b_choir_raw_vocal_rescue",
+    "p72ab_combined_rescue",
+    "p72ab_plus_p82a_seams",
+    "p72ab_plus_p82b_releases",
+    "p72ab_plus_p82ab_combined",
+    "p72ab_plus_p92_learned",
+    "p72ab_plus_p93_sequence",
+    "p95_endpoint_chooser",
+    "p96_acoustic_stem_chooser",
+    "p97_joint_span_seam_viterbi",
+    "p98_clean_evidence_viterbi",
+    "p99_connected_phrase_optimizer",
+    "p101_mbr_lattice",
+    "phase60_selector_only",
+    "phase60_plus_p59_production",
+    "anchor_free_phase54_baseline",
+    "anchor_free_p1b",
+    "anchor_free_full_p2",
+    "anchor_free_selective_p2",
+    "anchor_free_p1b_plus_p3",
+    "anchor_free_selective_p2_plus_p3",
+    "anchor_free_p1b_plus_p3_plus_p58_dual_lane",
+    "anchor_free_selective_p2_plus_p3_plus_p58_dual_lane",
+    "anchor_free_p59_production_review_only",
+    "anchor_free_p59_auto_guarded",
+    "anchor_free_p621a_hardened_onsets",
+    "anchor_free_p621ab_experimental_releases",
+    "anchor_free_p621c_surgical_alt_proposals",
+    "anchor_free_p72ab_combined_rescue",
+    "anchor_free_p72ab_plus_p82ab_combined",
+    "anchor_free_p101_mbr_lattice",
+    "anchor_free_phase60_selector_only",
+    "anchor_free_phase60_plus_p59_production",
+)
+
+
+def _known_frozen_arm_names() -> frozenset[str]:
+    return frozenset((*BASE_FROZEN_ARM_NAMES, *OPTIONAL_PHASE103_ARM_NAMES))
+
+
+def resolve_export_studio_arm(export_studio_arm: str) -> str:
+    """Resolve `'frontier'` -> `FRONTIER_PROSPECTIVE_ARM` and fail closed BEFORE GPU runs."""
+    from deepcuts.errors import DeepcutsError
+
+    raw = str(export_studio_arm or "").strip()
+    if not raw:
+        raise DeepcutsError("export_studio_arm must be a non-empty arm name (or 'frontier').")
+    resolved = FRONTIER_PROSPECTIVE_ARM if raw == "frontier" else raw
+    known = _known_frozen_arm_names()
+    if resolved not in known:
+        raise DeepcutsError(
+            f"Unknown export_studio_arm {export_studio_arm!r} (resolved={resolved!r}); "
+            f"expected 'frontier' or one of {sorted(known)}"
+        )
+    return resolved
+
+
+def _load_and_run_optional_phase103_arms(
+    *,
+    repo_root: Path,
+    song_root: Path,
+    p82ab_lines: list,
+    af_p82ab_lines: list,
+    full_nano_lines: list,
+    asr_doc: dict[str, object] | None,
+    sel_wins: list[dict[str, object]],
+    af_sel_wins: list[dict[str, object]],
+    prof: object,
+    lines_621a: list,
+    af_lines_621a: list,
+    lines_72ab: list,
+    af_lines_72ab: list,
+    cold_lines: list,
+    anchored_lines: list | None,
+    has_machine_anchors: bool,
+    lead_levels_db: list[float] | None,
+    backing_levels_db: list[float] | None,
+    stem_frame_s: float,
+) -> tuple[dict[str, list[dict[str, object]]], dict[str, object], dict[str, object]]:
+    """Load and execute sealed Phase 10.3 experimental challenger arms (`p103_dedup_max_marginal`
+    + `anchor_free_p103_dedup_max_marginal`) without changing `FRONTIER_PROSPECTIVE_ARM`.
+    """
+    from deepcuts.dual_lane import count_dual_lane_overlaps
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.phase103_dedup_max_marginal import (
+        FrozenPhase103DedupMaxMarginalBundle,
+        run_canonical_phase103_dedup_max_marginal,
+    )
+
+    p103_path = repo_root / "evals" / "models" / "phase103_dedup_max_marginal_frozen.json"
+    p103_bundle, p103_bundle_sha = FrozenPhase103DedupMaxMarginalBundle.load(
+        p103_path, verify_code_sha=True
+    )
+    p103_arm = run_canonical_phase103_dedup_max_marginal(
+        p82ab_lines,
+        full_nano_lines,
+        asr_doc,
+        sel_wins,
+        prof,
+        p103_bundle,
+        lines_621a=lines_621a,
+        lines_72ab=lines_72ab,
+        cold_lines=cold_lines,
+        anchored_lines=anchored_lines,
+        has_machine_anchors=has_machine_anchors,
+        lead_levels_db=lead_levels_db,
+        backing_levels_db=backing_levels_db,
+        stem_frame_s=stem_frame_s,
+        song_dir_root=song_root,
+    )
+    if count_dual_lane_overlaps(p103_arm.lines) != (0, 0):
+        raise DeepcutsError("Invalid Phase 10.3 challenger arm with overlapping timings.")
+
+    af_p103_arm = run_canonical_phase103_dedup_max_marginal(
+        af_p82ab_lines,
+        full_nano_lines,
+        asr_doc,
+        af_sel_wins,
+        prof,
+        p103_bundle,
+        lines_621a=af_lines_621a,
+        lines_72ab=af_lines_72ab,
+        cold_lines=cold_lines,
+        anchored_lines=None,
+        has_machine_anchors=False,
+        lead_levels_db=lead_levels_db,
+        backing_levels_db=backing_levels_db,
+        stem_frame_s=stem_frame_s,
+        song_dir_root=song_root,
+    )
+    if count_dual_lane_overlaps(af_p103_arm.lines) != (0, 0):
+        raise DeepcutsError(
+            "Invalid Anchor-Free Phase 10.3 challenger arm with overlapping timings."
+        )
+
+    extra_arms = {
+        "p103_dedup_max_marginal": _lines_dump(p103_arm.lines),
+        "anchor_free_p103_dedup_max_marginal": _lines_dump(af_p103_arm.lines),
+    }
+    extra_provenance: dict[str, object] = {
+        "phase103_dedup_max_marginal_bundle_sha256": p103_bundle_sha,
+        "phase103_code_sha256": p103_bundle.phase103_code_sha256,
+        "phase103_challenger_governance": {
+            "promoted_to_frontier": bool(p103_bundle.promoted_to_frontier),
+            "status": str(p103_bundle.promotion_status),
+            "failed_promotion_clause": str(p103_bundle.failed_promotion_clause),
+            "post_outer_oof_audit_ablation": bool(p103_bundle.post_outer_oof_audit_ablation),
+            "requires_fresh_prospective_batch_21_plus": bool(
+                p103_bundle.requires_fresh_prospective_batch_21_plus
+            ),
+        },
+    }
+    extra_telemetry: dict[str, object] = {
+        "p103_changed_words_count": p103_arm.changed_words_count,
+        "p103_changed_starts_count": p103_arm.changed_starts_count,
+        "p103_changed_ends_count": p103_arm.changed_ends_count,
+        "anchor_free_p103_changed_words_count": af_p103_arm.changed_words_count,
+        "anchor_free_p103_changed_starts_count": af_p103_arm.changed_starts_count,
+        "anchor_free_p103_changed_ends_count": af_p103_arm.changed_ends_count,
+    }
+    return (extra_arms, extra_provenance, extra_telemetry)
+
+
+def _prepare_exported_studio_lines(
+    raw_arm_lines: list,
+    reference_p621c_lines: list,
+) -> list:
+    """Sanitize non-`p621c` exported arm lines for Studio review (`Trap B3` hygiene):
+    1. Clear stale `w.curve = None` on any word whose `(start, end)` moved by `> 0.001s`
+       relative to `p621c_unapplied.lines` (or whose curve keypoints fall outside `[start, end]`).
+    2. Clear `review_uncertain=False`, `review_reason=None`, `review_disagreement_ms=None`,
+       `review_alt_words=None` on any line where `review_alt_words` already converged within
+       `< 0.160s` max word-onset diff of the exported arm's words.
+    """
+    import math
+
+    from deepcuts.models import Line
+
+    out_lines: list[Line] = []
+    for li, raw_ln in enumerate(raw_arm_lines):
+        ln = (
+            raw_ln.model_copy(deep=True)
+            if isinstance(raw_ln, Line)
+            else Line.model_validate(raw_ln)
+        )
+        ref_ln = reference_p621c_lines[li] if li < len(reference_p621c_lines) else None
+
+        for wi, w in enumerate(ln.words):
+            if w.curve is None:
+                continue
+            ref_w = ref_ln.words[wi] if (ref_ln is not None and wi < len(ref_ln.words)) else None
+            moved = False
+            if (
+                ref_w is None
+                or w.start is None
+                or w.end is None
+                or ref_w.start is None
+                or ref_w.end is None
+            ):
+                moved = True
+            else:
+                ws, we = float(w.start), float(w.end)
+                rs, re_ = float(ref_w.start), float(ref_w.end)
+                if (
+                    not (
+                        math.isfinite(ws)
+                        and math.isfinite(we)
+                        and math.isfinite(rs)
+                        and math.isfinite(re_)
+                    )
+                    or abs(ws - rs) > 0.001
+                    or abs(we - re_) > 0.001
+                    or any(
+                        not math.isfinite(float(pt[0]))
+                        or float(pt[0]) < ws - 0.001
+                        or float(pt[0]) > we + 0.001
+                        for pt in w.curve
+                    )
+                ):
+                    moved = True
+            if moved:
+                w.curve = None
+
+        if (
+            ln.review_alt_words is not None
+            and len(ln.review_alt_words) == len(ln.words)
+            and ln.words
+        ):
+            onset_diffs: list[float] = []
+            valid_starts = True
+            for bw, aw in zip(ln.words, ln.review_alt_words, strict=True):
+                if (
+                    bw.start is None
+                    or aw.start is None
+                    or not (math.isfinite(float(bw.start)) and math.isfinite(float(aw.start)))
+                ):
+                    valid_starts = False
+                    break
+                onset_diffs.append(abs(float(bw.start) - float(aw.start)))
+            if valid_starts and onset_diffs:
+                max_onset_diff_s = max(onset_diffs)
+                if max_onset_diff_s < 0.160:
+                    ln.review_uncertain = False
+                    ln.review_reason = None
+                    ln.review_disagreement_ms = None
+                    ln.review_alt_words = None
+                else:
+                    ln.review_disagreement_ms = round(max_onset_diff_s * 1000.0, 1)
+
+        out_lines.append(ln)
+    return out_lines
+
+
+def _build_freeze_cli_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Execute and seal a prospective unseen-artist blind freeze (no overwrites)."
     )
@@ -113,19 +398,42 @@ def parse_freeze_cli_args(argv: list[str] | None = None) -> tuple[Path, Path]:
         type=Path,
         help="Destination path for the new blind-freeze JSON (must not exist).",
     )
-    ns = parser.parse_args(argv)
-    return (ns.song_dir, ns.out_freeze_path)
+    parser.add_argument(
+        "--export-arm",
+        default=DEFAULT_EXPORT_STUDIO_ARM,
+        help=(
+            f"Frozen arm to export to alignment.json & studio_room.json "
+            f"(default: {DEFAULT_EXPORT_STUDIO_ARM!r}; pass 'frontier' for {FRONTIER_PROSPECTIVE_ARM!r})."
+        ),
+    )
+    return parser
+
+
+def parse_freeze_cli_options(argv: list[str] | None = None) -> tuple[Path, Path, str]:
+    """Parse `song_dir`, `out_freeze_path`, and `--export-arm` with zero default target paths."""
+    ns = _build_freeze_cli_parser().parse_args(argv)
+    return (ns.song_dir, ns.out_freeze_path, str(ns.export_arm))
+
+
+def parse_freeze_cli_args(argv: list[str] | None = None) -> tuple[Path, Path]:
+    """Require explicit `song_dir` and `out_freeze_path` with zero default target paths."""
+    song_dir, out_freeze_path, _ = parse_freeze_cli_options(argv)
+    return (song_dir, out_freeze_path)
 
 
 def freeze_unseen_song(
     song_root: Path,
     out_freeze_path: Path,
     *,
+    export_studio_arm: str = DEFAULT_EXPORT_STUDIO_ARM,
+    cfg: Config | None = None,
+    quiet: bool = False,
     _align_fn: object | None = None,
     _cohere_runner: object | None = None,
 ) -> dict[str, object]:
-    # Enforce all overwrite and ear_verified guards BEFORE importing/invoking any GPU runner!
+    # Enforce all overwrite, ear_verified, and export_studio_arm guards BEFORE importing/invoking any GPU runner!
     validate_blind_freeze_preconditions(song_root, out_freeze_path)
+    resolved_export_arm = resolve_export_studio_arm(export_studio_arm)
 
     from deepcuts.acoustic_stem_chooser import (
         FrozenAcousticStemChooserBundle,
@@ -150,6 +458,10 @@ def freeze_unseen_song(
     )
     from deepcuts.phase92_contract import load_phase92_bundle
     from deepcuts.phase93_contract import load_phase93_bundle
+    from deepcuts.phase101_mbr_lattice import (
+        FrozenPhase101MbrLatticeBundle,
+        run_canonical_phase101_mbr_lattice,
+    )
 
     p92_bundle, p92_bundle_sha, p92_code_sha = load_phase92_bundle(
         REPO_ROOT / "evals" / "models" / "phase92_learned_refiner_frozen.json"
@@ -178,6 +490,10 @@ def freeze_unseen_song(
         REPO_ROOT / "evals" / "models" / "phase99_connected_phrase_frozen.json",
         verify_code_sha=True,
         expected_parent_phase98_sha256=p98_bundle_sha,
+    )
+    p101_bundle, p101_bundle_sha = FrozenPhase101MbrLatticeBundle.load(
+        REPO_ROOT / "evals" / "models" / "phase101_mbr_lattice_frozen.json",
+        verify_code_sha=True,
     )
 
     from deepcuts.acoustic_signals import (
@@ -245,11 +561,19 @@ def freeze_unseen_song(
     norm_tokens_sha256 = compute_normalized_tokens_sha256(lyrics.lines)
     stem_shas = compute_song_stem_sha256s(song.root)
 
-    cfg = load_config()
-    cfg.compute = "modal"
-    cfg.render.video = False
+    if cfg is None:
+        eff_cfg = load_config()
+        eff_cfg.compute = "modal"
+        eff_cfg.render.video = False
+    else:
+        eff_cfg = cfg.model_copy(deep=True)
+        eff_cfg.render.video = False
+        if eff_cfg.compute == "auto":
+            eff_cfg.compute = "modal"
+    cfg = eff_cfg
 
-    sel_path = REPO_ROOT / cfg.align.selector_model
+    sel_model_p = Path(cfg.align.selector_model)
+    sel_path = sel_model_p if sel_model_p.is_absolute() else (REPO_ROOT / sel_model_p)
     frozen_bundle, bundle_sha = FrozenSelectorBundle.load(sel_path, verify_code_sha=True)
 
     # 1) Run COLD and ANCHORED Qwen3-ForcedAligner-0.6B on Modal GPU
@@ -259,7 +583,8 @@ def freeze_unseen_song(
         cln.anchor_end = None
     has_mach_anc = any(ln.anchor is not None for ln in lyrics.lines)
 
-    print(f"[1/4] Running COLD Qwen3 alignment on Modal for {song.name!r}...", flush=True)
+    if not quiet:
+        print(f"[1/4] Running COLD Qwen3 alignment on Modal for {song.name!r}...", flush=True)
     cold_aln = align_fn(
         meta.model_copy(deep=True),
         cold_lyr,
@@ -267,7 +592,11 @@ def freeze_unseen_song(
         cfg,
     )
     if has_mach_anc:
-        print(f"[1/4] Running ANCHORED Qwen3 alignment on Modal for {song.name!r}...", flush=True)
+        if not quiet:
+            print(
+                f"[1/4] Running ANCHORED Qwen3 alignment on Modal for {song.name!r}...",
+                flush=True,
+            )
         anc_aln = align_fn(
             meta.model_copy(deep=True),
             lyrics.model_copy(deep=True),
@@ -278,10 +607,11 @@ def freeze_unseen_song(
         anc_aln = cold_aln.model_copy(deep=True)
 
     # 2) Extract 20ms SwiftF0 + Wav2Vec2 CTC Profiles & Run Frozen Phase 5.4 Selector (LRC + Anchor-Free)
-    print(
-        "[2/4] Extracting 20ms SwiftF0 + CTC acoustic profiles & running Phase 5.4 frozen selector...",
-        flush=True,
-    )
+    if not quiet:
+        print(
+            "[2/4] Extracting 20ms SwiftF0 + CTC acoustic profiles & running Phase 5.4 frozen selector...",
+            flush=True,
+        )
     prof = extract_label_free_acoustic_profile(
         song.root, stem_name=cold_aln.stem, use_f0=True, use_ctc_posteriors=True
     )
@@ -351,10 +681,11 @@ def freeze_unseen_song(
         model_id=cohere_model_id,
     )
 
-    print(
-        f"[3/4] Running Cohere Nano full-song + disputed windows (route={rkind}, pcm_sha={psha[:16]}...)...",
-        flush=True,
-    )
+    if not quiet:
+        print(
+            f"[3/4] Running Cohere Nano full-song + disputed windows (route={rkind}, pcm_sha={psha[:16]}...)...",
+            flush=True,
+        )
     full_req = [
         {
             "song_key": song.name,
@@ -484,7 +815,8 @@ def freeze_unseen_song(
                     af_win_results.append(enriched)
 
     # 4) Compute All 20 Prospective Arms (LRC-Available + Anchor-Free, Phase 5.7 + Phase 5.8 Dual-Lane)
-    print("[4/4] Sealing all 20 prospective arms and verifying invariants...", flush=True)
+    if not quiet:
+        print("[4/4] Sealing all 20 prospective arms and verifying invariants...", flush=True)
 
     def _compute_regime_arms(
         base_lns: list,
@@ -695,6 +1027,9 @@ def freeze_unseen_song(
 
     p72_lf_lvl: list[float] = []
     p72_lf_fs = 0.05
+    p101_lead_lvl: list[float] | None = None
+    p101_back_lvl: list[float] | None = None
+    p101_stem_fs = 0.05
     p72_choir_spans: list[tuple[float, float]] = []
     p72_u_prof = None
     p72_b_ctc = None
@@ -702,6 +1037,11 @@ def freeze_unseen_song(
         _lf72 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
         _bf72 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
         p72_lf_lvl, p72_lf_fs = _lf72.levels_db, _lf72.frame_s
+        p101_lead_lvl, p101_back_lvl, p101_stem_fs = (
+            _lf72.levels_db,
+            _bf72.levels_db,
+            _lf72.frame_s,
+        )
         if not is_lead_gutted:
             p72_choir_spans = find_pure_backing_choir_spans(
                 _lf72.levels_db, _bf72.levels_db, _lf72.frame_s
@@ -904,6 +1244,99 @@ def freeze_unseen_song(
         song_dir_root=song.root,
     )
 
+    # Phase 10.1 MBR Lattice Decoder (both LRC-Available and Anchor-Free regimes; 0 extra GPU calls)
+    p98_99_sel_wins = p621_sel_wins
+    p101_arm = run_canonical_phase101_mbr_lattice(
+        p72ab_plus_p82ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        p98_99_sel_wins,
+        prof,
+        p101_bundle,
+        lines_621a=p621a.lines,
+        lines_72ab=p72ab_arm.lines,
+        cold_lines=cold_aln.lines,
+        anchored_lines=anc_aln.lines if has_mach_anc else None,
+        has_machine_anchors=has_mach_anc,
+        lead_levels_db=p101_lead_lvl,
+        backing_levels_db=p101_back_lvl,
+        stem_frame_s=p101_stem_fs,
+        song_dir_root=song.root,
+    )
+    if count_dual_lane_overlaps(p101_arm.lines) != (0, 0):
+        raise DeepcutsError("Invalid Phase 10.1 arm with overlapping timings.")
+
+    af_p72ab_arm = run_phase72_post_fusion_rescue(
+        af_p621a.lines,
+        full_nano_lines=full_nano_lines,
+        routed_profile=prof,
+        asr_doc=asr_doc,
+        ungated_vocals_profile=p72_u_prof,
+        backing_ctc_profile=p72_b_ctc,
+        lead_levels_db=p72_lf_lvl,
+        lead_frame_s=p72_lf_fs,
+        choir_spans=p72_choir_spans,
+        enable_72a_phrase_promotion=True,
+        enable_72b_choir_raw_vocal_rescue=True,
+    )
+    af_p621_sel_wins = [
+        w for w in af_win_results if str(w.get("window_id", "")) in set(af_p621_budget_win_ids)
+    ]
+    af_p72ab_plus_p82ab_arm = run_phase82_micro_seam_refinement(
+        af_p72ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        af_p621_sel_wins,
+        prof,
+        candidate_windows=af_cand_wins,
+        enable_82a_seams=True,
+        enable_82b_releases=True,
+    )
+    if count_dual_lane_overlaps(af_p72ab_plus_p82ab_arm.lines) != (0, 0):
+        raise DeepcutsError("Invalid Anchor-Free Phase 8.2 arm with overlapping timings.")
+
+    af_p101_arm = run_canonical_phase101_mbr_lattice(
+        af_p72ab_plus_p82ab_arm.lines,
+        full_nano_lines,
+        asr_doc,
+        af_p621_sel_wins,
+        prof,
+        p101_bundle,
+        lines_621a=af_p621a.lines,
+        lines_72ab=af_p72ab_arm.lines,
+        cold_lines=cold_aln.lines,
+        anchored_lines=None,
+        has_machine_anchors=False,
+        lead_levels_db=p101_lead_lvl,
+        backing_levels_db=p101_back_lvl,
+        stem_frame_s=p101_stem_fs,
+        song_dir_root=song.root,
+    )
+    if count_dual_lane_overlaps(af_p101_arm.lines) != (0, 0):
+        raise DeepcutsError("Invalid Anchor-Free Phase 10.1 arm with overlapping timings.")
+
+    opt_p103_arms, opt_p103_prov, opt_p103_tel = _load_and_run_optional_phase103_arms(
+        repo_root=REPO_ROOT,
+        song_root=song.root,
+        p82ab_lines=p72ab_plus_p82ab_arm.lines,
+        af_p82ab_lines=af_p72ab_plus_p82ab_arm.lines,
+        full_nano_lines=full_nano_lines,
+        asr_doc=asr_doc,
+        sel_wins=p98_99_sel_wins,
+        af_sel_wins=af_p621_sel_wins,
+        prof=prof,
+        lines_621a=p621a.lines,
+        af_lines_621a=af_p621a.lines,
+        lines_72ab=p72ab_arm.lines,
+        af_lines_72ab=af_p72ab_arm.lines,
+        cold_lines=cold_aln.lines,
+        anchored_lines=anc_aln.lines if has_mach_anc else None,
+        has_machine_anchors=has_mach_anc,
+        lead_levels_db=p101_lead_lvl,
+        backing_levels_db=p101_back_lvl,
+        stem_frame_s=p101_stem_fs,
+    )
+
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
     p60_bundle, p60_bundle_sha = FrozenSelectorBundle.load(p60_path, verify_code_sha=True)
@@ -1034,6 +1467,19 @@ def freeze_unseen_song(
         "pre_registered_phase93_challenger_arm": "p72ab_plus_p93_sequence",
         "pre_registered_phase82_challenger_arm": "p72ab_plus_p82ab_combined",
         "pre_registered_experimental_release_arm": "p621ab_experimental_releases",
+        "frontier_prospective_arm": FRONTIER_PROSPECTIVE_ARM,
+        "exported_studio_arm": resolved_export_arm,
+        "phase101_challenger_telemetry": {
+            "stage94a_prepass_edits_count": p101_arm.stage94a_prepass_edits_count,
+            "changed_words_count": p101_arm.changed_words_count,
+            "changed_starts_count": p101_arm.changed_starts_count,
+            "changed_ends_count": p101_arm.changed_ends_count,
+            "anchor_free_stage94a_prepass_edits_count": af_p101_arm.stage94a_prepass_edits_count,
+            "anchor_free_changed_words_count": af_p101_arm.changed_words_count,
+            "anchor_free_changed_starts_count": af_p101_arm.changed_starts_count,
+            "anchor_free_changed_ends_count": af_p101_arm.changed_ends_count,
+            **opt_p103_tel,
+        },
         "phase72_challenger_telemetry": {
             "promoted_phrase_alts_count": len(p72ab_arm.promoted_phrase_alts),
             "choir_suppressed_rescues_count": len(p72ab_arm.choir_suppressed_rescues),
@@ -1086,6 +1532,9 @@ def freeze_unseen_song(
             "clean_evidence_viterbi_code_sha256": p98_bundle.clean_evidence_viterbi_code_sha256,
             "phase99_phrase_bundle_sha256": p99_bundle_sha,
             "connected_phrase_code_sha256": p99_bundle.connected_phrase_code_sha256,
+            "phase101_mbr_lattice_bundle_sha256": p101_bundle_sha,
+            "phase101_code_sha256": p101_bundle.phase101_code_sha256,
+            **opt_p103_prov,
         },
         "cohere_compute_and_windowing": {
             "cohere_model_id": cohere_model_id,
@@ -1159,6 +1608,7 @@ def freeze_unseen_song(
             "p97_joint_span_seam_viterbi": _lines_dump(p97_arm.lines),
             "p98_clean_evidence_viterbi": _lines_dump(p98_arm.lines),
             "p99_connected_phrase_optimizer": _lines_dump(p99_arm.lines),
+            "p101_mbr_lattice": _lines_dump(p101_arm.lines),
             "phase60_selector_only": _lines_dump(p60_sel_lines),
             "phase60_plus_p59_production": _lines_dump(p60_e2e.lines),
             "anchor_free_phase54_baseline": _lines_dump(af_base_54_lines),
@@ -1176,8 +1626,12 @@ def freeze_unseen_song(
             "anchor_free_p621a_hardened_onsets": _lines_dump(af_p621a.lines),
             "anchor_free_p621ab_experimental_releases": _lines_dump(af_p621ab.lines),
             "anchor_free_p621c_surgical_alt_proposals": _lines_dump(af_p621c_unapplied.lines),
+            "anchor_free_p72ab_combined_rescue": _lines_dump(af_p72ab_arm.lines),
+            "anchor_free_p72ab_plus_p82ab_combined": _lines_dump(af_p72ab_plus_p82ab_arm.lines),
+            "anchor_free_p101_mbr_lattice": _lines_dump(af_p101_arm.lines),
             "anchor_free_phase60_selector_only": _lines_dump(af_p60_sel_lines),
             "anchor_free_phase60_plus_p59_production": _lines_dump(af_p60_e2e.lines),
+            **opt_p103_arms,
         },
     }
     required = (
@@ -1191,6 +1645,10 @@ def freeze_unseen_song(
         "p97_joint_span_seam_viterbi",
         "p98_clean_evidence_viterbi",
         "p99_connected_phrase_optimizer",
+        "p101_mbr_lattice",
+        "anchor_free_p101_mbr_lattice",
+        FRONTIER_PROSPECTIVE_ARM,
+        resolved_export_arm,
     )
     for name in required:
         arm = freeze_core["frozen_arms"].get(name)
@@ -1256,19 +1714,44 @@ def freeze_unseen_song(
         )
         else ""
     )
-    draft_aligner_id = (
+    base_draft_aligner_id = (
         f"{cold_aln.aligner}+two_stage_selector+cohere_phrase_repair_selective_p2"
         f"{dl_suffix}+phase59_review_v1+phase621_ac"
     )
+    if resolved_export_arm == DEFAULT_EXPORT_STUDIO_ARM:
+        exported_studio_lines = p621c_unapplied.lines
+        exported_uncovered_vocal_spans = uncovered_vocal_spans
+        draft_aligner_id = base_draft_aligner_id
+    else:
+        exported_studio_lines = _prepare_exported_studio_lines(
+            freeze_core["frozen_arms"][resolved_export_arm],
+            p621c_unapplied.lines,
+        )
+        exported_uncovered_wins = (
+            find_uncovered_vocal_windows(
+                stems.vocals,
+                exported_studio_lines,
+                non_vocal_spans=anc_aln.non_vocal_spans or cold_aln.non_vocal_spans,
+                lead_wav=stems.lead if (stems.lead and stems.lead.exists()) else None,
+                backing_wav=stems.backing if (stems.backing and stems.backing.exists()) else None,
+            )
+            if stems.vocals.exists()
+            else []
+        )
+        exported_uncovered_vocal_spans = [
+            (round(w[0], 2), round(w[1], 2)) for w in exported_uncovered_wins
+        ]
+        draft_aligner_id = f"{base_draft_aligner_id}+exported_{resolved_export_arm}"
+
     studio_draft_aln = Alignment(
-        lines=p621c_unapplied.lines,
+        lines=exported_studio_lines,
         aligner=draft_aligner_id,
         stem=cold_aln.stem,
         strategy="two_stage_k_selector",
         lrc_offset=anc_aln.lrc_offset,
         non_vocal_spans=anc_aln.non_vocal_spans or cold_aln.non_vocal_spans,
-        uncovered_vocal_spans=uncovered_vocal_spans,
-        compute_backend="modal",
+        uncovered_vocal_spans=exported_uncovered_vocal_spans,
+        compute_backend=str(cfg.compute),
     )
     # Persist the exact review draft seen by the human reviewer separately from the selector snapshot,
     # preserving all attempted repairs and queued Studio `NANO PHRASE ALT` + `INTRA-PHRASE ALT` alternatives.
@@ -1278,7 +1761,7 @@ def freeze_unseen_song(
         "freeze_payload_sha256": freeze_sha,
         "song": song.name,
         "artist": meta.artist,
-        "exported_arm": "p621c_surgical_alt_proposals",
+        "exported_arm": resolved_export_arm,
         "aligner": draft_aligner_id,
         "opening_repaired_line_indices": p59_prod.opening_repaired_indices,
         "blocked_melisma_line_indices": p59_prod.blocked_melisma_indices,
@@ -1298,8 +1781,8 @@ def freeze_unseen_song(
             for r in p59_prod.solo_rescues
         ],
         "all_line_release_extensions_count": len(p59_prod.all_line_release_candidates),
-        "uncovered_vocal_spans": [list(sp) for sp in uncovered_vocal_spans],
-        "lines": _lines_dump(p621c_unapplied.lines),
+        "uncovered_vocal_spans": [list(sp) for sp in exported_uncovered_vocal_spans],
+        "lines": _lines_dump(exported_studio_lines),
     }
     _write_text_exclusive(
         song.root / "alignment.review_draft_snapshot.json",
@@ -1321,43 +1804,49 @@ def freeze_unseen_song(
         pass
 
     cw = freeze_core["cohere_compute_and_windowing"]
-    print(
-        json.dumps(
-            {
-                "status": "BLIND_FREEZE_SEALED",
-                "song": song.name,
-                "arms_sealed": len(freeze_core["frozen_arms"]),
-                "exported_studio_arm": "p621c_surgical_alt_proposals",
-                "freeze_payload_sha256": freeze_sha,
-                "pcm_16k_sha256": psha,
-                "route_kind": rkind,
-                "is_lead_gutted": is_lead_gutted,
-                "lines": freeze_core["line_count"],
-                "words": freeze_core["word_count"],
-                "full_p2_windows": cw["full_p2_window_count"],
-                "full_p2_rerun_audio_s": cw["full_p2_rerun_audio_s"],
-                "selective_p2_windows": cw["selective_p2_window_count"],
-                "selective_p2_rerun_audio_s": cw["selective_p2_rerun_audio_s"],
-                "selective_vs_full_p2_timestamp_diffs": cw["selective_vs_full_p2_timestamp_diffs"],
-                "p1b_supported_switches": len(cw["p1b_supported_switched_indices"]),
-                "p1b_bridge_switches": len(cw["p1b_bridge_switched_indices"]),
-                "disagreement_gt_500ms_lines": len(cw["disagreement_gt_500ms_line_indices"]),
-                "p59_opening_repairs": len(p59_prod.opening_repaired_indices),
-                "p59_queued_phrase_alts": len(p59_prod.queued_phrase_alt_indices),
-                "p59_solo_rescues": len(p59_prod.solo_rescues),
-                "p3_release_extensions_p1b": cw["p3_release_extensions_on_p1b"],
-                "p58_dual_lane_realigned_backing": len(p59_prod.dual_lane_realigned_backing_lines),
-                "p58_dual_lane_extended_lead_holds": len(
-                    p59_prod.dual_lane_extended_lead_hold_lines
-                ),
-            },
-            indent=2,
-        ),
-        flush=True,
-    )
+    if not quiet:
+        print(
+            json.dumps(
+                {
+                    "status": "BLIND_FREEZE_SEALED",
+                    "song": song.name,
+                    "arms_sealed": len(freeze_core["frozen_arms"]),
+                    "frontier_prospective_arm": FRONTIER_PROSPECTIVE_ARM,
+                    "exported_studio_arm": resolved_export_arm,
+                    "freeze_payload_sha256": freeze_sha,
+                    "pcm_16k_sha256": psha,
+                    "route_kind": rkind,
+                    "is_lead_gutted": is_lead_gutted,
+                    "lines": freeze_core["line_count"],
+                    "words": freeze_core["word_count"],
+                    "full_p2_windows": cw["full_p2_window_count"],
+                    "full_p2_rerun_audio_s": cw["full_p2_rerun_audio_s"],
+                    "selective_p2_windows": cw["selective_p2_window_count"],
+                    "selective_p2_rerun_audio_s": cw["selective_p2_rerun_audio_s"],
+                    "selective_vs_full_p2_timestamp_diffs": cw[
+                        "selective_vs_full_p2_timestamp_diffs"
+                    ],
+                    "p1b_supported_switches": len(cw["p1b_supported_switched_indices"]),
+                    "p1b_bridge_switches": len(cw["p1b_bridge_switched_indices"]),
+                    "disagreement_gt_500ms_lines": len(cw["disagreement_gt_500ms_line_indices"]),
+                    "p59_opening_repairs": len(p59_prod.opening_repaired_indices),
+                    "p59_queued_phrase_alts": len(p59_prod.queued_phrase_alt_indices),
+                    "p59_solo_rescues": len(p59_prod.solo_rescues),
+                    "p3_release_extensions_p1b": cw["p3_release_extensions_on_p1b"],
+                    "p58_dual_lane_realigned_backing": len(
+                        p59_prod.dual_lane_realigned_backing_lines
+                    ),
+                    "p58_dual_lane_extended_lead_holds": len(
+                        p59_prod.dual_lane_extended_lead_hold_lines
+                    ),
+                },
+                indent=2,
+            ),
+            flush=True,
+        )
     return freeze_doc
 
 
 if __name__ == "__main__":
-    target_song, target_out = parse_freeze_cli_args()
-    freeze_unseen_song(target_song, target_out)
+    target_song, target_out, target_export_arm = parse_freeze_cli_options()
+    freeze_unseen_song(target_song, target_out, export_studio_arm=target_export_arm)
