@@ -83,6 +83,8 @@ silence_rel_db = 35.0        # vocal activity threshold: words stretch through h
 silence_hangover = 0.08      # seconds of grace around vocal activity
 use_phase101_mbr_lattice = false
 phase101_mbr_lattice_model = "evals/models/phase101_mbr_lattice_frozen.json"
+use_phase103_dedup_max_marginal = false
+phase103_dedup_max_marginal_model = "evals/models/phase103_dedup_max_marginal_frozen.json"
 
 [diarize]
 enabled = false
