@@ -1099,3 +1099,324 @@ def test_plain_editorial_quotes_preserve_single_and_multi_word_parentheticals() 
         for w in ln.words
     ]
     assert sig_adv == sig_base
+
+
+def test_auditor_redteam_toml_overrides_offline_cache_and_zero_dup_cohere_calls(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Red-team regression tests for promoted default `Config` / `load_config` / `with_overrides`
+    and `Pipeline.align` offline/cache/force edge cases (`1A..1C`, `2A..2D`).
+    """
+    import array
+    import shutil
+    import wave
+    from pathlib import Path
+
+    from deepcuts import acoustic_signals as ac_mod
+    from deepcuts import pipeline as pipe_mod
+    from deepcuts.config import Config, load_config, with_overrides
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.models import Alignment, SongMeta, StemSet
+    from deepcuts.phrase_repair import compute_cohere_cache_binding_key
+    from deepcuts.pipeline import (
+        Pipeline,
+        _effective_use_phase105,
+        _is_phase105_explicitly_set,
+    )
+    from deepcuts.stages.lyrics import load_lyrics_file
+    from deepcuts.workspace import SongDir
+
+    repo_root = Path(__file__).resolve().parents[1]
+    copied_toml = tmp_path / "deepcuts.toml"
+    shutil.copy2(repo_root / "deepcuts.example.toml", copied_toml)
+
+    # 1B: load_config("deepcuts.toml") == Config(), and setting use_phase101_mbr_lattice=True yields default 105
+    cfg_toml = load_config(copied_toml)
+    assert cfg_toml == Config()
+    assert not _is_phase105_explicitly_set(cfg_toml.align)
+    assert _effective_use_phase105(cfg_toml.align)
+
+    cfg_toml_101 = cfg_toml.model_copy(deep=True)
+    cfg_toml_101.align.use_phase101_mbr_lattice = True
+    assert not _is_phase105_explicitly_set(cfg_toml_101.align)
+    assert not _effective_use_phase105(cfg_toml_101.align)
+
+    # 1C: with_overrides setting BOTH 101 and 105 keeps both explicit so mutual-exclusion fails closed!
+    cfg_ov_only101 = with_overrides(Config(), **{"align.use_phase101_mbr_lattice": True})
+    assert not _is_phase105_explicitly_set(cfg_ov_only101.align)
+    assert not _effective_use_phase105(cfg_ov_only101.align)
+
+    cfg_ov_both = with_overrides(
+        Config(),
+        **{
+            "align.use_phase101_mbr_lattice": True,
+            "align.use_phase105_zero_encoder_damping": True,
+        },
+    )
+    assert _is_phase105_explicitly_set(cfg_ov_both.align)
+    assert _effective_use_phase105(cfg_ov_both.align)
+
+    # Build hermetic workspace for 1A & 2A..2D with real 16kHz RIFF WAV stems
+    _official_lines, v_prof, l_prof, b_prof, _asr_chunks, dur_s = _build_mixed_song_fixture()
+
+    def _with_full_signal_arrays(p: TrackAcousticProfile) -> TrackAcousticProfile:
+        nf = p.num_frames
+        return dataclasses.replace(
+            p,
+            f0_vel_st_per_s=[0.0] * nf,
+            f0_acc_st_per_s2=[0.0] * nf,
+            band_db=[(-30.0,) * 8] * nf,
+            shape_db=[(0.0,) * 8] * nf,
+            harmonicity=[0.75 if act else 0.10 for act in p.active],
+            melisma_score=[0.0] * nf,
+        )
+
+    v_prof = _with_full_signal_arrays(v_prof)
+    l_prof = _with_full_signal_arrays(l_prof)
+    b_prof = _with_full_signal_arrays(b_prof)
+    sd = SongDir(tmp_path / "RedTeam Artist - RedTeam Song").create()
+    sd.save_meta(
+        SongMeta(artist="RedTeam Artist", title="RedTeam Song", duration=dur_s, source="syn")
+    )
+    sr = 16000
+    pcm_bytes = array.array("h", [0] * int(dur_s * sr)).tobytes()
+    for stem_name in ("vocals.wav", "instrumental.wav", "karaoke.wav", "lead.wav", "backing.wav"):
+        with wave.open(str(sd.stems_dir / stem_name), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm_bytes)
+    stems = StemSet(
+        vocals=sd.stems_dir / "vocals.wav",
+        instrumental=sd.stems_dir / "instrumental.wav",
+        karaoke=sd.stems_dir / "karaoke.wav",
+        lead=sd.stems_dir / "lead.wav",
+        backing=sd.stems_dir / "backing.wav",
+    )
+    sd.save_stems(stems)
+
+    prof_by_stem = {"vocals.wav": v_prof, "lead.wav": l_prof, "backing.wav": b_prof}
+    monkeypatch.setattr(
+        ac_mod,
+        "extract_label_free_acoustic_profile",
+        lambda _r, *, stem_name="vocals.wav", **_k: prof_by_stem[stem_name],
+    )
+    _s, _sr, _wb, pcm_sha, _rk = ac_mod.resolve_alignment_vocal_pcm_16k(
+        sd.root, stem_name="vocals.wav"
+    )
+    monkeypatch.setattr("deepcuts.evals.find_uncovered_vocal_windows", lambda *a, **k: [])
+
+    def _fake_align(_meta, lyr_in, _stems, _cfg):
+        out_lns: list[Line] = []
+        cursor = 1.80
+        for ln in lyr_in.lines:
+            ws = []
+            for wi, w in enumerate(ln.words):
+                s = round(cursor + wi * 0.40, 3)
+                e = round(s + 0.35, 3)
+                ws.append(w.model_copy(update={"start": s, "end": e, "confidence": 0.9}))
+            cursor = float(ws[-1].end) + 0.25  # type: ignore[arg-type]
+            out_lns.append(ln.model_copy(update={"words": ws}))
+        return Alignment(lines=out_lns, aligner="qwen3", stem="vocals.wav", strategy="islands")
+
+    monkeypatch.setattr(pipe_mod, "run_alignment", _fake_align)
+
+    lyr_p = sd.write_lyrics("[00:01.80] Hold the line (stay right here)\n", "lrc", "lrclib:rt")
+    lyrics = load_lyrics_file(lyr_p, "lrclib:rt")
+
+    # Verify 1C actually raises mutual-exclusion DeepcutsError inside _apply_canonical_phase59_recipe
+    raw_toks = [[w.text for w in ln.words] for ln in lyrics.lines]
+    raw_bind = compute_cohere_cache_binding_key(
+        pcm_16k_sha256=pcm_sha,
+        lines_or_tokens=raw_toks,
+        model_id=cfg_ov_both.align.cohere_model_id,
+    )
+    (sd.root / "cohere_nano_cache.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "model_id": cfg_ov_both.align.cohere_model_id,
+                "pcm_16k_sha256": pcm_sha,
+                "full_song": {
+                    "pcm_16k_sha256": pcm_sha,
+                    "model_id": cfg_ov_both.align.cohere_model_id,
+                    "cache_binding_sha256": raw_bind,
+                    "cohere_boundary_10ms": {
+                        "lines": [
+                            [
+                                {
+                                    "text": t,
+                                    "start": round(1.8 + i * 0.3, 3),
+                                    "end": round(2.05 + i * 0.3, 3),
+                                }
+                                for i, t in enumerate(raw_toks[0])
+                            ]
+                        ]
+                    },
+                    "cohere_verbatim_asr_10ms": {"chunks": []},
+                },
+                "windows": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(DeepcutsError, match="Mutually exclusive alignment"):
+        Pipeline(cfg_ov_both)._apply_canonical_phase59_recipe(
+            sd, stems, _fake_align(sd.load_meta(), lyrics, stems, cfg_ov_both), prof=v_prof
+        )
+    (sd.root / "cohere_nano_cache.json").unlink()
+
+    # 1A: Copied deepcuts.example.toml -> local Pipeline(load_config("deepcuts.toml")).align() without cache succeeds!
+    cfg_1a = load_config(copied_toml)
+    cfg_1a.library = tmp_path
+    aln_1a = Pipeline(cfg_1a, force=("align",)).align(sd, lyrics, stems)
+    assert "+mixed_performance_lattice" in aln_1a.aligner
+
+    # 2B: Same line count (1 line) in cohere_nano_cache.json, but tokens differ after Mixed Lattice strips
+    # inline parenthetical ("Hold the line (stay right here)" -> "Hold the line") and cohere_runner is None!
+    (sd.root / "cohere_nano_cache.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "model_id": cfg_1a.align.cohere_model_id,
+                "pcm_16k_sha256": pcm_sha,
+                "full_song": {
+                    "pcm_16k_sha256": pcm_sha,
+                    "model_id": cfg_1a.align.cohere_model_id,
+                    "cache_binding_sha256": raw_bind,
+                    "cohere_boundary_10ms": {
+                        "lines": [
+                            [
+                                {
+                                    "text": t,
+                                    "start": round(1.8 + i * 0.3, 3),
+                                    "end": round(2.05 + i * 0.3, 3),
+                                }
+                                for i, t in enumerate(raw_toks[0])
+                            ]
+                        ]
+                    },
+                    "cohere_verbatim_asr_10ms": {
+                        "chunks": [
+                            {"text": "Hold", "start": 1.80, "end": 2.10},
+                            {"text": "the", "start": 2.10, "end": 2.40},
+                            {"text": "line", "start": 2.40, "end": 2.90},
+                        ]
+                    },
+                },
+                "windows": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    aln_2b = Pipeline(cfg_1a, force=("align",)).align(sd, lyrics, stems)
+    assert [w.text for ln in aln_2b.lines if ln.role == "lead" for w in ln.words] == [
+        "Hold",
+        "the",
+        "line",
+    ]
+
+    # 2A & 2C: Clean 1-line Stream-0 song with SHA-valid full_song in cache, force=("align",), cohere_runner=None,
+    # where full_song triggers a disputed selective window (>500ms shift) while "windows": [] is empty!
+    clean_lyr_p = sd.write_lyrics("[00:01.80] Hold the line\n", "lrc", "lrclib:clean")
+    clean_lyrics = load_lyrics_file(clean_lyr_p, "lrclib:clean")
+    clean_toks = [["Hold", "the", "line"]]
+    clean_bind = compute_cohere_cache_binding_key(
+        pcm_16k_sha256=pcm_sha,
+        lines_or_tokens=clean_toks,
+        model_id=cfg_1a.align.cohere_model_id,
+    )
+    (sd.root / "cohere_nano_cache.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "model_id": cfg_1a.align.cohere_model_id,
+                "pcm_16k_sha256": pcm_sha,
+                "full_song": {
+                    "pcm_16k_sha256": pcm_sha,
+                    "model_id": cfg_1a.align.cohere_model_id,
+                    "cache_binding_sha256": clean_bind,
+                    "cohere_boundary_10ms": {
+                        "lines": [
+                            [
+                                {"text": "Hold", "start": 4.20, "end": 4.60},
+                                {"text": "the", "start": 4.60, "end": 4.95},
+                                {"text": "line", "start": 4.95, "end": 5.50},
+                            ]
+                        ]
+                    },
+                    "cohere_verbatim_asr_10ms": {
+                        "chunks": [
+                            {"text": "Hold", "start": 4.20, "end": 4.60},
+                            {"text": "the", "start": 4.60, "end": 4.95},
+                            {"text": "line", "start": 4.95, "end": 5.50},
+                        ]
+                    },
+                },
+                "windows": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    aln_2ac = Pipeline(cfg_1a, force=("align",)).align(sd, clean_lyrics, stems)
+    assert len(aln_2ac.lines) == 1
+
+    # 2D: With active full CohereRunner + force=("align",) on a 0-mutation song, run_full_songs is called ONCE (not twice!)
+    class _CountingFullCohereRunner:
+        def __init__(self) -> None:
+            self.full_calls = 0
+            self.win_calls = 0
+
+        def run_full_songs(self, reqs):
+            self.full_calls += 1
+            r = reqs[0]
+            return [
+                {
+                    "song_key": r["song_key"],
+                    "pcm_16k_sha256": r["pcm_16k_sha256"],
+                    "cohere_boundary_10ms": {
+                        "lines": [
+                            [
+                                {"text": "Hold", "start": 1.80, "end": 2.15},
+                                {"text": "the", "start": 2.20, "end": 2.55},
+                                {"text": "line", "start": 2.60, "end": 2.95},
+                            ]
+                        ]
+                    },
+                    "cohere_verbatim_asr_10ms": {
+                        "chunks": [
+                            {"text": "Hold", "start": 1.80, "end": 2.15},
+                            {"text": "the", "start": 2.20, "end": 2.55},
+                            {"text": "line", "start": 2.60, "end": 2.95},
+                        ]
+                    },
+                    "elapsed_gpu_s": 0.05,
+                    "num_audio_chunks": 1,
+                }
+            ]
+
+        def run_forced_windows(self, wins):
+            self.win_calls += len(wins)
+            return [
+                {
+                    **{k: v for k, v in w.items() if k != "wav_16k_mono_bytes"},
+                    "unaligned_subwords": 0,
+                    "elapsed_gpu_s": 0.01,
+                    "lines": [
+                        [
+                            {"text": "Hold", "start": 1.80, "end": 2.15},
+                            {"text": "the", "start": 2.20, "end": 2.55},
+                            {"text": "line", "start": 2.60, "end": 2.95},
+                        ]
+                    ],
+                }
+                for w in wins
+            ]
+
+    counting_runner = _CountingFullCohereRunner()
+    aln_2d = Pipeline(cfg_1a, force=("align",), cohere_runner=counting_runner).align(
+        sd, clean_lyrics, stems
+    )
+    assert counting_runner.full_calls == 1
+    assert "+phase105_zero_encoder_damping+mixed_performance_lattice" in aln_2d.aligner

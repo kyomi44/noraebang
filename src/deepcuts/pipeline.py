@@ -61,12 +61,23 @@ _ISOLATED_LEGACY_POST_STAGE_FLAGS: frozenset[str] = frozenset(
 )
 
 
-def _is_phase105_explicitly_set(acfg: Any) -> bool:
+class _DefaultPostRecipeUnavailable(Exception):
+    """Internal signal when default-only Phase 10.5 lacks offline Cohere Nano cache/windows."""
+
+
+def _explicit_align_overrides(acfg: Any) -> set[str]:
+    priv = getattr(acfg, "_explicit_overrides", None)
+    if isinstance(priv, set):
+        return priv
     fields_set = set(getattr(acfg, "model_fields_set", set()) or set())
     all_fields = set(getattr(type(acfg), "model_fields", {}).keys())
-    return ("use_phase105_zero_encoder_damping" in fields_set) and (
-        not all_fields or fields_set != all_fields
-    )
+    if all_fields and fields_set == all_fields:
+        return set()
+    return fields_set
+
+
+def _is_phase105_explicitly_set(acfg: Any) -> bool:
+    return "use_phase105_zero_encoder_damping" in _explicit_align_overrides(acfg)
 
 
 def _effective_use_phase105(acfg: Any) -> bool:
@@ -84,15 +95,13 @@ def _effective_use_phase105(acfg: Any) -> bool:
         return True
     if any(bool(getattr(acfg, fn, False)) for fn in _CONFLICTING_TIMING_REFINER_OR_LATTICE_FLAGS):
         return False
-    fields_set = set(getattr(acfg, "model_fields_set", set()) or set())
-    all_fields = set(getattr(type(acfg), "model_fields", {}).keys())
+    exp_overrides = _explicit_align_overrides(acfg)
     has_isolated_legacy = (
-        (not all_fields or fields_set != all_fields)
-        and bool(fields_set & _ISOLATED_LEGACY_POST_STAGE_FLAGS)
+        bool(exp_overrides & _ISOLATED_LEGACY_POST_STAGE_FLAGS)
         and not bool(getattr(acfg, "use_phase621_production_recipe", False))
         and any(
             bool(getattr(acfg, fn, False))
-            for fn in (fields_set & _ISOLATED_LEGACY_POST_STAGE_FLAGS)
+            for fn in (exp_overrides & _ISOLATED_LEGACY_POST_STAGE_FLAGS)
         )
     )
     return not has_isolated_legacy
@@ -554,6 +563,7 @@ class Pipeline:
 
         mpl_res = None
         mpl_note = ""
+        self._last_mpl_cohere_full_doc: dict[str, object] | None = None
         if self.cfg.align.use_mixed_performance_lattice:
             lyrics, mpl_res, mpl_note = self._resolve_optional_mixed_performance_lattice(
                 song, lyrics, stems, stem
@@ -617,7 +627,10 @@ class Pipeline:
                 anc_aln = cold_aln.model_copy(deep=True)
 
             needs_post_recipe = self._should_run_post_selector_recipe(
-                song, expected_line_count=len(cold_aln.lines)
+                song,
+                aln_lines=cold_aln.lines,
+                stem_name=cold_aln.stem,
+                precomputed_full_doc=self._last_mpl_cohere_full_doc,
             )
             ctc_flag = True if needs_post_recipe else None
             with self._step("Extracting 20ms SwiftF0 acoustic profile & 4.1A-D candidates"):
@@ -714,10 +727,25 @@ class Pipeline:
                 snapshot_path.write_text(snap.model_dump_json(indent=2) + "\n", encoding="utf-8")
             repair_note = ""
             if needs_post_recipe:
-                aln, repair_note = self._apply_canonical_phase59_recipe(song, stems, aln, prof=prof)
+                try:
+                    aln, repair_note = self._apply_canonical_phase59_recipe(
+                        song,
+                        stems,
+                        aln,
+                        prof=prof,
+                        precomputed_full_doc=self._last_mpl_cohere_full_doc,
+                        allow_offline_fallback=not self._has_explicit_post_selector_request(),
+                    )
+                except _DefaultPostRecipeUnavailable:
+                    repair_note = ""
             else:
                 if self.cfg.align.use_phrase_repair:
-                    aln, repair_note = self._apply_optional_phrase_repair(song, aln, prof=prof)
+                    aln, repair_note = self._apply_optional_phrase_repair(
+                        song,
+                        aln,
+                        prof=prof,
+                        precomputed_full_doc=self._last_mpl_cohere_full_doc,
+                    )
                 if self.cfg.align.use_dual_lane_alignment:
                     aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
                     repair_note += dl_note
@@ -735,11 +763,31 @@ class Pipeline:
         with self._step(f"Aligning lyrics to {stem.name} ({self.cfg.align.aligner})"):
             aln = run_alignment(meta, lyrics, stems, self.cfg)
         repair_note = ""
-        if self._should_run_post_selector_recipe(song, expected_line_count=len(aln.lines)):
-            aln, repair_note = self._apply_canonical_phase59_recipe(song, stems, aln, prof=None)
+        if self._should_run_post_selector_recipe(
+            song,
+            aln_lines=aln.lines,
+            stem_name=aln.stem,
+            precomputed_full_doc=self._last_mpl_cohere_full_doc,
+        ):
+            try:
+                aln, repair_note = self._apply_canonical_phase59_recipe(
+                    song,
+                    stems,
+                    aln,
+                    prof=None,
+                    precomputed_full_doc=self._last_mpl_cohere_full_doc,
+                    allow_offline_fallback=not self._has_explicit_post_selector_request(),
+                )
+            except _DefaultPostRecipeUnavailable:
+                repair_note = ""
         else:
             if self.cfg.align.use_phrase_repair:
-                aln, repair_note = self._apply_optional_phrase_repair(song, aln, prof=None)
+                aln, repair_note = self._apply_optional_phrase_repair(
+                    song,
+                    aln,
+                    prof=None,
+                    precomputed_full_doc=self._last_mpl_cohere_full_doc,
+                )
             if self.cfg.align.use_dual_lane_alignment:
                 aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
                 repair_note += dl_note
@@ -757,22 +805,7 @@ class Pipeline:
             self.attribute_singers(song, stems, aln)
         return aln
 
-    def _should_run_post_selector_recipe(
-        self,
-        song: SongDir,
-        *,
-        expected_line_count: int,
-    ) -> bool:
-        """Determine whether `Pipeline.align` should dispatch `_apply_canonical_phase59_recipe`.
-
-        Explicit post-selector flags always dispatch (and fail closed if Cohere Nano inputs are
-        unavailable). When `use_phase105_zero_encoder_damping=True` is active solely via default
-        `Config()`, dispatch occurs whenever a full Cohere runner (`run_forced_windows`) or a
-        populated `cohere_nano_cache.json` is present, while local/offline/mock runs without
-        Cohere Nano gracefully keep base/selector timings without crashing.
-        """
-        import json
-
+    def _has_explicit_post_selector_request(self) -> bool:
         acfg = self.cfg.align
         eff_p105 = _effective_use_phase105(acfg)
         explicit_other = bool(
@@ -799,23 +832,76 @@ class Pipeline:
             or acfg.use_ungated_solo_rescue
             or acfg.use_phase59_opening_repair
         )
-        if explicit_other or (eff_p105 and _is_phase105_explicitly_set(acfg)):
+        return bool(explicit_other or (eff_p105 and _is_phase105_explicitly_set(acfg)))
+
+    def _should_run_post_selector_recipe(
+        self,
+        song: SongDir,
+        *,
+        aln_lines: list[Line] | None = None,
+        stem_name: str | None = None,
+        precomputed_full_doc: dict[str, object] | None = None,
+    ) -> bool:
+        """Determine whether `Pipeline.align` should dispatch `_apply_canonical_phase59_recipe`.
+
+        Explicit post-selector flags always dispatch (and fail closed if Cohere Nano inputs are
+        unavailable). When `use_phase105_zero_encoder_damping=True` is active solely via default
+        `Config()`, dispatch occurs whenever a full Cohere runner (`run_forced_windows`) or a
+        SHA-verified `cohere_nano_cache.json` matching `(pcm_16k_sha256, aln_lines, model_id)` is
+        present, while local/offline/mock runs without matching Cohere Nano inputs gracefully keep
+        base/selector timings without crashing.
+        """
+        import json
+
+        from deepcuts.acoustic_signals import resolve_alignment_vocal_pcm_16k
+        from deepcuts.phrase_repair import verify_cohere_cache_entry
+
+        acfg = self.cfg.align
+        eff_p105 = _effective_use_phase105(acfg)
+        if self._has_explicit_post_selector_request():
             return True
         if not eff_p105:
             return False
         if self.cohere_runner is not None:
             return bool(callable(getattr(self.cohere_runner, "run_forced_windows", None)))
+
+        try:
+            _s, _sr, _wb, psha, _rk = resolve_alignment_vocal_pcm_16k(
+                song.root,
+                stem_name=stem_name or "vocals.wav",
+            )
+        except Exception:
+            return False
+
+        if precomputed_full_doc is not None and aln_lines is not None:
+            ok_pre, _ = verify_cohere_cache_entry(
+                precomputed_full_doc,
+                expected_pcm_16k_sha256=psha,
+                expected_lines_or_tokens=aln_lines,
+                expected_model_id=acfg.cohere_model_id,
+            )
+            if ok_pre:
+                return True
+
         cache_path = song.root / "cohere_nano_cache.json"
         if not cache_path.is_file():
             return False
         try:
             raw_c = json.loads(cache_path.read_text(encoding="utf-8"))
             fs_doc = raw_c.get("full_song") if isinstance(raw_c, dict) else None
-            b_doc = fs_doc.get("cohere_boundary_10ms") if isinstance(fs_doc, dict) else None
+            if not isinstance(fs_doc, dict):
+                return False
+            if aln_lines is not None:
+                ok_c, _ = verify_cohere_cache_entry(
+                    fs_doc,
+                    expected_pcm_16k_sha256=psha,
+                    expected_lines_or_tokens=aln_lines,
+                    expected_model_id=acfg.cohere_model_id,
+                )
+                return bool(ok_c)
+            b_doc = fs_doc.get("cohere_boundary_10ms")
             b_lines = b_doc.get("lines") if isinstance(b_doc, dict) else None
-            return isinstance(b_lines, list) and (
-                expected_line_count == 0 or len(b_lines) == expected_line_count
-            )
+            return isinstance(b_lines, list) and len(b_lines) > 0
         except Exception:
             return False
 
@@ -886,7 +972,7 @@ class Pipeline:
                 wbytes, psha = b"", ""
 
             cache_path = song.root / "cohere_nano_cache.json"
-            if cache_path.exists():
+            if cache_path.exists() and (not self.forced("align") or self.cohere_runner is None):
                 try:
                     raw_c = json.loads(cache_path.read_text(encoding="utf-8"))
                     if isinstance(raw_c, dict):
@@ -899,6 +985,7 @@ class Pipeline:
                                 fs_doc.get("cohere_verbatim_asr_10ms"), dict
                             ):
                                 asr_doc = fs_doc["cohere_verbatim_asr_10ms"]  # type: ignore[assignment]
+                                self._last_mpl_cohere_full_doc = fs_doc
                 except Exception:
                     asr_doc = None
 
@@ -930,6 +1017,7 @@ class Pipeline:
                 full_doc["pcm_16k_sha256"] = psha
                 full_doc["model_id"] = acfg.cohere_model_id
                 full_doc["cache_binding_sha256"] = full_bind_sha
+                self._last_mpl_cohere_full_doc = full_doc
                 if isinstance(full_doc.get("cohere_verbatim_asr_10ms"), dict):
                     asr_doc = full_doc["cohere_verbatim_asr_10ms"]  # type: ignore[assignment]
                 if not cache_path.exists():
@@ -1091,6 +1179,8 @@ class Pipeline:
         aln: Alignment,
         *,
         prof: object | None = None,
+        precomputed_full_doc: dict[str, object] | None = None,
+        allow_offline_fallback: bool = False,
     ) -> tuple[Alignment, str]:
         """Run Phase 5.7 (`P1b` + Selective `P2` + `>500ms` Review Queue + `P3` Sustained Releases)."""
         import json
@@ -1128,9 +1218,33 @@ class Pipeline:
             lines_or_tokens=lines_toks,
             model_id=acfg.cohere_model_id,
         )
+        runner = self.cohere_runner
         cache_path = song.root / "cohere_nano_cache.json"
         cached_doc: dict[str, object] | None = None
-        if cache_path.exists() and not self.forced("align"):
+        if precomputed_full_doc is not None:
+            ok_pre, _ = verify_cohere_cache_entry(
+                precomputed_full_doc,
+                expected_pcm_16k_sha256=psha,
+                expected_lines_or_tokens=aln.lines,
+                expected_model_id=acfg.cohere_model_id,
+            )
+            if ok_pre:
+                existing_wins: list[object] = []
+                if cache_path.exists() and (not self.forced("align") or runner is None):
+                    try:
+                        raw_existing = json.loads(cache_path.read_text(encoding="utf-8"))
+                        if isinstance(raw_existing, dict) and isinstance(
+                            raw_existing.get("windows"), list
+                        ):
+                            existing_wins = raw_existing["windows"]
+                    except Exception:
+                        existing_wins = []
+                cached_doc = {"full_song": precomputed_full_doc, "windows": existing_wins}
+        if (
+            cached_doc is None
+            and cache_path.exists()
+            and (not self.forced("align") or runner is None)
+        ):
             try:
                 raw_c = json.loads(cache_path.read_text(encoding="utf-8"))
                 if isinstance(raw_c, dict) and isinstance(raw_c.get("full_song"), dict):
@@ -1145,7 +1259,6 @@ class Pipeline:
             except Exception:
                 cached_doc = None
 
-        runner = self.cohere_runner
         full_doc: dict[str, object]
         win_cache_by_bind: dict[str, dict[str, object]] = {}
         if cached_doc is not None:
@@ -1177,6 +1290,8 @@ class Pipeline:
                         win_cache_by_bind[b_k] = w_entry
         else:
             if runner is None:
+                if allow_offline_fallback:
+                    raise _DefaultPostRecipeUnavailable()
                 raise DeepcutsError(
                     f"No SHA-verified cohere_nano_cache.json for {song.name!r} and no active cohere_runner configured"
                 )
@@ -1482,6 +1597,8 @@ class Pipeline:
         aln: Alignment,
         *,
         prof: object | None = None,
+        precomputed_full_doc: dict[str, object] | None = None,
+        allow_offline_fallback: bool = False,
     ) -> tuple[Alignment, str]:
         """Execute `run_canonical_phase59_post_selector_recipe` (`selective_p2 -> dual_lane -> 5.9A -> 5.9D -> 5.9B/C`)."""
         import json
@@ -1518,9 +1635,33 @@ class Pipeline:
             lines_or_tokens=lines_toks,
             model_id=acfg.cohere_model_id,
         )
+        runner = self.cohere_runner
         cache_path = song.root / "cohere_nano_cache.json"
         cached_doc: dict[str, object] | None = None
-        if cache_path.exists() and not self.forced("align"):
+        if precomputed_full_doc is not None:
+            ok_pre, _ = verify_cohere_cache_entry(
+                precomputed_full_doc,
+                expected_pcm_16k_sha256=psha,
+                expected_lines_or_tokens=aln.lines,
+                expected_model_id=acfg.cohere_model_id,
+            )
+            if ok_pre:
+                existing_wins: list[object] = []
+                if cache_path.exists() and (not self.forced("align") or runner is None):
+                    try:
+                        raw_existing = json.loads(cache_path.read_text(encoding="utf-8"))
+                        if isinstance(raw_existing, dict) and isinstance(
+                            raw_existing.get("windows"), list
+                        ):
+                            existing_wins = raw_existing["windows"]
+                    except Exception:
+                        existing_wins = []
+                cached_doc = {"full_song": precomputed_full_doc, "windows": existing_wins}
+        if (
+            cached_doc is None
+            and cache_path.exists()
+            and (not self.forced("align") or runner is None)
+        ):
             try:
                 raw_c = json.loads(cache_path.read_text(encoding="utf-8"))
                 if isinstance(raw_c, dict) and isinstance(raw_c.get("full_song"), dict):
@@ -1535,7 +1676,6 @@ class Pipeline:
             except Exception:
                 cached_doc = None
 
-        runner = self.cohere_runner
         full_doc: dict[str, object]
         win_cache_by_bind: dict[str, dict[str, object]] = {}
         if cached_doc is not None:
@@ -1567,6 +1707,8 @@ class Pipeline:
                         win_cache_by_bind[b_k] = w_entry
         else:
             if runner is None:
+                if allow_offline_fallback:
+                    raise _DefaultPostRecipeUnavailable()
                 raise DeepcutsError(
                     f"No SHA-verified cohere_nano_cache.json for {song.name!r} and no active cohere_runner configured"
                 )
@@ -1667,6 +1809,8 @@ class Pipeline:
                     missing_w.append(w_spec)
             if missing_w:
                 if runner is None:
+                    if allow_offline_fallback:
+                        raise _DefaultPostRecipeUnavailable()
                     raise DeepcutsError(
                         f"Missing {len(missing_w)} selective Cohere window(s) in cache for {song.name!r} and no cohere_runner configured"
                     )

@@ -685,6 +685,7 @@ def _realign_mutated_stream0_with_phase105(
     """Run isolated `Pipeline` fine alignment (`Selector + 6.2.1 + Phase 10.5`, `use_mixed_performance_lattice=False`)
     on mutated Stream-0 lines inside a temporary workspace without touching sealed artifacts in `song_root`.
     """
+    import os
     import tempfile
 
     import deepcuts.pipeline as pipe_mod
@@ -737,30 +738,55 @@ def _realign_mutated_stream0_with_phase105(
     with tempfile.TemporaryDirectory(prefix="deepcuts_mpl_s0_") as td:
         tmp_sd = SongDir(Path(td) / src_sd.name).create()
         tmp_sd.save_meta(src_meta.model_copy(deep=True))
-        for stem_name in (
-            "vocals.wav",
-            "instrumental.wav",
-            "karaoke.wav",
-            "lead.wav",
-            "backing.wav",
-        ):
-            src_wav = src_sd.stems_dir / stem_name
-            if src_wav.is_file():
-                shutil.copyfile(src_wav, tmp_sd.stems_dir / stem_name)
+        stem_sources: dict[str, tuple[str, Path | None]] = {
+            "vocals": ("vocals.wav", src_stems.vocals),
+            "instrumental": ("instrumental.wav", src_stems.instrumental),
+            "karaoke": ("karaoke.wav", src_stems.karaoke),
+            "lead": ("lead.wav", src_stems.lead),
+            "backing": ("backing.wav", src_stems.backing),
+        }
+        staged_rel: dict[str, str | None] = {}
+        for field_key, (stem_filename, stem_attr_path) in stem_sources.items():
+            cand_src = (
+                Path(stem_attr_path)
+                if (stem_attr_path is not None and Path(stem_attr_path).is_file())
+                else (src_sd.stems_dir / stem_filename)
+            )
+            if cand_src.is_file():
+                dst_wav = tmp_sd.stems_dir / stem_filename
+                try:
+                    os.symlink(cand_src.resolve(), dst_wav)
+                except OSError:
+                    shutil.copyfile(cand_src, dst_wav)
+                staged_rel[field_key] = f"stems/{stem_filename}"
+            else:
+                staged_rel[field_key] = None
+
         tmp_stems = StemSet(
             vocals=tmp_sd.stems_dir / "vocals.wav",
             instrumental=tmp_sd.stems_dir / "instrumental.wav",
             karaoke=tmp_sd.stems_dir / "karaoke.wav",
-            lead=(tmp_sd.stems_dir / "lead.wav")
-            if (src_stems.lead and src_stems.lead.exists())
-            else None,
-            backing=(tmp_sd.stems_dir / "backing.wav")
-            if (src_stems.backing and src_stems.backing.exists())
-            else None,
+            lead=(tmp_sd.stems_dir / "lead.wav") if staged_rel["lead"] else None,
+            backing=(tmp_sd.stems_dir / "backing.wav") if staged_rel["backing"] else None,
             backend=src_stems.backend,
             models=list(src_stems.models),
         )
-        tmp_sd.save_stems(tmp_stems)
+        tmp_sd.stems_path.write_text(
+            json.dumps(
+                {
+                    "vocals": staged_rel["vocals"] or "stems/vocals.wav",
+                    "instrumental": staged_rel["instrumental"] or "stems/instrumental.wav",
+                    "karaoke": staged_rel["karaoke"] or "stems/karaoke.wav",
+                    "lead": staged_rel["lead"],
+                    "backing": staged_rel["backing"],
+                    "backend": src_stems.backend,
+                    "models": list(src_stems.models),
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
 
         is_synced = bool(has_machine_anchors and all(ln.anchor is not None for ln in s0_untimed))
         if is_synced:

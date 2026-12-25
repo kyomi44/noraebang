@@ -1793,6 +1793,7 @@ def test_freeze_mutated_stream0_realigns_with_phase105_and_interleaves_stream1(
     and writes `official_provenance.json` without colliding with `O_CREAT | O_EXCL` files.
     """
     import dataclasses
+    import shutil
 
     from deepcuts.intra_phrase_fusion import _count_explicit_lane_finite_overlaps
     from deepcuts.mixed_performance_lattice import (
@@ -2019,3 +2020,41 @@ def test_freeze_mutated_stream0_realigns_with_phase105_and_interleaves_stream1(
     assert mpl_lines[3].words[0].acoustic_lane == 0
     assert _count_explicit_lane_finite_overlaps(mpl_lines) == (0, 0)
     assert (sd.root / "official_provenance.json").is_file()
+
+    # Also verify external StemSet path resolution + symlink staging in `_realign_mutated_stream0_with_phase105`
+    ext_stem_dir = tmp_path / "external_shared_stems"
+    ext_stem_dir.mkdir()
+    sd_ext = _make_synthetic_unseen_song_dir(
+        tmp_path / "External Stem Artist - External Stem Song",
+        synced_lrc=True,
+    )
+    for stem_name in ("lead.wav", "backing.wav"):
+        shutil.move(str(sd_ext.stems_dir / stem_name), str(ext_stem_dir / stem_name))
+    ext_stems_json = json.loads(sd_ext.stems_path.read_text(encoding="utf-8"))
+    ext_stems_json["lead"] = str((ext_stem_dir / "lead.wav").resolve())
+    ext_stems_json["backing"] = str((ext_stem_dir / "backing.wav").resolve())
+    sd_ext.stems_path.write_text(json.dumps(ext_stems_json, indent=2), encoding="utf-8")
+    assert not (sd_ext.stems_dir / "lead.wav").exists()
+
+    seen_tmp_lead_symlinks: list[bool] = []
+
+    def _checking_fake_qwen(
+        meta: SongMeta, lyr: Lyrics, stems_arg: StemSet, cfg_arg: Config
+    ) -> Alignment:
+        if stems_arg.lead is not None and "deepcuts_mpl_s0_" in str(stems_arg.lead):
+            seen_tmp_lead_symlinks.append(stems_arg.lead.is_symlink() and stems_arg.lead.is_file())
+        return _dynamic_fake_qwen(meta, lyr, stems_arg, cfg_arg)
+
+    fdoc_ext = fz.freeze_unseen_song(
+        sd_ext.root,
+        tmp_path / "ext_mutated_mpl_freeze.json",
+        export_studio_arm="frontier",
+        quiet=True,
+        _align_fn=_checking_fake_qwen,
+        _cohere_runner=_DynamicCohereRunner(),
+    )
+    assert seen_tmp_lead_symlinks and all(seen_tmp_lead_symlinks)
+    assert (
+        fdoc_ext["selector_provenance"]["mixed_performance_lattice_timing_source"]
+        == "p105_pipeline_realigned_stream0"
+    )

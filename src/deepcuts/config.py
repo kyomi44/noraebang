@@ -8,9 +8,9 @@ from __future__ import annotations
 import os
 import tomllib
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 
 def expand(p: str | Path) -> Path:
@@ -252,6 +252,58 @@ class AlignConfig(BaseModel):
     use_mixed_performance_lattice: bool = True
     """Phase 11.0 (active default unified pre-alignment Stream-0 + Stream-1 mixed performance lattice, promoted after 37-song `LOAO-13` verification and prospective Batch #21+ ear-check on *Alvvays — Bored in Bristol*): Reconciles Official lyrics against dual-stem (`lead.wav` / `backing.wav`) acoustics, Wav2Vec2 CTC posteriors, and verbatim Free-ASR chunks, stamps a complete `(role, acoustic_lane)` response map (`0` vs `1`), and records elided tokens in `official_provenance.json`."""
 
+    _explicit_overrides: set[str] = PrivateAttr(default_factory=set)
+
+    def model_post_init(self, __context: Any) -> None:
+        if isinstance(__context, dict) and "_explicit_align_overrides" in __context:
+            raw_exp = __context.get("_explicit_align_overrides") or set()
+            self._explicit_overrides = {
+                str(k) for k in raw_exp if str(k) in type(self).model_fields
+            }
+        elif isinstance(__context, dict) and __context.get("_from_toml"):
+            # Values in TOML matching AlignConfig defaults (e.g. copied deepcuts.example.toml) are
+            # NOT treated as explicit runtime overrides; non-default TOML values ARE recorded.
+            non_defaults: set[str] = set()
+            for fname in self.model_fields_set:
+                finfo = type(self).model_fields.get(fname)
+                if finfo is None:
+                    continue
+                default_val = (
+                    finfo.default_factory()  # type: ignore[call-arg]
+                    if finfo.default_factory is not None
+                    else finfo.default
+                )
+                if getattr(self, fname) != default_val:
+                    non_defaults.add(fname)
+            self._explicit_overrides = non_defaults
+        else:
+            self._explicit_overrides = set(self.model_fields_set)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        super().__setattr__(name, value)
+        if name in type(self).model_fields:
+            self._explicit_overrides.add(name)
+
+    def model_copy(
+        self,
+        *,
+        update: dict[str, Any] | None = None,
+        deep: bool = False,
+    ) -> AlignConfig:
+        copied = super().model_copy(update=update, deep=deep)
+        merged_overrides = set(self._explicit_overrides)
+        if update:
+            merged_overrides.update(k for k in update if k in type(self).model_fields)
+        object.__setattr__(
+            copied, "__pydantic_private__", {"_explicit_overrides": merged_overrides}
+        )
+        return copied
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, AlignConfig):
+            return NotImplemented
+        return self.__dict__ == other.__dict__
+
 
 class DiarizeConfig(BaseModel):
     enabled: bool = False
@@ -366,23 +418,37 @@ def load_config(path: Path | None = None) -> Config:
         p = expand(path)
         if not p.exists():
             raise FileNotFoundError(f"config file not found: {p}")
-        return Config.model_validate(tomllib.loads(p.read_text()))
+        return Config.model_validate(
+            tomllib.loads(p.read_text()),
+            context={"_from_toml": True},
+        )
     for candidate in CONFIG_LOCATIONS:
         p = expand(candidate)
         if p.exists():
-            return Config.model_validate(tomllib.loads(p.read_text()))
+            return Config.model_validate(
+                tomllib.loads(p.read_text()),
+                context={"_from_toml": True},
+            )
     return Config()
 
 
 def with_overrides(cfg: Config, **dotted: object) -> Config:
     """Return a copy with e.g. ``{"align.aligner": "whisperx"}`` applied; None values are skipped."""
     data = cfg.model_dump()
+    explicit_align = set(getattr(cfg.align, "_explicit_overrides", set()))
     for key, value in dotted.items():
         if value is None:
             continue
+        if key.startswith("align."):
+            _, subkey = key.split(".", 1)
+            if subkey in AlignConfig.model_fields:
+                explicit_align.add(subkey)
         node = data
         *parents, leaf = key.split(".")
         for part in parents:
             node = node[part]
         node[leaf] = value
-    return Config.model_validate(data)
+    return Config.model_validate(
+        data,
+        context={"_explicit_align_overrides": explicit_align},
+    )
