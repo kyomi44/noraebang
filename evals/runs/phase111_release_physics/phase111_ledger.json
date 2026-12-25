@@ -1,0 +1,1579 @@
+{
+  "schema_version": 1,
+  "phase": "phase11_1_symmetric_release_physics",
+  "phase111_code_sha256": "88901a3a25688b73d312795ee3a243950649e32dacb60a6cd3bc4bda06763607",
+  "jamendolyrics_used_in_training": false,
+  "zero_touch_jamendo20_protocol": true,
+  "zero_song_specific_rules": true,
+  "cloud_spend_usd": 0.0,
+  "default_config": {
+    "enable_pillar_a": true,
+    "enable_pillar_b": true,
+    "a_eff_p95_thr_db": -18.0,
+    "a_eff_pk_thr_db": -15.0,
+    "a_sbr_thr": 0.4,
+    "a_ctc_nonblank_thr": 0.18,
+    "a_allow_blip_frames": 0,
+    "a_min_word_dur_s": 0.4,
+    "a_scan_lead_in_s": 0.14,
+    "a_min_chasm_gapstuffed_s": 0.3,
+    "a_max_gap_stuffed_s": 0.1,
+    "a_tail_dist_direct_s": 0.08,
+    "a_tail_dist_reattack_s": 0.45,
+    "a_tail_gap_reattack_s": 0.12,
+    "a_corrob_pre_window_s": 0.65,
+    "a_corrob_post_window_s": 0.24,
+    "a_chasm_mean_lvl_p95_max_db": -14.0,
+    "a_chasm_mean_lvl_pk_max_db": -12.0,
+    "a_snap_margin_s": 0.06,
+    "a_min_trim_s": 0.28,
+    "a_skip_vocables": true,
+    "a_skip_backing_lane": true,
+    "b_min_bdry_eff_p95_db": -16.0,
+    "b_min_bdry_eff_pk_db": -12.0,
+    "b_min_bdry_sbr": 0.5,
+    "b_min_frame_eff_p95_db": -18.0,
+    "b_min_frame_eff_pk_db": -15.0,
+    "b_min_frame_sbr": 0.4,
+    "b_min_frame_f0_conf": 0.45,
+    "b_max_coherence": 0.4,
+    "b_max_onset_strength": 0.32,
+    "b_max_foreign_ctc": 0.3,
+    "b_max_own_cons_ctc": 0.72,
+    "b_max_stem_bleed_diff_db": -8.0,
+    "b_min_active_stem_pk_db": -15.0,
+    "b_min_extension_s": 0.26,
+    "b_max_extension_s": 3.0,
+    "b_allow_gap_frames": 3,
+    "b_max_pitch_step_st": 4.5,
+    "b_octave_tol_st": 1.5,
+    "b_max_word_dur_s": 6.0,
+    "min_word_span_s": 0.04,
+    "min_next_word_guard_s": 0.02
+  },
+  "loao13_nested_selection": {
+    "all_int17_selected_pillar_a": "A_bal",
+    "all_int17_selected_pillar_b": "B_cons",
+    "all_int17_pillar_a_grid_diag": {
+      "ABSTAIN": {
+        "train_sev_created_total": 0,
+        "train_corr_words": 569,
+        "train_lines_broken_vs_p105": 0,
+        "train_edits": 0
+      },
+      "A_cons": {
+        "train_sev_created_total": 0,
+        "train_corr_words": 564,
+        "train_lines_broken_vs_p105": 0,
+        "train_edits": 6
+      },
+      "A_bal": {
+        "train_sev_created_total": 0,
+        "train_corr_words": 563,
+        "train_lines_broken_vs_p105": 0,
+        "train_edits": 7
+      },
+      "A_mod": {
+        "train_sev_created_total": 0,
+        "train_corr_words": 565,
+        "train_lines_broken_vs_p105": 2,
+        "train_edits": 10
+      }
+    },
+    "all_int17_pillar_b_grid_diag": {
+      "ABSTAIN": {
+        "train_sev_created_total": 0,
+        "train_corr_words": 569,
+        "train_lines_broken_vs_p105": 0,
+        "train_edits": 0
+      },
+      "B_cons": {
+        "train_sev_created_total": 0,
+        "train_corr_words": 566,
+        "train_lines_broken_vs_p105": 0,
+        "train_edits": 11
+      },
+      "B_bal": {
+        "train_sev_created_total": 0,
+        "train_corr_words": 566,
+        "train_lines_broken_vs_p105": 0,
+        "train_edits": 12
+      },
+      "B_mod": {
+        "train_sev_created_total": 2,
+        "train_corr_words": 568,
+        "train_lines_broken_vs_p105": 2,
+        "train_edits": 16
+      }
+    },
+    "selected_pillar_a_by_fold": {
+      "alvvays": "A_bal",
+      "belle & sebastian": "A_bal",
+      "black country, new road": "A_bal",
+      "cameron winter": "A_bal",
+      "dean blunt & elias rønnenfelt": "A_bal",
+      "ear": "A_bal",
+      "faye wong": "A_bal",
+      "fine": "A_bal",
+      "james k": "A_bal",
+      "lcd soundsystem": "A_bal",
+      "lucy (cooper b. handy)": "A_bal",
+      "standing on the corner": "A_bal",
+      "sweet trip": "A_cons"
+    },
+    "selected_pillar_b_by_fold": {
+      "alvvays": "B_cons",
+      "belle & sebastian": "B_cons",
+      "black country, new road": "B_cons",
+      "cameron winter": "B_cons",
+      "dean blunt & elias rønnenfelt": "B_cons",
+      "ear": "B_cons",
+      "faye wong": "B_cons",
+      "fine": "B_cons",
+      "james k": "B_cons",
+      "lcd soundsystem": "B_cons",
+      "lucy (cooper b. handy)": "B_cons",
+      "standing on the corner": "B_cons",
+      "sweet trip": "B_cons"
+    }
+  },
+  "arms": {
+    "ctrl_621a": {
+      "label": "6.2.1A (Strictly Nested)",
+      "edits_int17": 0,
+      "edits_jam20": 0,
+      "pillar_a_edits_37": 0,
+      "pillar_b_edits_37": 0,
+      "int17_corr_words": 689,
+      "int17_pure_timing_words": 473,
+      "int17_delta_vs_p105": 120,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        22,
+        25
+      ],
+      "int17_sev_rel_removed_vs_p105": 0,
+      "int17_rel_gt_1s": 50,
+      "int17_lines_fixed_broken_vs_621a": [
+        0,
+        0
+      ],
+      "int17_lines_fixed_broken_vs_p105": [
+        27,
+        37
+      ],
+      "int17_songs_wtl_vs_p105": [
+        2,
+        1,
+        14
+      ],
+      "int17_max_song_reg_vs_p105": 37,
+      "int17_lottery_noises_pure": 1,
+      "int17_zero_corr_songs": 0,
+      "int17_matched_zero_songs": 0,
+      "int17_le2_corr_songs": 0,
+      "jam20_corr_words": 1281,
+      "jam20_delta_vs_p105": 366,
+      "jam20_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "jam20_new_sev_vs_p105": [
+        15,
+        17
+      ],
+      "jam20_sev_rel_removed_vs_p105": 2,
+      "jam20_rel_gt_1s": 309,
+      "jam20_lines_fixed_broken_vs_621a": [
+        0,
+        0
+      ],
+      "jam20_lines_fixed_broken_vs_p105": [
+        3,
+        100
+      ],
+      "jam20_songs_wtl_vs_p105": [
+        0,
+        0,
+        20
+      ],
+      "jam20_max_song_reg_vs_p105": 50,
+      "jam20_zero_corr_songs": 0,
+      "jam20_le2_corr_songs": 0,
+      "all37_corr_words": 1970,
+      "all37_delta_vs_p105": 486,
+      "all37_new_sev_vs_p105": [
+        37,
+        42
+      ],
+      "all37_sev_rel_removed_vs_p105": 2,
+      "all37_zero_corr_songs": 0,
+      "all37_matched_zero_songs": 0,
+      "all37_le2_corr_songs": 0,
+      "all37_lead_overlaps": 0,
+      "all37_backing_overlaps": 0,
+      "non_enlarging_ok_37": true,
+      "per_song_int17": {
+        "Alvvays - Lottery Noises": [
+          164,
+          1
+        ],
+        "Belle & Sebastian - Sleep the Clock Around": [
+          42,
+          19
+        ],
+        "Black Country, New Road - Salem Sisters": [
+          48,
+          37
+        ],
+        "Cameron Winter - Drinking Age": [
+          26,
+          26
+        ],
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
+          29,
+          29
+        ],
+        "Cameron Winter - The Rolling Stones": [
+          18,
+          18
+        ],
+        "Dean Blunt & Elias Rønnenfelt - 1": [
+          22,
+          22
+        ],
+        "Faye Wong - Eyes On Me": [
+          25,
+          25
+        ],
+        "Fine - Losing Tennessee": [
+          22,
+          22
+        ],
+        "LCD Soundsystem - Christmas Will Break Your Heart": [
+          17,
+          17
+        ],
+        "LUCY (Cooper B. Handy) - Radiation": [
+          21,
+          21
+        ],
+        "Standing on the Corner - Girl": [
+          31,
+          24
+        ],
+        "Sweet Trip - Dsco": [
+          41,
+          41
+        ],
+        "Sweet Trip - Milk (2021 Remaster)": [
+          37,
+          28
+        ],
+        "ear - Real Life": [
+          14,
+          14
+        ],
+        "ear - The Most Dear and The Future": [
+          10,
+          10
+        ],
+        "james K - Play": [
+          122,
+          119
+        ]
+      },
+      "per_song_int17_delta_vs_p105": {
+        "Alvvays - Lottery Noises": 1,
+        "Belle & Sebastian - Sleep the Clock Around": 16,
+        "Black Country, New Road - Salem Sisters": 2,
+        "Cameron Winter - Drinking Age": 2,
+        "Cameron Winter - The Rolling Stones": -1,
+        "Dean Blunt & Elias Rønnenfelt - 1": 5,
+        "Faye Wong - Eyes On Me": -2,
+        "Fine - Losing Tennessee": 5,
+        "LCD Soundsystem - Christmas Will Break Your Heart": 5,
+        "LUCY (Cooper B. Handy) - Radiation": 10,
+        "Standing on the Corner - Girl": 12,
+        "Sweet Trip - Dsco": 12,
+        "Sweet Trip - Milk (2021 Remaster)": 9,
+        "ear - Real Life": 5,
+        "ear - The Most Dear and The Future": 2,
+        "james K - Play": 37
+      },
+      "per_song_jam20": {
+        "Avercage - Embers": 102,
+        "Colour Out - Falling Star": 67,
+        "Cortez - Feel (Stripped)": 76,
+        "Explosive ear candy - Like The Sun": 21,
+        "HILA - Give Me The Same": 119,
+        "Jason Miller - Crowdpleaser": 32,
+        "KINEMATIC - Peyote": 31,
+        "LUNABLIND - Vision": 34,
+        "Lower Loveday - Is It Right?": 30,
+        "Moon I mean - Wrong Concept": 100,
+        "Pure Mids - The Leader": 49,
+        "Quentin Hannappe - Keep On": 10,
+        "Ridgway - Fire Inside": 124,
+        "Rxbyn - Bad Side": 125,
+        "Slingshot miracle - Whistler": 34,
+        "Songwriterz - Back In Time": 76,
+        "The RINN - Voices": 72,
+        "The.Madpix.Project - One Way Street": 33,
+        "Tom Orlando - The One (feat Tina G)": 65,
+        "Wordsmith - The statement": 81
+      },
+      "per_song_jam20_delta_vs_p105": {
+        "Avercage - Embers": 17,
+        "Colour Out - Falling Star": 4,
+        "Cortez - Feel (Stripped)": 35,
+        "Explosive ear candy - Like The Sun": 11,
+        "HILA - Give Me The Same": 17,
+        "Jason Miller - Crowdpleaser": 23,
+        "KINEMATIC - Peyote": 17,
+        "LUNABLIND - Vision": 12,
+        "Lower Loveday - Is It Right?": 12,
+        "Moon I mean - Wrong Concept": 14,
+        "Pure Mids - The Leader": 2,
+        "Quentin Hannappe - Keep On": 3,
+        "Ridgway - Fire Inside": 24,
+        "Rxbyn - Bad Side": 48,
+        "Slingshot miracle - Whistler": 7,
+        "Songwriterz - Back In Time": 18,
+        "The RINN - Voices": 29,
+        "The.Madpix.Project - One Way Street": 16,
+        "Tom Orlando - The One (feat Tina G)": 7,
+        "Wordsmith - The statement": 50
+      }
+    },
+    "phase105_baseline": {
+      "label": "Phase 10.5 Baseline (P0)",
+      "edits_int17": 0,
+      "edits_jam20": 0,
+      "pillar_a_edits_37": 0,
+      "pillar_b_edits_37": 0,
+      "int17_corr_words": 569,
+      "int17_pure_timing_words": 353,
+      "int17_delta_vs_p105": 0,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "int17_sev_rel_removed_vs_p105": 0,
+      "int17_rel_gt_1s": 25,
+      "int17_lines_fixed_broken_vs_621a": [
+        37,
+        27
+      ],
+      "int17_lines_fixed_broken_vs_p105": [
+        0,
+        0
+      ],
+      "int17_songs_wtl_vs_p105": [
+        0,
+        17,
+        0
+      ],
+      "int17_max_song_reg_vs_p105": 0,
+      "int17_lottery_noises_pure": 0,
+      "int17_zero_corr_songs": 0,
+      "int17_matched_zero_songs": 1,
+      "int17_le2_corr_songs": 0,
+      "jam20_corr_words": 915,
+      "jam20_delta_vs_p105": 0,
+      "jam20_new_sev_vs_621a": [
+        0,
+        2
+      ],
+      "jam20_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "jam20_sev_rel_removed_vs_p105": 0,
+      "jam20_rel_gt_1s": 294,
+      "jam20_lines_fixed_broken_vs_621a": [
+        100,
+        3
+      ],
+      "jam20_lines_fixed_broken_vs_p105": [
+        0,
+        0
+      ],
+      "jam20_songs_wtl_vs_p105": [
+        0,
+        20,
+        0
+      ],
+      "jam20_max_song_reg_vs_p105": 0,
+      "jam20_zero_corr_songs": 0,
+      "jam20_le2_corr_songs": 0,
+      "all37_corr_words": 1484,
+      "all37_delta_vs_p105": 0,
+      "all37_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "all37_sev_rel_removed_vs_p105": 0,
+      "all37_zero_corr_songs": 0,
+      "all37_matched_zero_songs": 1,
+      "all37_le2_corr_songs": 0,
+      "all37_lead_overlaps": 0,
+      "all37_backing_overlaps": 0,
+      "non_enlarging_ok_37": true,
+      "per_song_int17": {
+        "Alvvays - Lottery Noises": [
+          163,
+          0
+        ],
+        "Belle & Sebastian - Sleep the Clock Around": [
+          26,
+          3
+        ],
+        "Black Country, New Road - Salem Sisters": [
+          46,
+          35
+        ],
+        "Cameron Winter - Drinking Age": [
+          24,
+          24
+        ],
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
+          29,
+          29
+        ],
+        "Cameron Winter - The Rolling Stones": [
+          19,
+          19
+        ],
+        "Dean Blunt & Elias Rønnenfelt - 1": [
+          17,
+          17
+        ],
+        "Faye Wong - Eyes On Me": [
+          27,
+          27
+        ],
+        "Fine - Losing Tennessee": [
+          17,
+          17
+        ],
+        "LCD Soundsystem - Christmas Will Break Your Heart": [
+          12,
+          12
+        ],
+        "LUCY (Cooper B. Handy) - Radiation": [
+          11,
+          11
+        ],
+        "Standing on the Corner - Girl": [
+          19,
+          12
+        ],
+        "Sweet Trip - Dsco": [
+          29,
+          29
+        ],
+        "Sweet Trip - Milk (2021 Remaster)": [
+          28,
+          19
+        ],
+        "ear - Real Life": [
+          9,
+          9
+        ],
+        "ear - The Most Dear and The Future": [
+          8,
+          8
+        ],
+        "james K - Play": [
+          85,
+          82
+        ]
+      },
+      "per_song_int17_delta_vs_p105": {},
+      "per_song_jam20": {
+        "Avercage - Embers": 85,
+        "Colour Out - Falling Star": 63,
+        "Cortez - Feel (Stripped)": 41,
+        "Explosive ear candy - Like The Sun": 10,
+        "HILA - Give Me The Same": 102,
+        "Jason Miller - Crowdpleaser": 9,
+        "KINEMATIC - Peyote": 14,
+        "LUNABLIND - Vision": 22,
+        "Lower Loveday - Is It Right?": 18,
+        "Moon I mean - Wrong Concept": 86,
+        "Pure Mids - The Leader": 47,
+        "Quentin Hannappe - Keep On": 7,
+        "Ridgway - Fire Inside": 100,
+        "Rxbyn - Bad Side": 77,
+        "Slingshot miracle - Whistler": 27,
+        "Songwriterz - Back In Time": 58,
+        "The RINN - Voices": 43,
+        "The.Madpix.Project - One Way Street": 17,
+        "Tom Orlando - The One (feat Tina G)": 58,
+        "Wordsmith - The statement": 31
+      },
+      "per_song_jam20_delta_vs_p105": {}
+    },
+    "loao13_pillar_a_only": {
+      "label": "Phase 10.5 + Pillar A only (LOAO-13)",
+      "edits_int17": 6,
+      "edits_jam20": 8,
+      "pillar_a_edits_37": 14,
+      "pillar_b_edits_37": 0,
+      "int17_corr_words": 564,
+      "int17_pure_timing_words": 348,
+      "int17_delta_vs_p105": -5,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "int17_sev_rel_removed_vs_p105": 0,
+      "int17_rel_gt_1s": 25,
+      "int17_lines_fixed_broken_vs_621a": [
+        39,
+        27
+      ],
+      "int17_lines_fixed_broken_vs_p105": [
+        2,
+        0
+      ],
+      "int17_songs_wtl_vs_p105": [
+        4,
+        13,
+        0
+      ],
+      "int17_max_song_reg_vs_p105": 0,
+      "int17_lottery_noises_pure": 0,
+      "int17_zero_corr_songs": 0,
+      "int17_matched_zero_songs": 1,
+      "int17_le2_corr_songs": 0,
+      "jam20_corr_words": 911,
+      "jam20_delta_vs_p105": -4,
+      "jam20_new_sev_vs_621a": [
+        0,
+        3
+      ],
+      "jam20_new_sev_vs_p105": [
+        0,
+        1
+      ],
+      "jam20_sev_rel_removed_vs_p105": 0,
+      "jam20_rel_gt_1s": 295,
+      "jam20_lines_fixed_broken_vs_621a": [
+        104,
+        4
+      ],
+      "jam20_lines_fixed_broken_vs_p105": [
+        4,
+        1
+      ],
+      "jam20_songs_wtl_vs_p105": [
+        2,
+        18,
+        0
+      ],
+      "jam20_max_song_reg_vs_p105": 0,
+      "jam20_zero_corr_songs": 0,
+      "jam20_le2_corr_songs": 0,
+      "all37_corr_words": 1475,
+      "all37_delta_vs_p105": -9,
+      "all37_new_sev_vs_p105": [
+        0,
+        1
+      ],
+      "all37_sev_rel_removed_vs_p105": 0,
+      "all37_zero_corr_songs": 0,
+      "all37_matched_zero_songs": 1,
+      "all37_le2_corr_songs": 0,
+      "all37_lead_overlaps": 0,
+      "all37_backing_overlaps": 0,
+      "non_enlarging_ok_37": true,
+      "per_song_int17": {
+        "Alvvays - Lottery Noises": [
+          163,
+          0
+        ],
+        "Belle & Sebastian - Sleep the Clock Around": [
+          26,
+          3
+        ],
+        "Black Country, New Road - Salem Sisters": [
+          45,
+          34
+        ],
+        "Cameron Winter - Drinking Age": [
+          24,
+          24
+        ],
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
+          29,
+          29
+        ],
+        "Cameron Winter - The Rolling Stones": [
+          19,
+          19
+        ],
+        "Dean Blunt & Elias Rønnenfelt - 1": [
+          16,
+          16
+        ],
+        "Faye Wong - Eyes On Me": [
+          27,
+          27
+        ],
+        "Fine - Losing Tennessee": [
+          17,
+          17
+        ],
+        "LCD Soundsystem - Christmas Will Break Your Heart": [
+          12,
+          12
+        ],
+        "LUCY (Cooper B. Handy) - Radiation": [
+          11,
+          11
+        ],
+        "Standing on the Corner - Girl": [
+          19,
+          12
+        ],
+        "Sweet Trip - Dsco": [
+          27,
+          27
+        ],
+        "Sweet Trip - Milk (2021 Remaster)": [
+          28,
+          19
+        ],
+        "ear - Real Life": [
+          9,
+          9
+        ],
+        "ear - The Most Dear and The Future": [
+          8,
+          8
+        ],
+        "james K - Play": [
+          84,
+          81
+        ]
+      },
+      "per_song_int17_delta_vs_p105": {
+        "Black Country, New Road - Salem Sisters": -1,
+        "Dean Blunt & Elias Rønnenfelt - 1": -1,
+        "Sweet Trip - Dsco": -2,
+        "james K - Play": -1
+      },
+      "per_song_jam20": {
+        "Avercage - Embers": 85,
+        "Colour Out - Falling Star": 63,
+        "Cortez - Feel (Stripped)": 41,
+        "Explosive ear candy - Like The Sun": 10,
+        "HILA - Give Me The Same": 102,
+        "Jason Miller - Crowdpleaser": 9,
+        "KINEMATIC - Peyote": 14,
+        "LUNABLIND - Vision": 22,
+        "Lower Loveday - Is It Right?": 18,
+        "Moon I mean - Wrong Concept": 86,
+        "Pure Mids - The Leader": 46,
+        "Quentin Hannappe - Keep On": 7,
+        "Ridgway - Fire Inside": 100,
+        "Rxbyn - Bad Side": 77,
+        "Slingshot miracle - Whistler": 27,
+        "Songwriterz - Back In Time": 55,
+        "The RINN - Voices": 43,
+        "The.Madpix.Project - One Way Street": 17,
+        "Tom Orlando - The One (feat Tina G)": 58,
+        "Wordsmith - The statement": 31
+      },
+      "per_song_jam20_delta_vs_p105": {
+        "Pure Mids - The Leader": -1,
+        "Songwriterz - Back In Time": -3
+      }
+    },
+    "loao13_pillar_b_only": {
+      "label": "Phase 10.5 + Pillar B only (LOAO-13)",
+      "edits_int17": 11,
+      "edits_jam20": 8,
+      "pillar_a_edits_37": 0,
+      "pillar_b_edits_37": 19,
+      "int17_corr_words": 566,
+      "int17_pure_timing_words": 350,
+      "int17_delta_vs_p105": -3,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "int17_sev_rel_removed_vs_p105": 1,
+      "int17_rel_gt_1s": 24,
+      "int17_lines_fixed_broken_vs_621a": [
+        40,
+        27
+      ],
+      "int17_lines_fixed_broken_vs_p105": [
+        3,
+        0
+      ],
+      "int17_songs_wtl_vs_p105": [
+        3,
+        14,
+        0
+      ],
+      "int17_max_song_reg_vs_p105": 0,
+      "int17_lottery_noises_pure": 0,
+      "int17_zero_corr_songs": 0,
+      "int17_matched_zero_songs": 1,
+      "int17_le2_corr_songs": 0,
+      "jam20_corr_words": 912,
+      "jam20_delta_vs_p105": -3,
+      "jam20_new_sev_vs_621a": [
+        0,
+        2
+      ],
+      "jam20_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "jam20_sev_rel_removed_vs_p105": 1,
+      "jam20_rel_gt_1s": 293,
+      "jam20_lines_fixed_broken_vs_621a": [
+        102,
+        3
+      ],
+      "jam20_lines_fixed_broken_vs_p105": [
+        2,
+        0
+      ],
+      "jam20_songs_wtl_vs_p105": [
+        1,
+        19,
+        0
+      ],
+      "jam20_max_song_reg_vs_p105": 0,
+      "jam20_zero_corr_songs": 0,
+      "jam20_le2_corr_songs": 0,
+      "all37_corr_words": 1478,
+      "all37_delta_vs_p105": -6,
+      "all37_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "all37_sev_rel_removed_vs_p105": 2,
+      "all37_zero_corr_songs": 0,
+      "all37_matched_zero_songs": 1,
+      "all37_le2_corr_songs": 0,
+      "all37_lead_overlaps": 0,
+      "all37_backing_overlaps": 0,
+      "non_enlarging_ok_37": true,
+      "per_song_int17": {
+        "Alvvays - Lottery Noises": [
+          163,
+          0
+        ],
+        "Belle & Sebastian - Sleep the Clock Around": [
+          26,
+          3
+        ],
+        "Black Country, New Road - Salem Sisters": [
+          46,
+          35
+        ],
+        "Cameron Winter - Drinking Age": [
+          24,
+          24
+        ],
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
+          29,
+          29
+        ],
+        "Cameron Winter - The Rolling Stones": [
+          19,
+          19
+        ],
+        "Dean Blunt & Elias Rønnenfelt - 1": [
+          17,
+          17
+        ],
+        "Faye Wong - Eyes On Me": [
+          27,
+          27
+        ],
+        "Fine - Losing Tennessee": [
+          17,
+          17
+        ],
+        "LCD Soundsystem - Christmas Will Break Your Heart": [
+          11,
+          11
+        ],
+        "LUCY (Cooper B. Handy) - Radiation": [
+          10,
+          10
+        ],
+        "Standing on the Corner - Girl": [
+          19,
+          12
+        ],
+        "Sweet Trip - Dsco": [
+          28,
+          28
+        ],
+        "Sweet Trip - Milk (2021 Remaster)": [
+          28,
+          19
+        ],
+        "ear - Real Life": [
+          9,
+          9
+        ],
+        "ear - The Most Dear and The Future": [
+          8,
+          8
+        ],
+        "james K - Play": [
+          85,
+          82
+        ]
+      },
+      "per_song_int17_delta_vs_p105": {
+        "LCD Soundsystem - Christmas Will Break Your Heart": -1,
+        "LUCY (Cooper B. Handy) - Radiation": -1,
+        "Sweet Trip - Dsco": -1
+      },
+      "per_song_jam20": {
+        "Avercage - Embers": 85,
+        "Colour Out - Falling Star": 63,
+        "Cortez - Feel (Stripped)": 41,
+        "Explosive ear candy - Like The Sun": 10,
+        "HILA - Give Me The Same": 102,
+        "Jason Miller - Crowdpleaser": 9,
+        "KINEMATIC - Peyote": 14,
+        "LUNABLIND - Vision": 22,
+        "Lower Loveday - Is It Right?": 18,
+        "Moon I mean - Wrong Concept": 86,
+        "Pure Mids - The Leader": 47,
+        "Quentin Hannappe - Keep On": 7,
+        "Ridgway - Fire Inside": 100,
+        "Rxbyn - Bad Side": 77,
+        "Slingshot miracle - Whistler": 27,
+        "Songwriterz - Back In Time": 58,
+        "The RINN - Voices": 43,
+        "The.Madpix.Project - One Way Street": 17,
+        "Tom Orlando - The One (feat Tina G)": 55,
+        "Wordsmith - The statement": 31
+      },
+      "per_song_jam20_delta_vs_p105": {
+        "Tom Orlando - The One (feat Tina G)": -3
+      }
+    },
+    "loao13_combined_post105": {
+      "label": "Phase 10.5 + Pillar A+B (LOAO-13)",
+      "edits_int17": 17,
+      "edits_jam20": 16,
+      "pillar_a_edits_37": 14,
+      "pillar_b_edits_37": 19,
+      "int17_corr_words": 561,
+      "int17_pure_timing_words": 345,
+      "int17_delta_vs_p105": -8,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "int17_sev_rel_removed_vs_p105": 1,
+      "int17_rel_gt_1s": 24,
+      "int17_lines_fixed_broken_vs_621a": [
+        42,
+        27
+      ],
+      "int17_lines_fixed_broken_vs_p105": [
+        5,
+        0
+      ],
+      "int17_songs_wtl_vs_p105": [
+        6,
+        11,
+        0
+      ],
+      "int17_max_song_reg_vs_p105": 0,
+      "int17_lottery_noises_pure": 0,
+      "int17_zero_corr_songs": 0,
+      "int17_matched_zero_songs": 1,
+      "int17_le2_corr_songs": 0,
+      "jam20_corr_words": 908,
+      "jam20_delta_vs_p105": -7,
+      "jam20_new_sev_vs_621a": [
+        0,
+        3
+      ],
+      "jam20_new_sev_vs_p105": [
+        0,
+        1
+      ],
+      "jam20_sev_rel_removed_vs_p105": 1,
+      "jam20_rel_gt_1s": 294,
+      "jam20_lines_fixed_broken_vs_621a": [
+        106,
+        4
+      ],
+      "jam20_lines_fixed_broken_vs_p105": [
+        6,
+        1
+      ],
+      "jam20_songs_wtl_vs_p105": [
+        3,
+        17,
+        0
+      ],
+      "jam20_max_song_reg_vs_p105": 0,
+      "jam20_zero_corr_songs": 0,
+      "jam20_le2_corr_songs": 0,
+      "all37_corr_words": 1469,
+      "all37_delta_vs_p105": -15,
+      "all37_new_sev_vs_p105": [
+        0,
+        1
+      ],
+      "all37_sev_rel_removed_vs_p105": 2,
+      "all37_zero_corr_songs": 0,
+      "all37_matched_zero_songs": 1,
+      "all37_le2_corr_songs": 0,
+      "all37_lead_overlaps": 0,
+      "all37_backing_overlaps": 0,
+      "non_enlarging_ok_37": true,
+      "per_song_int17": {
+        "Alvvays - Lottery Noises": [
+          163,
+          0
+        ],
+        "Belle & Sebastian - Sleep the Clock Around": [
+          26,
+          3
+        ],
+        "Black Country, New Road - Salem Sisters": [
+          45,
+          34
+        ],
+        "Cameron Winter - Drinking Age": [
+          24,
+          24
+        ],
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
+          29,
+          29
+        ],
+        "Cameron Winter - The Rolling Stones": [
+          19,
+          19
+        ],
+        "Dean Blunt & Elias Rønnenfelt - 1": [
+          16,
+          16
+        ],
+        "Faye Wong - Eyes On Me": [
+          27,
+          27
+        ],
+        "Fine - Losing Tennessee": [
+          17,
+          17
+        ],
+        "LCD Soundsystem - Christmas Will Break Your Heart": [
+          11,
+          11
+        ],
+        "LUCY (Cooper B. Handy) - Radiation": [
+          10,
+          10
+        ],
+        "Standing on the Corner - Girl": [
+          19,
+          12
+        ],
+        "Sweet Trip - Dsco": [
+          26,
+          26
+        ],
+        "Sweet Trip - Milk (2021 Remaster)": [
+          28,
+          19
+        ],
+        "ear - Real Life": [
+          9,
+          9
+        ],
+        "ear - The Most Dear and The Future": [
+          8,
+          8
+        ],
+        "james K - Play": [
+          84,
+          81
+        ]
+      },
+      "per_song_int17_delta_vs_p105": {
+        "Black Country, New Road - Salem Sisters": -1,
+        "Dean Blunt & Elias Rønnenfelt - 1": -1,
+        "LCD Soundsystem - Christmas Will Break Your Heart": -1,
+        "LUCY (Cooper B. Handy) - Radiation": -1,
+        "Sweet Trip - Dsco": -3,
+        "james K - Play": -1
+      },
+      "per_song_jam20": {
+        "Avercage - Embers": 85,
+        "Colour Out - Falling Star": 63,
+        "Cortez - Feel (Stripped)": 41,
+        "Explosive ear candy - Like The Sun": 10,
+        "HILA - Give Me The Same": 102,
+        "Jason Miller - Crowdpleaser": 9,
+        "KINEMATIC - Peyote": 14,
+        "LUNABLIND - Vision": 22,
+        "Lower Loveday - Is It Right?": 18,
+        "Moon I mean - Wrong Concept": 86,
+        "Pure Mids - The Leader": 46,
+        "Quentin Hannappe - Keep On": 7,
+        "Ridgway - Fire Inside": 100,
+        "Rxbyn - Bad Side": 77,
+        "Slingshot miracle - Whistler": 27,
+        "Songwriterz - Back In Time": 55,
+        "The RINN - Voices": 43,
+        "The.Madpix.Project - One Way Street": 17,
+        "Tom Orlando - The One (feat Tina G)": 55,
+        "Wordsmith - The statement": 31
+      },
+      "per_song_jam20_delta_vs_p105": {
+        "Pure Mids - The Leader": -1,
+        "Songwriterz - Back In Time": -3,
+        "Tom Orlando - The One (feat Tina G)": -3
+      }
+    },
+    "locked_all17_combined_post105": {
+      "label": "Phase 10.5 + Pillar A+B (Locked all17)",
+      "edits_int17": 18,
+      "edits_jam20": 16,
+      "pillar_a_edits_37": 15,
+      "pillar_b_edits_37": 19,
+      "int17_corr_words": 560,
+      "int17_pure_timing_words": 344,
+      "int17_delta_vs_p105": -9,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "int17_sev_rel_removed_vs_p105": 1,
+      "int17_rel_gt_1s": 24,
+      "int17_lines_fixed_broken_vs_621a": [
+        42,
+        27
+      ],
+      "int17_lines_fixed_broken_vs_p105": [
+        5,
+        0
+      ],
+      "int17_songs_wtl_vs_p105": [
+        6,
+        11,
+        0
+      ],
+      "int17_max_song_reg_vs_p105": 0,
+      "int17_lottery_noises_pure": 0,
+      "int17_zero_corr_songs": 0,
+      "int17_matched_zero_songs": 1,
+      "int17_le2_corr_songs": 0,
+      "jam20_corr_words": 908,
+      "jam20_delta_vs_p105": -7,
+      "jam20_new_sev_vs_621a": [
+        0,
+        3
+      ],
+      "jam20_new_sev_vs_p105": [
+        0,
+        1
+      ],
+      "jam20_sev_rel_removed_vs_p105": 1,
+      "jam20_rel_gt_1s": 294,
+      "jam20_lines_fixed_broken_vs_621a": [
+        106,
+        4
+      ],
+      "jam20_lines_fixed_broken_vs_p105": [
+        6,
+        1
+      ],
+      "jam20_songs_wtl_vs_p105": [
+        3,
+        17,
+        0
+      ],
+      "jam20_max_song_reg_vs_p105": 0,
+      "jam20_zero_corr_songs": 0,
+      "jam20_le2_corr_songs": 0,
+      "all37_corr_words": 1468,
+      "all37_delta_vs_p105": -16,
+      "all37_new_sev_vs_p105": [
+        0,
+        1
+      ],
+      "all37_sev_rel_removed_vs_p105": 2,
+      "all37_zero_corr_songs": 0,
+      "all37_matched_zero_songs": 1,
+      "all37_le2_corr_songs": 0,
+      "all37_lead_overlaps": 0,
+      "all37_backing_overlaps": 0,
+      "non_enlarging_ok_37": true,
+      "per_song_int17": {
+        "Alvvays - Lottery Noises": [
+          163,
+          0
+        ],
+        "Belle & Sebastian - Sleep the Clock Around": [
+          26,
+          3
+        ],
+        "Black Country, New Road - Salem Sisters": [
+          45,
+          34
+        ],
+        "Cameron Winter - Drinking Age": [
+          24,
+          24
+        ],
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
+          29,
+          29
+        ],
+        "Cameron Winter - The Rolling Stones": [
+          19,
+          19
+        ],
+        "Dean Blunt & Elias Rønnenfelt - 1": [
+          16,
+          16
+        ],
+        "Faye Wong - Eyes On Me": [
+          27,
+          27
+        ],
+        "Fine - Losing Tennessee": [
+          17,
+          17
+        ],
+        "LCD Soundsystem - Christmas Will Break Your Heart": [
+          11,
+          11
+        ],
+        "LUCY (Cooper B. Handy) - Radiation": [
+          10,
+          10
+        ],
+        "Standing on the Corner - Girl": [
+          19,
+          12
+        ],
+        "Sweet Trip - Dsco": [
+          25,
+          25
+        ],
+        "Sweet Trip - Milk (2021 Remaster)": [
+          28,
+          19
+        ],
+        "ear - Real Life": [
+          9,
+          9
+        ],
+        "ear - The Most Dear and The Future": [
+          8,
+          8
+        ],
+        "james K - Play": [
+          84,
+          81
+        ]
+      },
+      "per_song_int17_delta_vs_p105": {
+        "Black Country, New Road - Salem Sisters": -1,
+        "Dean Blunt & Elias Rønnenfelt - 1": -1,
+        "LCD Soundsystem - Christmas Will Break Your Heart": -1,
+        "LUCY (Cooper B. Handy) - Radiation": -1,
+        "Sweet Trip - Dsco": -4,
+        "james K - Play": -1
+      },
+      "per_song_jam20": {
+        "Avercage - Embers": 85,
+        "Colour Out - Falling Star": 63,
+        "Cortez - Feel (Stripped)": 41,
+        "Explosive ear candy - Like The Sun": 10,
+        "HILA - Give Me The Same": 102,
+        "Jason Miller - Crowdpleaser": 9,
+        "KINEMATIC - Peyote": 14,
+        "LUNABLIND - Vision": 22,
+        "Lower Loveday - Is It Right?": 18,
+        "Moon I mean - Wrong Concept": 86,
+        "Pure Mids - The Leader": 46,
+        "Quentin Hannappe - Keep On": 7,
+        "Ridgway - Fire Inside": 100,
+        "Rxbyn - Bad Side": 77,
+        "Slingshot miracle - Whistler": 27,
+        "Songwriterz - Back In Time": 55,
+        "The RINN - Voices": 43,
+        "The.Madpix.Project - One Way Street": 17,
+        "Tom Orlando - The One (feat Tina G)": 55,
+        "Wordsmith - The statement": 31
+      },
+      "per_song_jam20_delta_vs_p105": {
+        "Pure Mids - The Leader": -1,
+        "Songwriterz - Back In Time": -3,
+        "Tom Orlando - The One (feat Tina G)": -3
+      }
+    },
+    "upstream_plus_post105_combined": {
+      "label": "Upstream + 10.5 + Post-10.5 (A+B)",
+      "edits_int17": 23,
+      "edits_jam20": 24,
+      "pillar_a_edits_37": 21,
+      "pillar_b_edits_37": 26,
+      "int17_corr_words": 561,
+      "int17_pure_timing_words": 345,
+      "int17_delta_vs_p105": -8,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "int17_sev_rel_removed_vs_p105": 1,
+      "int17_rel_gt_1s": 24,
+      "int17_lines_fixed_broken_vs_621a": [
+        42,
+        27
+      ],
+      "int17_lines_fixed_broken_vs_p105": [
+        5,
+        0
+      ],
+      "int17_songs_wtl_vs_p105": [
+        5,
+        12,
+        0
+      ],
+      "int17_max_song_reg_vs_p105": 0,
+      "int17_lottery_noises_pure": 0,
+      "int17_zero_corr_songs": 0,
+      "int17_matched_zero_songs": 1,
+      "int17_le2_corr_songs": 0,
+      "jam20_corr_words": 910,
+      "jam20_delta_vs_p105": -5,
+      "jam20_new_sev_vs_621a": [
+        0,
+        3
+      ],
+      "jam20_new_sev_vs_p105": [
+        0,
+        1
+      ],
+      "jam20_sev_rel_removed_vs_p105": 1,
+      "jam20_rel_gt_1s": 294,
+      "jam20_lines_fixed_broken_vs_621a": [
+        106,
+        4
+      ],
+      "jam20_lines_fixed_broken_vs_p105": [
+        6,
+        1
+      ],
+      "jam20_songs_wtl_vs_p105": [
+        3,
+        17,
+        0
+      ],
+      "jam20_max_song_reg_vs_p105": 0,
+      "jam20_zero_corr_songs": 0,
+      "jam20_le2_corr_songs": 0,
+      "all37_corr_words": 1471,
+      "all37_delta_vs_p105": -13,
+      "all37_new_sev_vs_p105": [
+        0,
+        1
+      ],
+      "all37_sev_rel_removed_vs_p105": 2,
+      "all37_zero_corr_songs": 0,
+      "all37_matched_zero_songs": 1,
+      "all37_le2_corr_songs": 0,
+      "all37_lead_overlaps": 0,
+      "all37_backing_overlaps": 0,
+      "non_enlarging_ok_37": true,
+      "per_song_int17": {
+        "Alvvays - Lottery Noises": [
+          163,
+          0
+        ],
+        "Belle & Sebastian - Sleep the Clock Around": [
+          26,
+          3
+        ],
+        "Black Country, New Road - Salem Sisters": [
+          46,
+          35
+        ],
+        "Cameron Winter - Drinking Age": [
+          24,
+          24
+        ],
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
+          29,
+          29
+        ],
+        "Cameron Winter - The Rolling Stones": [
+          19,
+          19
+        ],
+        "Dean Blunt & Elias Rønnenfelt - 1": [
+          16,
+          16
+        ],
+        "Faye Wong - Eyes On Me": [
+          27,
+          27
+        ],
+        "Fine - Losing Tennessee": [
+          17,
+          17
+        ],
+        "LCD Soundsystem - Christmas Will Break Your Heart": [
+          11,
+          11
+        ],
+        "LUCY (Cooper B. Handy) - Radiation": [
+          10,
+          10
+        ],
+        "Standing on the Corner - Girl": [
+          19,
+          12
+        ],
+        "Sweet Trip - Dsco": [
+          25,
+          25
+        ],
+        "Sweet Trip - Milk (2021 Remaster)": [
+          28,
+          19
+        ],
+        "ear - Real Life": [
+          9,
+          9
+        ],
+        "ear - The Most Dear and The Future": [
+          8,
+          8
+        ],
+        "james K - Play": [
+          84,
+          81
+        ]
+      },
+      "per_song_int17_delta_vs_p105": {
+        "Dean Blunt & Elias Rønnenfelt - 1": -1,
+        "LCD Soundsystem - Christmas Will Break Your Heart": -1,
+        "LUCY (Cooper B. Handy) - Radiation": -1,
+        "Sweet Trip - Dsco": -4,
+        "james K - Play": -1
+      },
+      "per_song_jam20": {
+        "Avercage - Embers": 85,
+        "Colour Out - Falling Star": 63,
+        "Cortez - Feel (Stripped)": 41,
+        "Explosive ear candy - Like The Sun": 10,
+        "HILA - Give Me The Same": 102,
+        "Jason Miller - Crowdpleaser": 9,
+        "KINEMATIC - Peyote": 14,
+        "LUNABLIND - Vision": 22,
+        "Lower Loveday - Is It Right?": 18,
+        "Moon I mean - Wrong Concept": 86,
+        "Pure Mids - The Leader": 46,
+        "Quentin Hannappe - Keep On": 7,
+        "Ridgway - Fire Inside": 100,
+        "Rxbyn - Bad Side": 77,
+        "Slingshot miracle - Whistler": 27,
+        "Songwriterz - Back In Time": 56,
+        "The RINN - Voices": 43,
+        "The.Madpix.Project - One Way Street": 17,
+        "Tom Orlando - The One (feat Tina G)": 56,
+        "Wordsmith - The statement": 31
+      },
+      "per_song_jam20_delta_vs_p105": {
+        "Pure Mids - The Leader": -1,
+        "Songwriterz - Back In Time": -2,
+        "Tom Orlando - The One (feat Tina G)": -2
+      }
+    }
+  },
+  "certificates": {
+    "cert1_stale_floor_plus_minus_12db_float32_gain_invariance": {
+      "songs_tested": 37,
+      "max_decoded_timestamp_diff_s": 0.0,
+      "passed": true
+    },
+    "cert2_editorial_punctuation_parens_role_route_invariance": {
+      "songs_tested": 37,
+      "max_decoded_timestamp_diff_s": 0.0,
+      "passed": true
+    },
+    "cert3_overlap_non_enlargement_preflight_and_runtime_warnings": {
+      "songs_tested": 37,
+      "runtime_warning_as_error": true,
+      "explicit_lane_overlap_enlargements": 0,
+      "preflight_fail_songs": 0,
+      "passed": true
+    },
+    "cert4_synthetic_nostem_stress_audit_int17": {
+      "songs_tested": 17,
+      "edits_int17": 20,
+      "int17_corr_words": 559,
+      "int17_pure_timing_words": 343,
+      "int17_delta_vs_p105": -10,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "int17_max_song_reg_vs_p105": 0,
+      "passed": true
+    },
+    "cert5_heldout_artist_perturbation_zero_leakage": {
+      "held_out_artist": "sweet trip",
+      "held_out_songs": [
+        "Sweet Trip - Dsco",
+        "Sweet Trip - Milk (2021 Remaster)"
+      ],
+      "shift_s": 1.21,
+      "perturbed_selected_ops": [
+        "A_cons",
+        "B_cons"
+      ],
+      "max_heldout_decoded_timestamp_diff_s": 0.0,
+      "passed": true
+    }
+  },
+  "bored_in_bristol_zero_tuning_check": {
+    "available": true,
+    "song": "Alvvays - Bored in Bristol (Mixed Lattice)",
+    "zero_tuning_out_of_sample": true,
+    "line_count": 25,
+    "pillar_a_edits_count": 0,
+    "pillar_b_edits_count": 0,
+    "combined_edits_count": 0,
+    "non_enlarging_ok": true,
+    "preflight_fail_codes": [],
+    "spotlight_p2_p5": [
+      {
+        "line_label": "P2",
+        "word": "ride",
+        "start_s": 23.44,
+        "before_end_s": 25.52,
+        "after_end_s": 25.52,
+        "delta_s": 0.0,
+        "next_line_start_s": 25.54,
+        "pillar": "unchanged",
+        "sub_reason": "unchanged",
+        "diagnostics": {}
+      },
+      {
+        "line_label": "P3",
+        "word": "playing",
+        "start_s": 28.08,
+        "before_end_s": 31.28,
+        "after_end_s": 31.28,
+        "delta_s": 0.0,
+        "next_line_start_s": 31.36,
+        "pillar": "unchanged",
+        "sub_reason": "unchanged",
+        "diagnostics": {}
+      },
+      {
+        "line_label": "P4",
+        "word": "alright",
+        "start_s": 35.62,
+        "before_end_s": 37.58,
+        "after_end_s": 37.58,
+        "delta_s": 0.0,
+        "next_line_start_s": 37.61,
+        "pillar": "unchanged",
+        "sub_reason": "unchanged",
+        "diagnostics": {}
+      },
+      {
+        "line_label": "P5",
+        "word": "waiting",
+        "start_s": 45.42,
+        "before_end_s": 47.78,
+        "after_end_s": 47.78,
+        "delta_s": 0.0,
+        "next_line_start_s": 50.58,
+        "pillar": "unchanged",
+        "sub_reason": "unchanged",
+        "diagnostics": {}
+      }
+    ],
+    "all_edits": []
+  },
+  "elapsed_seconds": 220.31,
+  "ledger_payload_sha256": "bf190720f2c2f165744ff852d0f1c547f4aab176a07b0cb5b3840a301051d94f"
+}
