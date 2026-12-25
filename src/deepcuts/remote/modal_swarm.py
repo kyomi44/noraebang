@@ -87,9 +87,12 @@ DEFAULT_LOCAL_CACHE_SOURCES: dict[str, tuple[str, ...]] = {
 SLOW_TEST_WEIGHT_BONUS: dict[str, float] = {
     "test_phase591_safety_and_recipe.py": 8.0,
     "test_prepare_unseen_song_ear_verify.py": 6.0,
+    "test_phase104_anchorfree_lineage_coherence.py": 6.0,
     "test_phase98_clean_evidence_viterbi.py": 6.0,
     "test_phase99_connected_phrase_optimizer.py": 6.0,
     "test_phase101_mbr_lattice.py": 5.0,
+    "test_phase103_dedup_max_marginal.py": 5.0,
+    "test_phase102_candidate_falsification.py": 4.5,
     "test_singer_attribution.py": 5.0,
     "test_preflight.py": 5.0,
     "test_stem_router.py": 5.0,

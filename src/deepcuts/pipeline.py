@@ -1872,11 +1872,13 @@ class Pipeline:
         p99_res = None
         p101_res = None
         p103_res = None
+        p104_res = None
         if (
             bool(acfg.use_phase98_clean_evidence_viterbi)
             or bool(acfg.use_phase99_connected_phrase_optimizer)
             or bool(acfg.use_phase101_mbr_lattice)
             or bool(acfg.use_phase103_dedup_max_marginal)
+            or bool(acfg.use_phase104_lineage_coherence)
         ):
             from deepcuts.intra_phrase_fusion import select_phase62_disagreement_windows
             from deepcuts.phrase_repair import select_phase59_disagreement_windows
@@ -2063,6 +2065,49 @@ class Pipeline:
                 )
                 final_lines = p103_res.lines
                 p91_tag = "+phase103_dedup_max_marginal"
+            elif bool(acfg.use_phase104_lineage_coherence):
+                from deepcuts.phase104_anchorfree_lineage_coherence import (
+                    FrozenPhase104LineageCoherenceBundle,
+                    run_canonical_phase104_lineage_coherence,
+                )
+                from deepcuts.stages.align.islands import extract_vocal_features
+
+                repo_root = Path(__file__).resolve().parents[2]
+                ref104_path = Path(acfg.phase104_lineage_coherence_model)
+                if not ref104_path.is_absolute():
+                    ref104_path = repo_root / ref104_path
+                ref104_bundle, _ = FrozenPhase104LineageCoherenceBundle.load(ref104_path)
+                cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                    song.root,
+                    lines_pre_p98,
+                    lead_override=stems.lead,
+                    backing_override=stems.backing,
+                )
+                l_db = b_db = None
+                s_fs = 0.05
+                if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+                    lf_104 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+                    bf_104 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+                    l_db, b_db, s_fs = lf_104.levels_db, bf_104.levels_db, lf_104.frame_s
+                p104_res = run_canonical_phase104_lineage_coherence(
+                    lines_pre_p98,
+                    full_nano_lines,
+                    asr_doc,
+                    p98_99_exec_wins,
+                    prof,
+                    ref104_bundle,
+                    lines_621a=lines_621a_saved,
+                    lines_72ab=lines_72ab_saved,
+                    cold_lines=cold_lns,
+                    anchored_lines=anc_lns,
+                    has_machine_anchors=has_mach_anc,
+                    lead_levels_db=l_db,
+                    backing_levels_db=b_db,
+                    stem_frame_s=s_fs,
+                    song_dir_root=song.root,
+                )
+                final_lines = p104_res.lines
+                p91_tag = "+phase104_anchorfree_lineage_coherence"
             else:
                 from deepcuts.clean_evidence_viterbi import (
                     FrozenCleanEvidenceViterbiBundle,

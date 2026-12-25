@@ -235,6 +235,12 @@ class AlignConfig(BaseModel):
     """Phase 10.3 (opt-in experimental challenger pending prospective batch #21+ blind evaluation; `False` retains 6.2.1A production default and `p101_mbr_lattice` as frontier prospective arm): Anchor-free `('cold', 'anc')` pure cluster-vote de-duplication + factored `max-sum` max-marginal 2D `(160ms, 240ms)` MBR lattice decoder."""
     phase103_dedup_max_marginal_model: str = "evals/models/phase103_dedup_max_marginal_frozen.json"
     """Path to the self-contained SHA-256-verified FrozenPhase103DedupMaxMarginalBundle JSON used when `use_phase103_dedup_max_marginal=True`."""
+    use_phase104_lineage_coherence: bool = False
+    """Phase 10.4 (opt-in experimental challenger pending prospective batch #21+ blind evaluation; `False` retains 6.2.1A production default and `p101_mbr_lattice` as frontier prospective arm): Anchor-free coherent non-base lineage seam coupling (`eta_coh_nonbase = 0.14`, `coh_tol_ms = 25`) inside factored `max-sum` 2D `(160ms, 240ms)` Max-Marginal MBR lattice decoding."""
+    phase104_lineage_coherence_model: str = (
+        "evals/models/phase104_anchorfree_lineage_coherence_frozen.json"
+    )
+    """Path to the self-contained SHA-256-verified FrozenPhase104LineageCoherenceBundle JSON used when `use_phase104_lineage_coherence=True`."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
 
