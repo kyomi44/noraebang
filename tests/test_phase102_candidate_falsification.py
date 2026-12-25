@@ -42,6 +42,8 @@ def test_phase101_frozen_champion_and_control_remain_untouched() -> None:
 
     cfg = Config()
     assert cfg.align.use_phase101_mbr_lattice is False
+    assert cfg.align.use_phase105_zero_encoder_damping is True
+    assert cfg.align.use_mixed_performance_lattice is True
 
 
 def test_float64_zero_variance_scaler_eliminates_float32_ulp_drift_on_constant_column() -> None:

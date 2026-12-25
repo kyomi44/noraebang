@@ -131,19 +131,17 @@ def validate_blind_freeze_preconditions(song_root: Path, out_freeze_path: Path) 
             )
 
 
-FRONTIER_PROSPECTIVE_ARM = "p101_mbr_lattice"
+FRONTIER_PROSPECTIVE_ARM = "mixed_performance_lattice"
 DEFAULT_EXPORT_STUDIO_ARM = "p621c_surgical_alt_proposals"
 
-# Phase 10.3 (`H1_pure_dedup + H4_max_marginal`) sealed as experimental prospective challenger arms
-# (`FRONTIER_PROSPECTIVE_ARM` stays `"p101_mbr_lattice"` under the strict pre-registered gate).
+# Phase 10.3 (`H1_pure_dedup + H4_max_marginal`) sealed as historical prospective challenger arms.
 OPTIONAL_PHASE103_ARM_NAMES: tuple[str, ...] = (
     "p103_dedup_max_marginal",
     "anchor_free_p103_dedup_max_marginal",
 )
 
 # Phase 10.4 (`eta_coh_nonbase = 0.14`, `coh_tol_ms = 25` anchor-free coherent non-base lineage seam
-# coupling) sealed as experimental prospective challenger arms (`FRONTIER_PROSPECTIVE_ARM` stays
-# `"p101_mbr_lattice"` pending prospective batch #21+ blind evaluation).
+# coupling) sealed as historical prospective challenger arms.
 OPTIONAL_PHASE104_ARM_NAMES: tuple[str, ...] = (
     "p104_anchorfree_lineage_coherence",
     "anchor_free_p104_anchorfree_lineage_coherence",
@@ -151,15 +149,16 @@ OPTIONAL_PHASE104_ARM_NAMES: tuple[str, ...] = (
 
 # Phase 10.5 (`c0_ac_mult = 0.50`, `eta_c0_pen = 0.035` zero-encoder heuristic prior & MBR multiplicity
 # damping + `eta_coh_nonbase = 0.14`, `coh_tol_ms = 25` anchor-free seam coherence; `8/8` retrospective
-# gate qualified) sealed as prospective challenger arms (`FRONTIER_PROSPECTIVE_ARM` stays
-# `"p101_mbr_lattice"` pending prospective batch #21+ blind evaluation).
+# gate qualified) sealed as fixed-transcript prospective arms and supplying fine Stream-0 word timing
+# to the promoted `"mixed_performance_lattice"` frontier arm.
 OPTIONAL_PHASE105_ARM_NAMES: tuple[str, ...] = (
     "p105_zero_encoder_damping",
     "anchor_free_p105_zero_encoder_damping",
 )
 
-# Phase 11.0 unified pre-alignment Stream-0 + Stream-1 mixed performance lattice sealed as an opt-in
-# prospective challenger arm for Batch #21+ (`FRONTIER_PROSPECTIVE_ARM` stays `"p101_mbr_lattice"`).
+# Phase 11.0 unified pre-alignment Stream-0 + Stream-1 mixed performance lattice + Phase 10.5 fine
+# word-level timing, promoted to `FRONTIER_PROSPECTIVE_ARM` after prospective Batch #21+ ear-check on
+# *Alvvays — Bored in Bristol*.
 OPTIONAL_MIXED_PERFORMANCE_LATTICE_ARM_NAMES: tuple[str, ...] = ("mixed_performance_lattice",)
 
 BASE_FROZEN_ARM_NAMES: tuple[str, ...] = (
@@ -586,6 +585,218 @@ def _load_and_run_optional_phase105_arms(
     return (extra_arms, extra_provenance, extra_telemetry)
 
 
+def _match_zero_mutation_stream0_coords(
+    official_lines: list,
+    mpl_res: object,
+    p105_lines: list,
+) -> list[list[tuple[int, int]]] | None:
+    """Return per-Stream-0-line `(orig_line_idx, orig_word_idx)` coordinates into `p105_lines`
+    when resolved Stream-0 word tokens match raw input Stream-0 tokens (`0` lexical mutations),
+    or `None` when Stream-0 mutated tokens (mondegreen fix, elision, pulse change, vocable/T6 insert).
+    """
+    from deepcuts.mixed_performance_lattice import _infer_unquoted_balanced_paren_mask
+    from deepcuts.transcript_lattice_eval import normalize_strict_token
+
+    if len(p105_lines) != len(official_lines):
+        return None
+    if any(
+        len(p105_lines[i].words) != len(official_lines[i].words) for i in range(len(official_lines))
+    ):
+        return None
+    s0_res = mpl_res.stream0_resolution  # type: ignore[attr-defined]
+    if len(s0_res.edits) > 0:
+        return None
+    if any(rec.reason != "phantom_echo" for rec in s0_res.elided_provenance):
+        return None
+    if len(mpl_res.uncovered_lexical_lines) > 0:  # type: ignore[attr-defined]
+        return None
+
+    paren_mask = _infer_unquoted_balanced_paren_mask(official_lines)
+    raw_s0_line_coords: list[list[tuple[int, int]]] = []
+    for orig_li, ln in enumerate(official_lines):
+        coords = [
+            (orig_li, wi)
+            for wi, w in enumerate(ln.words)
+            if not paren_mask[orig_li][wi]
+            and getattr(w, "acoustic_lane", None) not in (1, "1", "backing")
+            and getattr(w, "role", None) != "backing"
+        ]
+        if coords:
+            raw_s0_line_coords.append(coords)
+
+    s0_lines = mpl_res.stream0_lines  # type: ignore[attr-defined]
+    if len(raw_s0_line_coords) != len(s0_lines):
+        return None
+    for coords, res_ln in zip(raw_s0_line_coords, s0_lines, strict=True):
+        if len(coords) != len(res_ln.words):
+            return None
+        raw_norm = [normalize_strict_token(official_lines[li].words[wi].text) for li, wi in coords]
+        res_norm = [normalize_strict_token(w.text) for w in res_ln.words]
+        if raw_norm != res_norm:
+            return None
+    return raw_s0_line_coords
+
+
+def _restore_stream0_review_alts_after_sanitize(
+    orig_s0_lines: list,
+    clean_s0_lines: list,
+) -> list:
+    if len(orig_s0_lines) != len(clean_s0_lines):
+        return clean_s0_lines
+    restored = []
+    for orig_ln, clean_ln in zip(orig_s0_lines, clean_s0_lines, strict=True):
+        if (
+            orig_ln.review_alt_words is not None
+            and len(orig_ln.review_alt_words) == len(clean_ln.words)
+            and [w.text for w in orig_ln.words] == [w.text for w in clean_ln.words]
+        ):
+            tagged_alts = [
+                aw.model_copy(update={"role": "lead", "acoustic_lane": 0})
+                for aw in orig_ln.review_alt_words
+            ]
+            clean_ln = clean_ln.model_copy(update={"review_alt_words": tagged_alts})
+        elif clean_ln.review_alt_words is None and clean_ln.review_reason in (
+            "NANO PHRASE ALT",
+            "INTRA-PHRASE ALT",
+        ):
+            clean_ln = clean_ln.model_copy(
+                update={
+                    "review_uncertain": False,
+                    "review_reason": None,
+                    "review_disagreement_ms": None,
+                }
+            )
+        restored.append(clean_ln)
+    return restored
+
+
+def _realign_mutated_stream0_with_phase105(
+    *,
+    mpl_res: object,
+    song_root: Path,
+    cfg: Config | None,
+    has_machine_anchors: bool,
+    lyrics_source: str,
+    align_fn: object | None,
+    cohere_runner: object | None,
+    modal_app: object | None,
+    modal_cohere_worker_cls: object | None,
+) -> list:
+    """Run isolated `Pipeline` fine alignment (`Selector + 6.2.1 + Phase 10.5`, `use_mixed_performance_lattice=False`)
+    on mutated Stream-0 lines inside a temporary workspace without touching sealed artifacts in `song_root`.
+    """
+    import tempfile
+
+    import deepcuts.pipeline as pipe_mod
+    from deepcuts.config import load_config
+    from deepcuts.models import Lyrics, StemSet
+    from deepcuts.pipeline import Pipeline
+    from deepcuts.workspace import SongDir
+
+    s0_untimed = mpl_res.to_untimed_pre_alignment_lines(  # type: ignore[attr-defined]
+        include_stream1=False,
+        preserve_anchors=has_machine_anchors,
+    )
+    if not s0_untimed:
+        return []
+
+    src_sd = SongDir(song_root)
+    src_meta = src_sd.load_meta()
+    src_stems = src_sd.load_stems()
+
+    eff_runner = cohere_runner
+    if eff_runner is None and modal_app is not None and modal_cohere_worker_cls is not None:
+
+        class _ModalCohereAdapter:
+            def run_full_songs(self, reqs: list[dict[str, object]]) -> list[dict[str, object]]:
+                with modal_app.run():  # type: ignore[attr-defined]
+                    worker = modal_cohere_worker_cls()  # type: ignore[operator]
+                    return list(worker.run_full_songs.remote(reqs))
+
+            def run_forced_windows(
+                self, win_specs: list[dict[str, object]]
+            ) -> list[dict[str, object]]:
+                with modal_app.run():  # type: ignore[attr-defined]
+                    worker = modal_cohere_worker_cls()  # type: ignore[operator]
+                    return list(worker.run_forced_windows.remote(win_specs))
+
+        eff_runner = _ModalCohereAdapter()
+
+    s0_cfg = cfg.model_copy(deep=True) if cfg is not None else load_config()
+    s0_cfg.render.video = False
+    s0_cfg.singer_attribution.enabled = False
+    s0_cfg.align.use_selector = True
+    s0_cfg.align.use_phase621_production_recipe = True
+    s0_cfg.align.use_phase105_zero_encoder_damping = True
+    s0_cfg.align.use_mixed_performance_lattice = False
+    s0_cfg.align.use_phase101_mbr_lattice = False
+    s0_cfg.align.use_phase103_dedup_max_marginal = False
+    s0_cfg.align.use_phase104_lineage_coherence = False
+    s0_cfg.align.reconcile_uncovered_lead_vocals = False
+
+    with tempfile.TemporaryDirectory(prefix="deepcuts_mpl_s0_") as td:
+        tmp_sd = SongDir(Path(td) / src_sd.name).create()
+        tmp_sd.save_meta(src_meta.model_copy(deep=True))
+        for stem_name in (
+            "vocals.wav",
+            "instrumental.wav",
+            "karaoke.wav",
+            "lead.wav",
+            "backing.wav",
+        ):
+            src_wav = src_sd.stems_dir / stem_name
+            if src_wav.is_file():
+                shutil.copyfile(src_wav, tmp_sd.stems_dir / stem_name)
+        tmp_stems = StemSet(
+            vocals=tmp_sd.stems_dir / "vocals.wav",
+            instrumental=tmp_sd.stems_dir / "instrumental.wav",
+            karaoke=tmp_sd.stems_dir / "karaoke.wav",
+            lead=(tmp_sd.stems_dir / "lead.wav")
+            if (src_stems.lead and src_stems.lead.exists())
+            else None,
+            backing=(tmp_sd.stems_dir / "backing.wav")
+            if (src_stems.backing and src_stems.backing.exists())
+            else None,
+            backend=src_stems.backend,
+            models=list(src_stems.models),
+        )
+        tmp_sd.save_stems(tmp_stems)
+
+        is_synced = bool(has_machine_anchors and all(ln.anchor is not None for ln in s0_untimed))
+        if is_synced:
+            lrc_rows = []
+            for ln in s0_untimed:
+                anc = float(ln.anchor or 0.0)
+                mm = int(anc // 60)
+                ss = anc - 60 * mm
+                lrc_rows.append(f"[{mm:02d}:{ss:05.2f}] {ln.text}")
+            tmp_lyr_path = tmp_sd.write_lyrics("\n".join(lrc_rows) + "\n", "lrc", lyrics_source)
+        else:
+            txt_rows = [ln.text for ln in s0_untimed]
+            tmp_lyr_path = tmp_sd.write_lyrics("\n".join(txt_rows) + "\n", "txt", lyrics_source)
+
+        s0_lyrics = Lyrics(
+            lines=s0_untimed,
+            source=lyrics_source,
+            synced=is_synced,
+            path=tmp_lyr_path,
+        )
+
+        orig_run_alignment = pipe_mod.run_alignment
+        try:
+            if callable(align_fn):
+                pipe_mod.run_alignment = align_fn  # type: ignore[assignment]
+            s0_aln = Pipeline(
+                s0_cfg,
+                force=("align",),
+                cohere_runner=eff_runner,
+            ).align(tmp_sd, s0_lyrics, tmp_stems)
+        finally:
+            pipe_mod.run_alignment = orig_run_alignment
+
+        return list(s0_aln.lines)
+
+
 def _load_and_run_optional_mixed_performance_lattice_arm(
     *,
     official_lines: list,
@@ -593,21 +804,36 @@ def _load_and_run_optional_mixed_performance_lattice_arm(
     lead_prof: object | None,
     backing_prof: object | None,
     asr_doc: dict[str, object] | None,
+    p105_lines: list | None = None,
+    p621c_lines: list | None = None,
+    song_root: Path | None = None,
+    cfg: Config | None = None,
+    has_machine_anchors: bool = False,
+    lyrics_source: str = "official",
+    align_fn: object | None = None,
+    cohere_runner: object | None = None,
+    modal_app: object | None = None,
+    modal_cohere_worker_cls: object | None = None,
 ) -> tuple[
     dict[str, list[dict[str, object]]],
     dict[str, object],
     dict[str, object],
     dict[str, object],
 ]:
-    """Execute opt-in unified pre-alignment Stream-0 + Stream-1 mixed performance lattice challenger
-    arm (`"mixed_performance_lattice"`) for Batch #21+ without changing `FRONTIER_PROSPECTIVE_ARM`.
+    """Execute the promoted unified Stream-0 + Stream-1 mixed performance lattice frontier arm
+    (`"mixed_performance_lattice"`) with fine word-level `Phase 10.5` (`p105_zero_encoder_damping`)
+    Stream-0 timing and `backing.wav`-timed Stream-1 lines (`(0, 0)` intra-lane overlaps).
     """
     from deepcuts.errors import DeepcutsError
     from deepcuts.intra_phrase_fusion import _count_explicit_lane_finite_overlaps
     from deepcuts.mixed_performance_lattice import (
+        _resolve_track_duration_s,
+        _sanitize_explicit_lane_lines,
         compute_mixed_performance_lattice_code_sha256,
         resolve_mixed_performance_lattice,
     )
+    from deepcuts.models import Line
+    from deepcuts.workspace import SongDir
 
     mpl_res = resolve_mixed_performance_lattice(
         official_lines,
@@ -616,22 +842,164 @@ def _load_and_run_optional_mixed_performance_lattice_arm(
         backing_prof=backing_prof,
         asr_chunks=asr_doc,  # type: ignore[arg-type]
     )
-    if _count_explicit_lane_finite_overlaps(mpl_res.lines) != (0, 0):
+
+    p105_models: list[Line] | None = None
+    if p105_lines is not None:
+        p105_models = [
+            ln.model_copy(deep=True) if isinstance(ln, Line) else Line.model_validate(ln)
+            for ln in p105_lines
+        ]
+    p621c_models: list[Line] | None = None
+    if p621c_lines is not None:
+        p621c_models = [
+            ln.model_copy(deep=True) if isinstance(ln, Line) else Line.model_validate(ln)
+            for ln in p621c_lines
+        ]
+
+    if p105_models is None:
+        final_mpl_lines = mpl_res.lines
+        timing_source = "lattice_scaffold_only"
+    else:
+        coords_by_s0_line = _match_zero_mutation_stream0_coords(
+            official_lines, mpl_res, p105_models
+        )
+        if coords_by_s0_line is not None:
+            timing_source = "p105_zero_encoder_damping_transfer"
+            s0_fine_lines: list[Line] = []
+            for coords, res_ln in zip(coords_by_s0_line, mpl_res.stream0_lines, strict=True):
+                transferred_words = []
+                for (orig_li, orig_wi), res_w in zip(coords, res_ln.words, strict=True):
+                    pw = p105_models[orig_li].words[orig_wi]
+                    transferred_words.append(
+                        res_w.model_copy(
+                            update={
+                                "start": pw.start,
+                                "end": pw.end,
+                                "confidence": pw.confidence,
+                                "curve": pw.curve,
+                                "provenance": pw.provenance,
+                                "onset_entropy": pw.onset_entropy,
+                                "onset_prob_100ms": pw.onset_prob_100ms,
+                                "onset_margin": pw.onset_margin,
+                                "role": "lead",
+                                "acoustic_lane": 0,
+                            }
+                        )
+                    )
+                orig_li0 = coords[0][0]
+                p105_ln = p105_models[orig_li0]
+                rev_uncertain = None
+                rev_reason = None
+                rev_disagree = None
+                rev_alts = None
+                if all(li == orig_li0 for li, _ in coords) and len(coords) == len(p105_ln.words):
+                    rev_uncertain = p105_ln.review_uncertain
+                    rev_reason = p105_ln.review_reason
+                    rev_disagree = p105_ln.review_disagreement_ms
+                    if p105_ln.review_alt_words is not None and len(
+                        p105_ln.review_alt_words
+                    ) == len(coords):
+                        rev_alts = [
+                            aw.model_copy(update={"role": "lead", "acoustic_lane": 0})
+                            for aw in p105_ln.review_alt_words
+                        ]
+                    elif (
+                        p621c_models is not None
+                        and orig_li0 < len(p621c_models)
+                        and p621c_models[orig_li0].review_reason == "INTRA-PHRASE ALT"
+                        and p621c_models[orig_li0].review_alt_words is not None
+                        and len(p621c_models[orig_li0].review_alt_words) == len(coords)
+                    ):
+                        rev_uncertain = p621c_models[orig_li0].review_uncertain
+                        rev_reason = p621c_models[orig_li0].review_reason
+                        rev_disagree = p621c_models[orig_li0].review_disagreement_ms
+                        rev_alts = [
+                            aw.model_copy(update={"role": "lead", "acoustic_lane": 0})
+                            for aw in p621c_models[orig_li0].review_alt_words  # type: ignore[union-attr]
+                        ]
+                s0_fine_lines.append(
+                    res_ln.model_copy(
+                        update={
+                            "words": transferred_words,
+                            "role": "lead",
+                            "review_uncertain": rev_uncertain,
+                            "review_reason": rev_reason,
+                            "review_disagreement_ms": rev_disagree,
+                            "review_alt_words": rev_alts,
+                        },
+                        deep=True,
+                    )
+                )
+        elif not mpl_res.stream0_lines:
+            timing_source = "p105_empty_stream0"
+            s0_fine_lines = []
+        elif song_root is not None:
+            timing_source = "p105_pipeline_realigned_stream0"
+            s0_fine_lines = _realign_mutated_stream0_with_phase105(
+                mpl_res=mpl_res,
+                song_root=song_root,
+                cfg=cfg,
+                has_machine_anchors=has_machine_anchors,
+                lyrics_source=lyrics_source,
+                align_fn=align_fn,
+                cohere_runner=cohere_runner,
+                modal_app=modal_app,
+                modal_cohere_worker_cls=modal_cohere_worker_cls,
+            )
+        else:
+            timing_source = "lattice_scaffold_only"
+            s0_fine_lines = list(mpl_res.stream0_lines)
+
+        meta_dur = 0.0
+        if song_root is not None and (song_root / "meta.json").is_file():
+            meta_dur = float(SongDir(song_root).load_meta().duration)
+        dur_total = max(
+            meta_dur,
+            _resolve_track_duration_s(vocals_prof, (s0_fine_lines, mpl_res.stream1_lines)),
+        )
+        s0_clean = (
+            _sanitize_explicit_lane_lines(
+                s0_fine_lines,
+                lane=0,
+                role="lead",
+                dur_total=dur_total,
+            )
+            if s0_fine_lines
+            else []
+        )
+        s0_clean = _restore_stream0_review_alts_after_sanitize(s0_fine_lines, s0_clean)
+        s1_clean = _sanitize_explicit_lane_lines(
+            mpl_res.stream1_lines,
+            lane=1,
+            role="backing",
+            dur_total=dur_total,
+        )
+        final_mpl_lines = sorted(
+            [*s0_clean, *s1_clean],
+            key=lambda ln_obj: (
+                float(ln_obj.start) if ln_obj.start is not None else 0.0,
+                0 if ln_obj.role != "backing" else 1,
+                float(ln_obj.end) if ln_obj.end is not None else 0.0,
+            ),
+        )
+
+    if _count_explicit_lane_finite_overlaps(final_mpl_lines) != (0, 0):
         raise DeepcutsError(
-            "Invalid mixed_performance_lattice challenger arm with intra-lane overlapping timings."
+            "Invalid mixed_performance_lattice frontier arm with intra-lane overlapping timings."
         )
 
     code_sha = compute_mixed_performance_lattice_code_sha256()
     prov_dict = mpl_res.official_provenance.to_dict()
     extra_arms = {
-        "mixed_performance_lattice": _lines_dump(mpl_res.lines),
+        "mixed_performance_lattice": _lines_dump(final_mpl_lines),
     }
     extra_provenance: dict[str, object] = {
         "mixed_performance_lattice_code_sha256": code_sha,
+        "mixed_performance_lattice_timing_source": timing_source,
         "mixed_performance_lattice_official_provenance": prov_dict,
     }
     extra_telemetry: dict[str, object] = {
-        "mixed_performance_lattice_resolved_lines": len(mpl_res.lines),
+        "mixed_performance_lattice_resolved_lines": len(final_mpl_lines),
         "mixed_performance_lattice_resolved_words": int(prov_dict["resolved_word_count"]),
         "mixed_performance_lattice_stream0_edits": len(prov_dict["stream0_edits"]),
         "mixed_performance_lattice_stream1_events": len(prov_dict["recovered_backing_events"]),
@@ -639,6 +1007,7 @@ def _load_and_run_optional_mixed_performance_lattice_arm(
             prov_dict["admitted_uncovered_events"]
         ),
         "mixed_performance_lattice_elided_records": len(prov_dict["elided_provenance"]),
+        "mixed_performance_lattice_timing_source": timing_source,
     }
     return (extra_arms, extra_provenance, extra_telemetry, prov_dict)
 
@@ -657,6 +1026,12 @@ def _prepare_exported_studio_lines(
     import math
 
     from deepcuts.models import Line
+    from deepcuts.transcript_lattice_eval import normalize_strict_token
+
+    ref_models = [
+        rln if isinstance(rln, Line) else Line.model_validate(rln) for rln in reference_p621c_lines
+    ]
+    ref_norms = [[normalize_strict_token(w.text) for w in rln.words] for rln in ref_models]
 
     out_lines: list[Line] = []
     for li, raw_ln in enumerate(raw_arm_lines):
@@ -665,7 +1040,30 @@ def _prepare_exported_studio_lines(
             if isinstance(raw_ln, Line)
             else Line.model_validate(raw_ln)
         )
-        ref_ln = reference_p621c_lines[li] if li < len(reference_p621c_lines) else None
+        ln_norm = [normalize_strict_token(w.text) for w in ln.words]
+        ref_ln: Line | None = None
+        if (li < len(ref_models) and ref_norms[li] == ln_norm) or (
+            len(ref_models) == len(raw_arm_lines)
+            and li < len(ref_models)
+            and len(ref_models[li].words) == len(ln.words)
+        ):
+            ref_ln = ref_models[li]
+        else:
+            ln_start = (
+                float(ln.start)
+                if (ln.start is not None and math.isfinite(float(ln.start)))
+                else 0.0
+            )
+            candidates = [
+                r_m for r_m, r_n in zip(ref_models, ref_norms, strict=True) if r_n == ln_norm
+            ]
+            if candidates:
+                ref_ln = min(
+                    candidates,
+                    key=lambda c_ln: abs(
+                        (float(c_ln.start) if c_ln.start is not None else 0.0) - ln_start
+                    ),
+                )
 
         for wi, w in enumerate(ln.words):
             if w.curve is None:
@@ -1758,6 +2156,16 @@ def freeze_unseen_song(
             lead_prof=lead_prof,
             backing_prof=back_prof,
             asr_doc=asr_doc,
+            p105_lines=opt_p105_arms["p105_zero_encoder_damping"],
+            p621c_lines=p621c_unapplied.lines,
+            song_root=song.root,
+            cfg=cfg,
+            has_machine_anchors=has_mach_anc,
+            lyrics_source=lyr_src,
+            align_fn=_align_fn,
+            cohere_runner=_cohere_runner,
+            modal_app=app,
+            modal_cohere_worker_cls=CoherePhase56Worker,
         )
     )
 

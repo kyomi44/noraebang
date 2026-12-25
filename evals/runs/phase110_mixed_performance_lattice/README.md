@@ -4,8 +4,8 @@
 
 - **Transitive Code SHA-256 (`4` modules):** `19277bf67378d6929b75e9e5a588c287984a13087c950ec7bb85812a0a494ce5`
 - **Ledger Payload SHA-256:** `9872e42b36beba52ad5381e60a5cc893441e57deb25afeb02678f22749d6b0b6`
-- **Opt-In Production Safety:** `AlignConfig.use_mixed_performance_lattice = False` by default (mirrored in `deepcuts.example.toml`), leaving `6.2.1A` production control, `FRONTIER_PROSPECTIVE_ARM = "p101_mbr_lattice"`, and all fixed-transcript timing benchmarks (`Phase 10.1..10.5`) 100% unchanged.
-- **Prospective Batch `#21+` Registration:** Sealed automatically as opt-in challenger arm `"mixed_performance_lattice"` inside `scripts/freeze_unseen_artist_track.py`, with non-rendered `official_provenance.json` sidecar persistence in both `Pipeline.align` and blind-freeze Studio export.
+- **Promoted Active Default Formula:** `AlignConfig.use_mixed_performance_lattice = True` and `AlignConfig.use_phase105_zero_encoder_damping = True` by default (mirrored in `deepcuts.example.toml`), with `FRONTIER_PROSPECTIVE_ARM = "mixed_performance_lattice"` promoted after prospective Batch `#21+` ear-check on *Alvvays — Bored in Bristol* while keeping all historical fixed-transcript timing arms (`6.2.1A`, `Phase 10.1..10.5`) sealed in `frozen_arms`.
+- **Prospective Batch `#21+` Frontier Export:** Exported by default via `--export-arm frontier` in `scripts/prepare_unseen_song_ear_verify.py` and `scripts/freeze_unseen_artist_track.py` with fine `Phase 10.5` word-level timing, complete `(role, acoustic_lane)` (`0` vs `1`) stem-routing response map, and non-rendered `official_provenance.json` sidecar persistence.
 - **`LOAO-13` Zero-Leakage Protocol:** `13` canonical `Int-17` artist folds + `20` external `Jamendo-20` tracks (`0` corpus-fitted parameters, `0` song-specific rules, `$0.00` cloud spend).
 
 ## 1. 37-Song (`Int-17` + `Jamendo-20`) Ablation & Composition Scoreboard

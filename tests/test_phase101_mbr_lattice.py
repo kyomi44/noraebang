@@ -156,6 +156,8 @@ def dummy_p101_bundle() -> FrozenPhase101MbrLatticeBundle:
 def test_config_default_is_opt_in_false_and_example_toml_matches() -> None:
     cfg = Config()
     assert cfg.align.use_phase101_mbr_lattice is False
+    assert cfg.align.use_phase105_zero_encoder_damping is True
+    assert cfg.align.use_mixed_performance_lattice is True
     assert cfg.align.phase101_mbr_lattice_model == "evals/models/phase101_mbr_lattice_frozen.json"
     example_cfg = load_config(REPO_ROOT / "deepcuts.example.toml")
     assert example_cfg == cfg

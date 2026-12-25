@@ -32,6 +32,8 @@ def fixture(tmp_path, monkeypatch):
     )
     cfg = Config()
     cfg.align.use_phase92_learned_refiner = True
+    cfg.align.use_phase105_zero_encoder_damping = False
+    cfg.align.use_mixed_performance_lattice = False
     pipeline = pipe.Pipeline(cfg)
     calls = []
 

@@ -139,6 +139,8 @@ def test_phase98_and_phase99_both_enabled_does_not_double_execute_phase98(tmp_pa
         cfg.align.use_phase621_production_recipe = True
         cfg.align.use_phase98_clean_evidence_viterbi = both_flags
         cfg.align.use_phase99_connected_phrase_optimizer = True
+        cfg.align.use_phase105_zero_encoder_damping = False
+        cfg.align.use_mixed_performance_lattice = False
         cfg.align.use_selector = True
         pipe = Pipeline(cfg)
         pcm = "2" * 64
@@ -614,6 +616,8 @@ def test_wave2_pipeline_blank_parent_p98_sha_rejected_and_companion_dup_song_and
     cfg = Config()
     cfg.align.use_phase621_production_recipe = True
     cfg.align.use_phase99_connected_phrase_optimizer = True
+    cfg.align.use_phase105_zero_encoder_damping = False
+    cfg.align.use_mixed_performance_lattice = False
     cfg.align.phase99_phrase_model = str(blank_parent_p)
     pipe = Pipeline(cfg)
     pcm = "3" * 64

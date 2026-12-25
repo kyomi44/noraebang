@@ -628,12 +628,14 @@ def test_opt_in_config_parity_and_pipeline_sidecar_wiring(
     repo_root = Path(__file__).resolve().parents[1]
     toml_path = repo_root / "deepcuts.example.toml"
 
-    # 1. Default False in Config() and exact parity with deepcuts.example.toml
+    # 1. Promoted default True in Config() and exact parity with deepcuts.example.toml
     default_cfg = Config()
-    assert default_cfg.align.use_mixed_performance_lattice is False
+    assert default_cfg.align.use_mixed_performance_lattice is True
+    assert default_cfg.align.use_phase105_zero_encoder_damping is True
     assert load_config(toml_path) == default_cfg
     raw_toml = tomllib.loads(toml_path.read_text(encoding="utf-8"))
-    assert raw_toml["align"]["use_mixed_performance_lattice"] is False
+    assert raw_toml["align"]["use_mixed_performance_lattice"] is True
+    assert raw_toml["align"]["use_phase105_zero_encoder_damping"] is True
 
     # 2. Hermetic Pipeline.align test: False (untouched) vs True (resolves lattice + writes official_provenance.json)
     official_lines, v_prof, l_prof, b_prof, asr_chunks, dur_s = _build_mixed_song_fixture()
@@ -716,16 +718,17 @@ def test_opt_in_config_parity_and_pipeline_sidecar_wiring(
     monkeypatch.setattr(pipe_mod, "run_alignment", _fake_run_alignment)
     monkeypatch.setattr("deepcuts.evals.find_uncovered_vocal_windows", lambda *a, **k: [])
 
-    # Default False -> does NOT run lattice or create official_provenance.json
+    # Opt-out False -> does NOT run lattice or create official_provenance.json
     cfg_off = Config(library=tmp_path)
+    cfg_off.align.use_mixed_performance_lattice = False
     aln_off = Pipeline(cfg_off).align(sd, lyrics, stems)
     assert not (sd.root / "official_provenance.json").exists()
     assert "+mixed_performance_lattice" not in aln_off.aligner
     assert len(aln_off.lines) == len(official_lines)
 
-    # Opt-in True -> resolves lattice, records official_provenance.json, merges Stream-0 + Stream-1 cleanly
+    # Default True -> resolves lattice, records official_provenance.json, merges Stream-0 + Stream-1 cleanly
     cfg_on = Config(library=tmp_path)
-    cfg_on.align.use_mixed_performance_lattice = True
+    assert cfg_on.align.use_mixed_performance_lattice is True
     aln_on = Pipeline(cfg_on, force=("align",), cohere_runner=_StubCohereRunner()).align(
         sd, lyrics, stems
     )
@@ -758,10 +761,11 @@ def test_blind_freeze_challenger_arm_registration_and_helper() -> None:
         sys.path.insert(0, str(repo_root / "scripts"))
     import freeze_unseen_artist_track as fz
 
-    # Production frontier stays p101_mbr_lattice while mixed_performance_lattice is registered for Batch #21+
-    assert fz.FRONTIER_PROSPECTIVE_ARM == "p101_mbr_lattice"
+    # Promoted frontier arm is mixed_performance_lattice while DEFAULT_EXPORT_STUDIO_ARM stays backward-compat
+    assert fz.FRONTIER_PROSPECTIVE_ARM == "mixed_performance_lattice"
     assert fz.DEFAULT_EXPORT_STUDIO_ARM == "p621c_surgical_alt_proposals"
     assert "mixed_performance_lattice" in fz.OPTIONAL_MIXED_PERFORMANCE_LATTICE_ARM_NAMES
+    assert fz.resolve_export_studio_arm("frontier") == "mixed_performance_lattice"
     assert fz.resolve_export_studio_arm("mixed_performance_lattice") == "mixed_performance_lattice"
 
     official_lines, v_prof, l_prof, b_prof, asr_chunks, dur_s = _build_mixed_song_fixture()
@@ -779,6 +783,59 @@ def test_blind_freeze_challenger_arm_registration_and_helper() -> None:
     assert len(str(prov["mixed_performance_lattice_code_sha256"])) == 64
     assert tel["mixed_performance_lattice_resolved_lines"] == len(sealed_lines)
     assert sidecar["uncovered_lexical_line_count"] == 1
+
+    # Also verify 0-mutation fine Phase 10.5 timestamp transfer + Stream-1 chronological interleaving:
+    clean_official = [
+        Line(
+            words=[
+                Word(text="Hold"),
+                Word(text="the"),
+                Word(text="line"),
+                Word(text="(stay"),
+                Word(text="right"),
+                Word(text="here)"),
+            ],
+            anchor=1.0,
+        ),
+    ]
+    fine_p105 = [
+        Line(
+            words=[
+                Word(text="Hold", start=1.123, end=1.456, confidence=0.95, provenance="phase105"),
+                Word(text="the", start=1.456, end=1.789, confidence=0.94, provenance="phase105"),
+                Word(text="line", start=1.789, end=2.345, confidence=0.96, provenance="phase105"),
+                Word(text="(stay", start=3.100, end=3.400, confidence=0.80, acoustic_lane=1),
+                Word(text="right", start=3.400, end=3.700, confidence=0.80, acoustic_lane=1),
+                Word(text="here)", start=3.700, end=4.200, confidence=0.80, acoustic_lane=1),
+            ]
+        )
+    ]
+    clean_asr = [
+        {"text": "Hold", "start": 1.12, "end": 1.45},
+        {"text": "the", "start": 1.46, "end": 1.78},
+        {"text": "line", "start": 1.79, "end": 2.34},
+    ]
+    arms_tr, prov_tr, tel_tr, _ = fz._load_and_run_optional_mixed_performance_lattice_arm(
+        official_lines=clean_official,
+        vocals_prof=v_prof,
+        lead_prof=l_prof,
+        backing_prof=b_prof,
+        asr_doc={"chunks": clean_asr},
+        p105_lines=fine_p105,
+    )
+    assert (
+        prov_tr["mixed_performance_lattice_timing_source"] == "p105_zero_encoder_damping_transfer"
+    )
+    assert tel_tr["mixed_performance_lattice_timing_source"] == "p105_zero_encoder_damping_transfer"
+    tr_lines = [Line.model_validate(x) for x in arms_tr["mixed_performance_lattice"]]
+    tr_s0 = [ln for ln in tr_lines if ln.role == "lead"]
+    assert len(tr_s0) == 1
+    assert [(w.start, w.end, w.role, w.acoustic_lane) for w in tr_s0[0].words] == [
+        (1.123, 1.456, "lead", 0),
+        (1.456, 1.789, "lead", 0),
+        (1.789, 2.345, "lead", 0),
+    ]
+    assert _count_explicit_lane_finite_overlaps(tr_lines) == (0, 0)
 
 
 def test_cross_card_parenthetical_interleaving_and_single_quote_contraction_invariance() -> None:

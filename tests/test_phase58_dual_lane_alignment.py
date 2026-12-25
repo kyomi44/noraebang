@@ -256,6 +256,8 @@ def test_pipeline_align_with_use_dual_lane_alignment_and_gutted_lead_abstention(
 
     cfg = Config()
     cfg.align.use_dual_lane_alignment = True
+    cfg.align.use_phase105_zero_encoder_damping = False
+    cfg.align.use_mixed_performance_lattice = False
     pipe = Pipeline(cfg, force=["align"])
     aln = pipe.align(song, lyrics, stems)
     assert "+dual_lane_v1" in aln.aligner

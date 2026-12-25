@@ -26,6 +26,77 @@ from deepcuts.workspace import SongDir, fingerprint
 
 STAGES = ("ingest", "lyrics", "separate", "align", "singers", "diarize", "render")
 
+_CONFLICTING_TIMING_REFINER_OR_LATTICE_FLAGS: tuple[str, ...] = (
+    "use_phase91_learned_refiner",
+    "use_phase92_learned_refiner",
+    "use_phase93_sequence_selector",
+    "use_phase94_seam_selector",
+    "use_phase95_endpoint_chooser",
+    "use_phase96_acoustic_stem_chooser",
+    "use_phase97_joint_span_seam_viterbi",
+    "use_phase98_clean_evidence_viterbi",
+    "use_phase99_connected_phrase_optimizer",
+    "use_phase101_mbr_lattice",
+    "use_phase103_dedup_max_marginal",
+    "use_phase104_lineage_coherence",
+)
+
+_ISOLATED_LEGACY_POST_STAGE_FLAGS: frozenset[str] = frozenset(
+    {
+        "use_phrase_repair",
+        "use_dual_lane_alignment",
+        "use_phase59_recipe",
+        "use_phase621a_intraphrase_onsets",
+        "use_phase621b_sustained_releases",
+        "use_phase621c_intraphrase_alt_queue",
+        "use_phase622_early_onset_and_seam_fusion",
+        "use_phase72a_guarded_phrase_alts",
+        "use_phase72b_raw_vocal_choir_rescue",
+        "use_phase82a_corroborated_seam_snap",
+        "use_phase82b_phoneme_melisma_releases",
+        "use_all_line_sustained_release_repair",
+        "use_ungated_solo_rescue",
+        "use_phase59_opening_repair",
+    }
+)
+
+
+def _is_phase105_explicitly_set(acfg: Any) -> bool:
+    fields_set = set(getattr(acfg, "model_fields_set", set()) or set())
+    all_fields = set(getattr(type(acfg), "model_fields", {}).keys())
+    return ("use_phase105_zero_encoder_damping" in fields_set) and (
+        not all_fields or fields_set != all_fields
+    )
+
+
+def _effective_use_phase105(acfg: Any) -> bool:
+    """Resolve whether Phase 10.5 is active on `acfg`.
+
+    `use_phase105_zero_encoder_damping` is `True` by default on `AlignConfig`. When a caller
+    explicitly enables an earlier historical refiner/lattice flag (`91..104`) or an isolated
+    pre-6.2.1 stage flag without explicitly requesting `use_phase105_zero_encoder_damping=True`,
+    default `105` yields cleanly; when BOTH are explicitly set, `True` is preserved so the
+    mutual-exclusion guard fails closed with `DeepcutsError`.
+    """
+    if not bool(getattr(acfg, "use_phase105_zero_encoder_damping", False)):
+        return False
+    if _is_phase105_explicitly_set(acfg):
+        return True
+    if any(bool(getattr(acfg, fn, False)) for fn in _CONFLICTING_TIMING_REFINER_OR_LATTICE_FLAGS):
+        return False
+    fields_set = set(getattr(acfg, "model_fields_set", set()) or set())
+    all_fields = set(getattr(type(acfg), "model_fields", {}).keys())
+    has_isolated_legacy = (
+        (not all_fields or fields_set != all_fields)
+        and bool(fields_set & _ISOLATED_LEGACY_POST_STAGE_FLAGS)
+        and not bool(getattr(acfg, "use_phase621_production_recipe", False))
+        and any(
+            bool(getattr(acfg, fn, False))
+            for fn in (fields_set & _ISOLATED_LEGACY_POST_STAGE_FLAGS)
+        )
+    )
+    return not has_isolated_legacy
+
 
 @dataclass
 class MakeResult:
@@ -433,7 +504,7 @@ class Pipeline:
                 params["phase104_lineage_coherence_code_sha256"] = (
                     compute_phase104_lineage_coherence_code_sha256()
                 )
-            if acfg_fp.use_phase105_zero_encoder_damping:
+            if _effective_use_phase105(acfg_fp):
                 rp105 = Path(acfg_fp.phase105_zero_encoder_damping_model)
                 fp_inputs.append(rp105 if rp105.is_absolute() else (repo_root_fp / rp105))
                 from deepcuts.phase105_zero_encoder_damping import (
@@ -545,30 +616,8 @@ class Pipeline:
             else:
                 anc_aln = cold_aln.model_copy(deep=True)
 
-            needs_post_recipe = bool(
-                self.cfg.align.use_phase59_recipe
-                or self.cfg.align.use_phase621_production_recipe
-                or self.cfg.align.use_phase622_early_onset_and_seam_fusion
-                or self.cfg.align.use_phase72a_guarded_phrase_alts
-                or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
-                or self.cfg.align.use_phase82a_corroborated_seam_snap
-                or self.cfg.align.use_phase82b_phoneme_melisma_releases
-                or self.cfg.align.use_phase91_learned_refiner
-                or self.cfg.align.use_phase92_learned_refiner
-                or self.cfg.align.use_phase93_sequence_selector
-                or self.cfg.align.use_phase94_seam_selector
-                or self.cfg.align.use_phase95_endpoint_chooser
-                or self.cfg.align.use_phase96_acoustic_stem_chooser
-                or self.cfg.align.use_phase97_joint_span_seam_viterbi
-                or self.cfg.align.use_phase98_clean_evidence_viterbi
-                or self.cfg.align.use_phase99_connected_phrase_optimizer
-                or self.cfg.align.use_phase101_mbr_lattice
-                or self.cfg.align.use_phase103_dedup_max_marginal
-                or self.cfg.align.use_phase104_lineage_coherence
-                or self.cfg.align.use_phase105_zero_encoder_damping
-                or self.cfg.align.use_all_line_sustained_release_repair
-                or self.cfg.align.use_ungated_solo_rescue
-                or self.cfg.align.use_phase59_opening_repair
+            needs_post_recipe = self._should_run_post_selector_recipe(
+                song, expected_line_count=len(cold_aln.lines)
             )
             ctc_flag = True if needs_post_recipe else None
             with self._step("Extracting 20ms SwiftF0 acoustic profile & 4.1A-D candidates"):
@@ -664,31 +713,7 @@ class Pipeline:
                 )
                 snapshot_path.write_text(snap.model_dump_json(indent=2) + "\n", encoding="utf-8")
             repair_note = ""
-            if (
-                self.cfg.align.use_phase59_recipe
-                or self.cfg.align.use_phase621_production_recipe
-                or self.cfg.align.use_phase622_early_onset_and_seam_fusion
-                or self.cfg.align.use_phase72a_guarded_phrase_alts
-                or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
-                or self.cfg.align.use_phase82a_corroborated_seam_snap
-                or self.cfg.align.use_phase82b_phoneme_melisma_releases
-                or self.cfg.align.use_phase91_learned_refiner
-                or self.cfg.align.use_phase92_learned_refiner
-                or self.cfg.align.use_phase93_sequence_selector
-                or self.cfg.align.use_phase94_seam_selector
-                or self.cfg.align.use_phase95_endpoint_chooser
-                or self.cfg.align.use_phase96_acoustic_stem_chooser
-                or self.cfg.align.use_phase97_joint_span_seam_viterbi
-                or self.cfg.align.use_phase98_clean_evidence_viterbi
-                or self.cfg.align.use_phase99_connected_phrase_optimizer
-                or self.cfg.align.use_phase101_mbr_lattice
-                or self.cfg.align.use_phase103_dedup_max_marginal
-                or self.cfg.align.use_phase104_lineage_coherence
-                or self.cfg.align.use_phase105_zero_encoder_damping
-                or self.cfg.align.use_all_line_sustained_release_repair
-                or self.cfg.align.use_ungated_solo_rescue
-                or self.cfg.align.use_phase59_opening_repair
-            ):
+            if needs_post_recipe:
                 aln, repair_note = self._apply_canonical_phase59_recipe(song, stems, aln, prof=prof)
             else:
                 if self.cfg.align.use_phrase_repair:
@@ -710,31 +735,7 @@ class Pipeline:
         with self._step(f"Aligning lyrics to {stem.name} ({self.cfg.align.aligner})"):
             aln = run_alignment(meta, lyrics, stems, self.cfg)
         repair_note = ""
-        if (
-            self.cfg.align.use_phase59_recipe
-            or self.cfg.align.use_phase621_production_recipe
-            or self.cfg.align.use_phase622_early_onset_and_seam_fusion
-            or self.cfg.align.use_phase72a_guarded_phrase_alts
-            or self.cfg.align.use_phase72b_raw_vocal_choir_rescue
-            or self.cfg.align.use_phase82a_corroborated_seam_snap
-            or self.cfg.align.use_phase82b_phoneme_melisma_releases
-            or self.cfg.align.use_phase91_learned_refiner
-            or self.cfg.align.use_phase92_learned_refiner
-            or self.cfg.align.use_phase93_sequence_selector
-            or self.cfg.align.use_phase94_seam_selector
-            or self.cfg.align.use_phase95_endpoint_chooser
-            or self.cfg.align.use_phase96_acoustic_stem_chooser
-            or self.cfg.align.use_phase97_joint_span_seam_viterbi
-            or self.cfg.align.use_phase98_clean_evidence_viterbi
-            or self.cfg.align.use_phase99_connected_phrase_optimizer
-            or self.cfg.align.use_phase101_mbr_lattice
-            or self.cfg.align.use_phase103_dedup_max_marginal
-            or self.cfg.align.use_phase104_lineage_coherence
-            or self.cfg.align.use_phase105_zero_encoder_damping
-            or self.cfg.align.use_all_line_sustained_release_repair
-            or self.cfg.align.use_ungated_solo_rescue
-            or self.cfg.align.use_phase59_opening_repair
-        ):
+        if self._should_run_post_selector_recipe(song, expected_line_count=len(aln.lines)):
             aln, repair_note = self._apply_canonical_phase59_recipe(song, stems, aln, prof=None)
         else:
             if self.cfg.align.use_phrase_repair:
@@ -755,6 +756,68 @@ class Pipeline:
         if self.cfg.singer_attribution.enabled:
             self.attribute_singers(song, stems, aln)
         return aln
+
+    def _should_run_post_selector_recipe(
+        self,
+        song: SongDir,
+        *,
+        expected_line_count: int,
+    ) -> bool:
+        """Determine whether `Pipeline.align` should dispatch `_apply_canonical_phase59_recipe`.
+
+        Explicit post-selector flags always dispatch (and fail closed if Cohere Nano inputs are
+        unavailable). When `use_phase105_zero_encoder_damping=True` is active solely via default
+        `Config()`, dispatch occurs whenever a full Cohere runner (`run_forced_windows`) or a
+        populated `cohere_nano_cache.json` is present, while local/offline/mock runs without
+        Cohere Nano gracefully keep base/selector timings without crashing.
+        """
+        import json
+
+        acfg = self.cfg.align
+        eff_p105 = _effective_use_phase105(acfg)
+        explicit_other = bool(
+            acfg.use_phase59_recipe
+            or acfg.use_phase621_production_recipe
+            or acfg.use_phase622_early_onset_and_seam_fusion
+            or acfg.use_phase72a_guarded_phrase_alts
+            or acfg.use_phase72b_raw_vocal_choir_rescue
+            or acfg.use_phase82a_corroborated_seam_snap
+            or acfg.use_phase82b_phoneme_melisma_releases
+            or acfg.use_phase91_learned_refiner
+            or acfg.use_phase92_learned_refiner
+            or acfg.use_phase93_sequence_selector
+            or acfg.use_phase94_seam_selector
+            or acfg.use_phase95_endpoint_chooser
+            or acfg.use_phase96_acoustic_stem_chooser
+            or acfg.use_phase97_joint_span_seam_viterbi
+            or acfg.use_phase98_clean_evidence_viterbi
+            or acfg.use_phase99_connected_phrase_optimizer
+            or acfg.use_phase101_mbr_lattice
+            or acfg.use_phase103_dedup_max_marginal
+            or acfg.use_phase104_lineage_coherence
+            or acfg.use_all_line_sustained_release_repair
+            or acfg.use_ungated_solo_rescue
+            or acfg.use_phase59_opening_repair
+        )
+        if explicit_other or (eff_p105 and _is_phase105_explicitly_set(acfg)):
+            return True
+        if not eff_p105:
+            return False
+        if self.cohere_runner is not None:
+            return bool(callable(getattr(self.cohere_runner, "run_forced_windows", None)))
+        cache_path = song.root / "cohere_nano_cache.json"
+        if not cache_path.is_file():
+            return False
+        try:
+            raw_c = json.loads(cache_path.read_text(encoding="utf-8"))
+            fs_doc = raw_c.get("full_song") if isinstance(raw_c, dict) else None
+            b_doc = fs_doc.get("cohere_boundary_10ms") if isinstance(fs_doc, dict) else None
+            b_lines = b_doc.get("lines") if isinstance(b_doc, dict) else None
+            return isinstance(b_lines, list) and (
+                expected_line_count == 0 or len(b_lines) == expected_line_count
+            )
+        except Exception:
+            return False
 
     def _resolve_optional_mixed_performance_lattice(
         self,
@@ -779,36 +842,39 @@ class Pipeline:
         from deepcuts.phrase_repair import compute_cohere_cache_binding_key
 
         acfg = self.cfg.align
-        vocals_prof = (
-            extract_label_free_acoustic_profile(
-                song.root,
-                stem_name=stem.name,
-                use_f0=acfg.use_f0,
-                use_ctc_posteriors=True,
-            )
-            if stem.exists()
-            else None
-        )
-        lead_prof = (
-            extract_label_free_acoustic_profile(
-                song.root,
-                stem_name="lead.wav",
-                use_f0=acfg.use_f0,
-                use_ctc_posteriors=False,
-            )
-            if (stems.lead and stems.lead.exists())
-            else None
-        )
-        backing_prof = (
-            extract_label_free_acoustic_profile(
-                song.root,
-                stem_name="backing.wav",
-                use_f0=False,
-                use_ctc_posteriors=True,
-            )
-            if (stems.backing and stems.backing.exists())
-            else None
-        )
+        vocals_prof = None
+        if stem.exists():
+            try:
+                vocals_prof = extract_label_free_acoustic_profile(
+                    song.root,
+                    stem_name=stem.name,
+                    use_f0=acfg.use_f0,
+                    use_ctc_posteriors=True,
+                )
+            except Exception:
+                vocals_prof = None
+        lead_prof = None
+        if stems.lead and stems.lead.exists():
+            try:
+                lead_prof = extract_label_free_acoustic_profile(
+                    song.root,
+                    stem_name="lead.wav",
+                    use_f0=acfg.use_f0,
+                    use_ctc_posteriors=False,
+                )
+            except Exception:
+                lead_prof = None
+        backing_prof = None
+        if stems.backing and stems.backing.exists():
+            try:
+                backing_prof = extract_label_free_acoustic_profile(
+                    song.root,
+                    stem_name="backing.wav",
+                    use_f0=False,
+                    use_ctc_posteriors=True,
+                )
+            except Exception:
+                backing_prof = None
 
         asr_doc: dict[str, object] | None = None
         if stem.exists():
@@ -942,11 +1008,38 @@ class Pipeline:
         )
         dur_total = max(1.0, max_end)
 
+        s0_inputs = [ln for ln in aln.lines if ln.role != "backing" and ln.words]
         s0_clean = (
-            _sanitize_explicit_lane_lines(aln.lines, lane=0, role="lead", dur_total=dur_total)
-            if any(ln.role != "backing" for ln in aln.lines)
+            _sanitize_explicit_lane_lines(s0_inputs, lane=0, role="lead", dur_total=dur_total)
+            if s0_inputs
             else []
         )
+        if len(s0_clean) == len(s0_inputs):
+            restored_s0: list[Line] = []
+            for orig_ln, clean_ln in zip(s0_inputs, s0_clean, strict=True):
+                if (
+                    orig_ln.review_alt_words is not None
+                    and len(orig_ln.review_alt_words) == len(clean_ln.words)
+                    and [w.text for w in orig_ln.words] == [w.text for w in clean_ln.words]
+                ):
+                    tagged_alts = [
+                        aw.model_copy(update={"role": "lead", "acoustic_lane": 0})
+                        for aw in orig_ln.review_alt_words
+                    ]
+                    clean_ln = clean_ln.model_copy(update={"review_alt_words": tagged_alts})
+                elif clean_ln.review_alt_words is None and clean_ln.review_reason in (
+                    "NANO PHRASE ALT",
+                    "INTRA-PHRASE ALT",
+                ):
+                    clean_ln = clean_ln.model_copy(
+                        update={
+                            "review_uncertain": False,
+                            "review_reason": None,
+                            "review_disagreement_ms": None,
+                        }
+                    )
+                restored_s0.append(clean_ln)
+            s0_clean = restored_s0
         s1_clean = _sanitize_explicit_lane_lines(
             mpl_res.stream1_lines,
             lane=1,
@@ -1607,7 +1700,8 @@ class Pipeline:
                 return _run_needed_windows(sel_specs)
             return _verified_cached_windows_for_specs(sel_specs)
 
-        full_621 = bool(acfg.use_phase621_production_recipe)
+        eff_p105 = _effective_use_phase105(acfg)
+        full_621 = bool(acfg.use_phase621_production_recipe or eff_p105)
         full_59 = bool(acfg.use_phase59_recipe or full_621)
         res = run_canonical_phase59_post_selector_recipe(
             aln.lines,
@@ -1695,7 +1789,7 @@ class Pipeline:
             or acfg.use_phase101_mbr_lattice
             or acfg.use_phase103_dedup_max_marginal
             or acfg.use_phase104_lineage_coherence
-            or acfg.use_phase105_zero_encoder_damping
+            or eff_p105
         )
         eff_72b = bool(
             acfg.use_phase72b_raw_vocal_choir_rescue
@@ -1708,7 +1802,7 @@ class Pipeline:
             or acfg.use_phase101_mbr_lattice
             or acfg.use_phase103_dedup_max_marginal
             or acfg.use_phase104_lineage_coherence
-            or acfg.use_phase105_zero_encoder_damping
+            or eff_p105
         )
         if eff_72a or eff_72b:
             from deepcuts.evals import _is_lead_globally_gutted
@@ -1800,7 +1894,7 @@ class Pipeline:
                 acfg.use_phase101_mbr_lattice,
                 acfg.use_phase103_dedup_max_marginal,
                 acfg.use_phase104_lineage_coherence,
-                acfg.use_phase105_zero_encoder_damping,
+                eff_p105,
             )
         )
         if n_endpoint_flags > 0 and (
@@ -1838,7 +1932,7 @@ class Pipeline:
             or acfg.use_phase101_mbr_lattice
             or acfg.use_phase103_dedup_max_marginal
             or acfg.use_phase104_lineage_coherence
-            or acfg.use_phase105_zero_encoder_damping
+            or eff_p105
         )
         eff_82b = bool(
             acfg.use_phase82b_phoneme_melisma_releases
@@ -1850,7 +1944,7 @@ class Pipeline:
             or acfg.use_phase101_mbr_lattice
             or acfg.use_phase103_dedup_max_marginal
             or acfg.use_phase104_lineage_coherence
-            or acfg.use_phase105_zero_encoder_damping
+            or eff_p105
         )
         if eff_82a or eff_82b:
             from deepcuts.phase82_micro_seams import run_phase82_micro_seam_refinement
@@ -2204,7 +2298,7 @@ class Pipeline:
             or bool(acfg.use_phase101_mbr_lattice)
             or bool(acfg.use_phase103_dedup_max_marginal)
             or bool(acfg.use_phase104_lineage_coherence)
-            or bool(acfg.use_phase105_zero_encoder_damping)
+            or eff_p105
         ):
             enabled_lattice_flags = [
                 flag_name
@@ -2222,7 +2316,7 @@ class Pipeline:
                     ("use_phase104_lineage_coherence", bool(acfg.use_phase104_lineage_coherence)),
                     (
                         "use_phase105_zero_encoder_damping",
-                        bool(acfg.use_phase105_zero_encoder_damping),
+                        eff_p105,
                     ),
                 )
                 if is_on
@@ -2464,7 +2558,7 @@ class Pipeline:
                 )
                 final_lines = p104_res.lines
                 p91_tag = "+phase104_anchorfree_lineage_coherence"
-            elif bool(acfg.use_phase105_zero_encoder_damping):
+            elif eff_p105:
                 from deepcuts.phase105_zero_encoder_damping import (
                     FrozenPhase105ZeroEncoderDampingBundle,
                     run_canonical_phase105_zero_encoder_damping,

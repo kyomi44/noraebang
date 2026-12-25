@@ -757,6 +757,7 @@ def prepare_unseen_song_ear_verify(
             song.root / "alignment.oneshot_snapshot.json",
             song.root / "alignment.review_draft_snapshot.json",
             song.root / "cohere_nano_cache.json",
+            song.root / "official_provenance.json",
             song.alignment_path,
         ):
             if sealed_p.is_file():

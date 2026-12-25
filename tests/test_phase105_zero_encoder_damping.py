@@ -621,13 +621,14 @@ def test_frozen_phase105_bundle_ledger_pipeline_and_blind_freeze_integration(
     assert bundle_path.is_file(), f"Missing frozen Phase 10.5 bundle: {bundle_path}"
     assert ledger_path.is_file(), f"Missing Phase 10.5 ledger: {ledger_path}"
 
-    # 1. Production default Config & Frontier Prospective Arm remain unchanged (`6.2.1A` & `p101_mbr_lattice`)
+    # 1. Promoted default Config (`Phase 10.5` + `Mixed Performance Lattice`) & Frontier Prospective Arm
     cfg = Config()
     assert cfg.align.use_phase101_mbr_lattice is False
     assert cfg.align.use_phase103_dedup_max_marginal is False
     assert cfg.align.use_phase104_lineage_coherence is False
-    assert cfg.align.use_phase105_zero_encoder_damping is False
-    assert fz.FRONTIER_PROSPECTIVE_ARM == "p101_mbr_lattice"
+    assert cfg.align.use_phase105_zero_encoder_damping is True
+    assert cfg.align.use_mixed_performance_lattice is True
+    assert fz.FRONTIER_PROSPECTIVE_ARM == "mixed_performance_lattice"
     assert fz.resolve_export_studio_arm("p105_zero_encoder_damping") == "p105_zero_encoder_damping"
     assert (
         fz.resolve_export_studio_arm("anchor_free_p105_zero_encoder_damping")
@@ -666,7 +667,7 @@ def test_frozen_phase105_bundle_ledger_pipeline_and_blind_freeze_integration(
     )
     captured = capsys.readouterr()
 
-    assert fdoc["frontier_prospective_arm"] == "p101_mbr_lattice"
+    assert fdoc["frontier_prospective_arm"] == "mixed_performance_lattice"
     assert fdoc["exported_studio_arm"] == "p105_zero_encoder_damping"
     assert "p105_zero_encoder_damping" in fdoc["frozen_arms"]
     assert "anchor_free_p105_zero_encoder_damping" in fdoc["frozen_arms"]
@@ -710,6 +711,7 @@ def test_frozen_phase105_bundle_ledger_pipeline_and_blind_freeze_integration(
     cfg_p105.align.use_selector = True
     cfg_p105.align.use_phase621_production_recipe = True
     cfg_p105.align.use_phase105_zero_encoder_damping = True
+    cfg_p105.align.use_mixed_performance_lattice = False
     cfg_p105.align.reconcile_uncovered_lead_vocals = False
 
     lyr_f = sd_pipe.lyrics_file()

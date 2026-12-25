@@ -536,6 +536,8 @@ def test_pipeline_align_persists_write_once_oneshot_snapshot(
 
     cfg = Config()
     cfg.align.use_selector = True
+    cfg.align.use_phase105_zero_encoder_damping = False
+    cfg.align.use_mixed_performance_lattice = False
     pipe = Pipeline(cfg, force={"align"})
     aln1 = pipe.align(song, lyrics, stems)
     assert aln1.strategy == "two_stage_k_selector"

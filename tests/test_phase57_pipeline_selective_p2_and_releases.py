@@ -484,6 +484,8 @@ def test_p1_pipeline_align_and_studio_room_export_wire_phrase_repair_end_to_end(
     cfg = Config()
     cfg.align.use_phrase_repair = True
     cfg.align.phrase_repair_mode = "p1b_with_selective_p2"
+    cfg.align.use_phase105_zero_encoder_damping = False
+    cfg.align.use_mixed_performance_lattice = False
     cfg.align.use_f0 = False
     cfg.render.video = False
 

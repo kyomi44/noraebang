@@ -87,9 +87,9 @@ use_phase103_dedup_max_marginal = false
 phase103_dedup_max_marginal_model = "evals/models/phase103_dedup_max_marginal_frozen.json"
 use_phase104_lineage_coherence = false
 phase104_lineage_coherence_model = "evals/models/phase104_anchorfree_lineage_coherence_frozen.json"
-use_phase105_zero_encoder_damping = false
+use_phase105_zero_encoder_damping = true
 phase105_zero_encoder_damping_model = "evals/models/phase105_zero_encoder_damping_frozen.json"
-use_mixed_performance_lattice = false
+use_mixed_performance_lattice = true
 
 [diarize]
 enabled = false

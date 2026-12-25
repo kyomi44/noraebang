@@ -651,12 +651,14 @@ def test_frozen_phase104_bundle_ledger_and_blind_freeze_integration(
     assert bundle_path.is_file(), f"Missing frozen Phase 10.4 bundle: {bundle_path}"
     assert ledger_path.is_file(), f"Missing Phase 10.4 ledger: {ledger_path}"
 
-    # 1. Production default Config & Frontier Prospective Arm remain unchanged (`6.2.1A` & `p101_mbr_lattice`)
+    # 1. Historical 10.1/10.3/10.4 stay opt-in False while promoted Phase 10.5 + Mixed Performance Lattice lead
     cfg = Config()
     assert cfg.align.use_phase101_mbr_lattice is False
     assert cfg.align.use_phase103_dedup_max_marginal is False
     assert cfg.align.use_phase104_lineage_coherence is False
-    assert fz.FRONTIER_PROSPECTIVE_ARM == "p101_mbr_lattice"
+    assert cfg.align.use_phase105_zero_encoder_damping is True
+    assert cfg.align.use_mixed_performance_lattice is True
+    assert fz.FRONTIER_PROSPECTIVE_ARM == "mixed_performance_lattice"
     assert (
         fz.resolve_export_studio_arm("p104_anchorfree_lineage_coherence")
         == "p104_anchorfree_lineage_coherence"
@@ -687,7 +689,7 @@ def test_frozen_phase104_bundle_ledger_and_blind_freeze_integration(
     )
     captured = capsys.readouterr()
 
-    assert fdoc["frontier_prospective_arm"] == "p101_mbr_lattice"
+    assert fdoc["frontier_prospective_arm"] == "mixed_performance_lattice"
     assert fdoc["exported_studio_arm"] == "p104_anchorfree_lineage_coherence"
     assert "p104_anchorfree_lineage_coherence" in fdoc["frozen_arms"]
     assert "anchor_free_p104_anchorfree_lineage_coherence" in fdoc["frozen_arms"]
@@ -732,6 +734,8 @@ def test_frozen_phase104_bundle_ledger_and_blind_freeze_integration(
     cfg_p104.align.use_phase82a_corroborated_seam_snap = True
     cfg_p104.align.use_phase82b_phoneme_melisma_releases = True
     cfg_p104.align.use_phase104_lineage_coherence = True
+    cfg_p104.align.use_phase105_zero_encoder_damping = False
+    cfg_p104.align.use_mixed_performance_lattice = False
     cfg_p104.align.reconcile_uncovered_lead_vocals = False
 
     lyr_f = sd_pipe.lyrics_file()

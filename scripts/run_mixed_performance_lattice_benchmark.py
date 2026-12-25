@@ -671,14 +671,17 @@ def render_markdown_readme(ledger: dict[str, Any]) -> str:
     )
     md.append(f"- **Ledger Payload SHA-256:** `{ledger['ledger_payload_sha256']}`")
     md.append(
-        "- **Opt-In Production Safety:** `AlignConfig.use_mixed_performance_lattice = False` by default "
-        '(mirrored in `deepcuts.example.toml`), leaving `6.2.1A` production control, `FRONTIER_PROSPECTIVE_ARM = "p101_mbr_lattice"`, '
-        "and all fixed-transcript timing benchmarks (`Phase 10.1..10.5`) 100% unchanged."
+        "- **Promoted Active Default Formula:** `AlignConfig.use_mixed_performance_lattice = True` and "
+        "`AlignConfig.use_phase105_zero_encoder_damping = True` by default (mirrored in `deepcuts.example.toml`), "
+        'with `FRONTIER_PROSPECTIVE_ARM = "mixed_performance_lattice"` promoted after prospective Batch `#21+` '
+        "ear-check on *Alvvays — Bored in Bristol* while keeping all historical fixed-transcript timing arms "
+        "(`6.2.1A`, `Phase 10.1..10.5`) sealed in `frozen_arms`."
     )
     md.append(
-        "- **Prospective Batch `#21+` Registration:** Sealed automatically as opt-in challenger arm "
-        '`"mixed_performance_lattice"` inside `scripts/freeze_unseen_artist_track.py`, with non-rendered '
-        "`official_provenance.json` sidecar persistence in both `Pipeline.align` and blind-freeze Studio export."
+        "- **Prospective Batch `#21+` Frontier Export:** Exported by default via `--export-arm frontier` in "
+        "`scripts/prepare_unseen_song_ear_verify.py` and `scripts/freeze_unseen_artist_track.py` with fine "
+        "`Phase 10.5` word-level timing, complete `(role, acoustic_lane)` (`0` vs `1`) stem-routing response map, "
+        "and non-rendered `official_provenance.json` sidecar persistence."
     )
     md.append(
         f"- **`LOAO-13` Zero-Leakage Protocol:** `{loao['artist_fold_count']}` canonical `Int-17` artist folds + "

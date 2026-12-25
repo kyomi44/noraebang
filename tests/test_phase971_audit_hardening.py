@@ -333,6 +333,8 @@ def test_same_path_new_calibration_must_invalidate_cached_alignment(tmp_path: Pa
     cfg.align.use_phase72a_guarded_phrase_alts = True
     cfg.align.use_phase72b_raw_vocal_choir_rescue = True
     cfg.align.use_phase97_joint_span_seam_viterbi = True
+    cfg.align.use_phase105_zero_encoder_damping = False
+    cfg.align.use_mixed_performance_lattice = False
     cfg.align.use_f0 = True
     cfg.singer_attribution.enabled = False
     original, _ = p97.FrozenJointSpanSeamBundle.load(

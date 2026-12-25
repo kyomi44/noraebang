@@ -459,6 +459,8 @@ def test_radiation_p10_room_roundtrip_and_canonical_order_invariants(tmp_path: P
         )
         cfg59 = Config()
         cfg59.align.use_phase59_recipe = True
+        cfg59.align.use_phase105_zero_encoder_damping = False
+        cfg59.align.use_mixed_performance_lattice = False
         pipe = Pipeline(cfg59)
         pipe_aln, _note = pipe._apply_canonical_phase59_recipe(
             tmp_song,

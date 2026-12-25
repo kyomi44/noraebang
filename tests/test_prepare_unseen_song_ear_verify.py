@@ -312,7 +312,13 @@ def test_freeze_backward_compat_seals_p101_arms_and_validates_export_arm_pre_gpu
     )
     assert freeze_def_p.is_file()
     assert fdoc["exported_studio_arm"] == "p621c_surgical_alt_proposals"
-    assert fdoc["frontier_prospective_arm"] == fz.FRONTIER_PROSPECTIVE_ARM == "p101_mbr_lattice"
+    assert (
+        fdoc["frontier_prospective_arm"]
+        == fz.FRONTIER_PROSPECTIVE_ARM
+        == "mixed_performance_lattice"
+    )
+    assert "mixed_performance_lattice" in fdoc["frozen_arms"]
+    assert "p105_zero_encoder_damping" in fdoc["frozen_arms"]
     assert "p101_mbr_lattice" in fdoc["frozen_arms"]
     assert "anchor_free_p101_mbr_lattice" in fdoc["frozen_arms"]
     assert len(fdoc["frozen_arms"]["p101_mbr_lattice"]) == 2
@@ -433,15 +439,20 @@ def test_trap_b3_export_frontier_clears_moved_curves_converged_badges_and_recomp
     )
     captured = capsys.readouterr()
 
-    assert fdoc["exported_studio_arm"] == "p101_mbr_lattice"
+    assert fdoc["exported_studio_arm"] == "mixed_performance_lattice"
     aln_front = sd_front.load_alignment()
-    assert aln_front.aligner.endswith("+exported_p101_mbr_lattice")
+    assert aln_front.aligner.endswith("+exported_mixed_performance_lattice")
+    assert (sd_front.root / "official_provenance.json").is_file()
 
     draft_doc = json.loads(
         (sd_front.root / "alignment.review_draft_snapshot.json").read_text(encoding="utf-8")
     )
-    assert draft_doc["exported_arm"] == "p101_mbr_lattice"
-    assert draft_doc["aligner"].endswith("+exported_p101_mbr_lattice")
+    assert draft_doc["exported_arm"] == "mixed_performance_lattice"
+    assert draft_doc["aligner"].endswith("+exported_mixed_performance_lattice")
+    assert all(
+        ln.role == "lead" and all(w.role == "lead" and w.acoustic_lane == 0 for w in ln.words)
+        for ln in aln_front.lines
+    )
 
     # Verify `p621c` had L2 late at ~7.20s (leaving a >=2.3s uncovered vocal span over 4.7..7.2s),
     # whereas exported `p101_mbr_lattice` promoted L2 to ~6.00s, cleared stale L2 W0 curve, cleared
@@ -549,7 +560,7 @@ def test_prepare_unseen_song_end_to_end_single_file_routing_reconciler_and_prefl
     assert stdout_doc == summary
     assert _collect_floats(stdout_doc) == []
     assert stdout_doc["status"] == "READY_FOR_EAR_VERIFICATION"
-    assert stdout_doc["exported_studio_arm"] == "p101_mbr_lattice"
+    assert stdout_doc["exported_studio_arm"] == "mixed_performance_lattice"
     assert stdout_doc["stem_routing_applied"] is True
     assert stdout_doc["raw_stem_shas_preserved"] is True
     assert sep_calls["count"] == 1
@@ -591,7 +602,8 @@ def test_prepare_unseen_song_end_to_end_single_file_routing_reconciler_and_prefl
     assert rec_path.is_file()
     rec_doc = json.loads(rec_path.read_text(encoding="utf-8"))
     assert rec_doc["alignment_mutated"] is False
-    assert rec_doc["exported_studio_arm"] == "p101_mbr_lattice"
+    assert rec_doc["exported_studio_arm"] == "mixed_performance_lattice"
+    assert (song_root / "official_provenance.json").is_file()
 
     pf_path = song_root / "preflight_report.json"
     assert pf_path.is_file()
@@ -804,7 +816,7 @@ def test_prepare_soulseek_multitrack_folder_missing_lyrics_failfast_and_sealed_g
     )
     assert sep_calls["count"] == 1
     assert res["song"] == "Indie Group - Midnight Glass"
-    assert res["exported_studio_arm"] == "p101_mbr_lattice"
+    assert res["exported_studio_arm"] == "mixed_performance_lattice"
     assert Path(res["freeze_path"]).is_file()
 
 
@@ -1007,7 +1019,7 @@ def test_prepare_existing_song_dir_transcribe_mode_orders_separate_before_gemini
     )
     assert call_order == ["separate", "gemini_lyrics"]
     assert summary["status"] == "READY_FOR_EAR_VERIFICATION"
-    assert summary["exported_studio_arm"] == "p101_mbr_lattice"
+    assert summary["exported_studio_arm"] == "mixed_performance_lattice"
     assert _collect_floats(summary) == []
 
 
@@ -1399,6 +1411,8 @@ def test_fix_s3_pipeline_align_vs_freeze_p101_zero_timestamp_diff_when_59b_mutat
     cfg_p101.align.use_phase82a_corroborated_seam_snap = True
     cfg_p101.align.use_phase82b_phoneme_melisma_releases = True
     cfg_p101.align.use_phase101_mbr_lattice = True
+    cfg_p101.align.use_phase105_zero_encoder_damping = False
+    cfg_p101.align.use_mixed_performance_lattice = False
     cfg_p101.align.reconcile_uncovered_lead_vocals = False
 
     monkeypatch.setattr("deepcuts.pipeline.run_alignment", _opening_shift_qwen)
@@ -1421,9 +1435,28 @@ def test_fix_s3_pipeline_align_vs_freeze_p101_zero_timestamp_diff_when_59b_mutat
             max_diff_s = max(max_diff_s, ds, de)
     assert max_diff_s == 0.0
 
-    # Also assert Phase 10.3 experimental challenger is sealed (NOT frontier) and has 0.000000s
-    # runtime parity between `Pipeline(cfg_p103).align()` and `fdoc["frozen_arms"]["p103_dedup_max_marginal"]`!
-    assert fdoc["frontier_prospective_arm"] == "p101_mbr_lattice"
+    # Also assert Phase 10.3 experimental challenger is sealed alongside promoted mixed_performance_lattice
+    # frontier and has 0.000000s runtime parity between `Pipeline(cfg_p103).align()` and `frozen_arms["p103_dedup_max_marginal"]`!
+    assert fdoc["frontier_prospective_arm"] == "mixed_performance_lattice"
+    assert fdoc["exported_studio_arm"] == "mixed_performance_lattice"
+    assert (
+        fdoc["selector_provenance"]["mixed_performance_lattice_timing_source"]
+        == "p105_zero_encoder_damping_transfer"
+    )
+    assert fdoc["frozen_arms"]["mixed_performance_lattice"] == [
+        Line.model_validate(x)
+        .model_copy(
+            update={
+                "role": "lead",
+                "words": [
+                    w.model_copy(update={"role": "lead", "acoustic_lane": 0})
+                    for w in Line.model_validate(x).words
+                ],
+            }
+        )
+        .model_dump(exclude_none=True)
+        for x in fdoc["frozen_arms"]["p105_zero_encoder_damping"]
+    ]
     assert "p103_dedup_max_marginal" in fdoc["frozen_arms"]
     assert "anchor_free_p103_dedup_max_marginal" in fdoc["frozen_arms"]
     p103_gov = fdoc["selector_provenance"]["phase103_challenger_governance"]
@@ -1747,3 +1780,242 @@ def test_fix_s5_atomic_karaoke_ceiling_nan_guard_real_peaks_and_planted_timestam
     assert float(np.mean(vox_peaks[125:210])) >= 0.70
     # Instrumental loud in 0..5.0s (bins 0..90) and 10x quieter after 5.0s (bins 110..230)
     assert float(np.mean(inst_peaks[:90])) > float(np.mean(inst_peaks[110:230])) * 3.0
+
+
+def test_freeze_mutated_stream0_realigns_with_phase105_and_interleaves_stream1(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When `resolve_mixed_performance_lattice` mutates Stream-0 tokens (e.g. mondegreen fix + T6
+    uncovered line) alongside a `backing.wav`-timed Stream-1 callout, `freeze_unseen_song` runs
+    isolated `Pipeline` Phase 10.5 fine alignment on the resolved Stream-0 lines, interleaves
+    Stream-1 chronologically with `(0, 0)` intra-lane overlaps, seals all fixed-transcript arms,
+    and writes `official_provenance.json` without colliding with `O_CREAT | O_EXCL` files.
+    """
+    import dataclasses
+
+    from deepcuts.intra_phrase_fusion import _count_explicit_lane_finite_overlaps
+    from deepcuts.mixed_performance_lattice import (
+        MixedPerformanceProvenance,
+        MixedPerformanceResolution,
+    )
+    from deepcuts.stream0_spine_lattice import Stream0EditRecord, Stream0Resolution
+    from deepcuts.stream1_backing_lattice import Stream1BackingEvent, Stream1Resolution
+
+    sd = _make_synthetic_unseen_song_dir(
+        tmp_path / "Mutated Lattice Artist - Mutated Lattice Song",
+        synced_lrc=True,
+    )
+
+    def _dynamic_fake_qwen(
+        _meta: SongMeta, lyr: Lyrics, _stems: StemSet, _cfg: Config
+    ) -> Alignment:
+        out_lines: list[Line] = []
+        cursor = 1.60
+        for idx, ln in enumerate(lyr.lines):
+            anc = float(ln.anchor) if ln.anchor is not None else (1.80 + idx * 3.20)
+            s0 = max(cursor, anc)
+            ws = []
+            for wi, w in enumerate(ln.words):
+                st_t = round(s0 + wi * 0.42, 3)
+                en_t = round(st_t + 0.36, 3)
+                ws.append(w.model_copy(update={"start": st_t, "end": en_t, "confidence": 0.91}))
+            cursor = float(ws[-1].end) + 0.25  # type: ignore[arg-type]
+            out_lines.append(ln.model_copy(update={"words": ws}))
+        return Alignment(
+            lines=out_lines,
+            aligner="qwen3",
+            stem="vocals.wav",
+            strategy="anchored" if any(ln.anchor is not None for ln in lyr.lines) else "islands",
+            lrc_offset=0.0,
+        )
+
+    class _DynamicCohereRunner:
+        def __init__(self) -> None:
+            self.full_song_token_calls: list[list[list[str]]] = []
+
+        def run_full_songs(self, reqs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            r = reqs[0]
+            toks_per_line: list[list[str]] = r["lines_tokens"]
+            self.full_song_token_calls.append(toks_per_line)
+            b_lines = []
+            asr_chunks = []
+            cursor = 1.80
+            for idx, row in enumerate(toks_per_line):
+                s0 = max(cursor, 1.80 + idx * 3.20)
+                b_row = []
+                for wi, tok in enumerate(row):
+                    ws = round(s0 + wi * 0.38, 3)
+                    we = round(ws + 0.34, 3)
+                    b_row.append({"text": tok, "start": ws, "end": we})
+                    asr_chunks.append({"text": tok, "start": ws, "end": we})
+                cursor = we + 0.30
+                b_lines.append(b_row)
+            return [
+                {
+                    "song_key": r["song_key"],
+                    "pcm_16k_sha256": r["pcm_16k_sha256"],
+                    "elapsed_gpu_s": 0.08,
+                    "num_audio_chunks": 1,
+                    "cohere_boundary_10ms": {"lines": b_lines},
+                    "cohere_verbatim_asr_10ms": {
+                        "chunks": asr_chunks,
+                        "alignment_error": None,
+                        "unaligned_words": [],
+                    },
+                }
+            ]
+
+        def run_forced_windows(self, win_specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            out = []
+            for w in win_specs:
+                w_rows = []
+                cursor = float(w.get("window_start_s", 1.5)) + 0.20
+                for row in w["lines_tokens"]:
+                    b_row = []
+                    for wi, tok in enumerate(row):
+                        ws = round(cursor + wi * 0.36, 3)
+                        we = round(ws + 0.32, 3)
+                        b_row.append({"text": tok, "start": ws, "end": we})
+                    cursor = we + 0.25
+                    w_rows.append(b_row)
+                out.append(
+                    {
+                        **{k: v for k, v in w.items() if k != "wav_16k_mono_bytes"},
+                        "unaligned_subwords": 0,
+                        "elapsed_gpu_s": 0.02,
+                        "lines": w_rows,
+                    }
+                )
+            return out
+
+    # Force a deterministic mutated Stream-0 + Stream-1 lattice output whose coarse scaffold
+    # timestamps (0.10..0.50s) differ sharply from fine Qwen3/Cohere/Phase-10.5 timestamps (>= 1.80s),
+    # proving the sealed arm carries fine Phase 10.5 timing rather than coarse scaffold timing!
+    def _stub_mutated_mpl(official_lines: Any, **_kwargs: Any) -> MixedPerformanceResolution:
+        s0_l0 = Line(
+            role="lead",
+            anchor=1.80,
+            words=[
+                Word(text="One", start=0.10, end=0.25, role="lead", acoustic_lane=0),
+                Word(text="three", start=0.26, end=0.45, role="lead", acoustic_lane=0),
+            ],
+        )
+        s0_l1 = Line(
+            role="lead",
+            anchor=6.00,
+            words=[
+                Word(text="I", start=0.50, end=0.60, role="lead", acoustic_lane=0),
+                Word(text="bet", start=0.61, end=0.70, role="lead", acoustic_lane=0),
+                Word(text="you", start=0.71, end=0.80, role="lead", acoustic_lane=0),
+                Word(text="know", start=0.81, end=0.95, role="lead", acoustic_lane=0),
+            ],
+        )
+        s0_t6 = Line(
+            role="lead",
+            anchor=9.80,
+            words=[
+                Word(text="Silver", start=0.96, end=1.05, role="lead", acoustic_lane=0),
+                Word(text="outro", start=1.06, end=1.20, role="lead", acoustic_lane=0),
+            ],
+        )
+        s1_back = Line(
+            role="backing",
+            anchor=4.10,
+            words=[
+                Word(text="(echo", start=4.10, end=4.55, role="backing", acoustic_lane=1),
+                Word(text="here)", start=4.55, end=5.05, role="backing", acoustic_lane=1),
+            ],
+        )
+        ed = Stream0EditRecord(
+            kind="substitution",
+            line_index=0,
+            word_start_index=1,
+            word_end_index=2,
+            start_s=2.30,
+            end_s=2.80,
+            official_text="two",
+            resolved_text="three",
+            joint_ctc_llr=3.8,
+            detail="3clause_substitution",
+        )
+        s1_ev = Stream1BackingEvent(
+            start_s=4.10,
+            end_s=5.05,
+            text="(echo here)",
+            kind="ctc_template_callout",
+            score=0.45,
+            backing_minus_lead_db=7.5,
+        )
+        prov = MixedPerformanceProvenance(
+            official_line_count=len(official_lines),
+            official_word_count=sum(len(ln.words) for ln in official_lines),
+            resolved_line_count=4,
+            resolved_word_count=10,
+            stream0_line_count=3,
+            stream0_word_count=8,
+            stream1_line_count=1,
+            stream1_word_count=2,
+            uncovered_lexical_line_count=1,
+            stream0_edits=(dataclasses.asdict(ed),),
+            recovered_backing_events=(dataclasses.asdict(s1_ev),),
+        )
+        return MixedPerformanceResolution(
+            lines=[s0_l0, s1_back, s0_l1, s0_t6],
+            stream0_lines=[s0_l0, s0_l1, s0_t6],
+            stream1_lines=[s1_back],
+            uncovered_lexical_lines=[s0_t6],
+            official_provenance=prov,
+            stream0_resolution=Stream0Resolution(
+                lines=[s0_l0, s0_l1],
+                edits=(ed,),
+                elided_provenance=(),
+            ),
+            stream1_resolution=Stream1Resolution(
+                lines=[s0_l0, s1_back, s0_l1, s0_t6],
+                stream0_lines=[s0_l0, s0_l1, s0_t6],
+                stream1_lines=[s1_back],
+                uncovered_lexical_lines=[s0_t6],
+                suppressed_backing_spans=(),
+                recovered_backing_events=(s1_ev,),
+                admitted_uncovered_events=(),
+            ),
+            has_input_anchors=True,
+        )
+
+    monkeypatch.setattr(
+        "deepcuts.mixed_performance_lattice.resolve_mixed_performance_lattice",
+        _stub_mutated_mpl,
+    )
+    runner = _DynamicCohereRunner()
+    freeze_p = tmp_path / "mutated_mpl_freeze.json"
+    fdoc = fz.freeze_unseen_song(
+        sd.root,
+        freeze_p,
+        export_studio_arm="frontier",
+        quiet=True,
+        _align_fn=_dynamic_fake_qwen,
+        _cohere_runner=runner,
+    )
+
+    assert fdoc["exported_studio_arm"] == "mixed_performance_lattice"
+    assert (
+        fdoc["selector_provenance"]["mixed_performance_lattice_timing_source"]
+        == "p105_pipeline_realigned_stream0"
+    )
+    # Historical fixed-transcript arms keep exact 2-line input transcript
+    assert len(fdoc["frozen_arms"]["p105_zero_encoder_damping"]) == 2
+    assert len(fdoc["frozen_arms"]["p101_mbr_lattice"]) == 2
+    assert len(fdoc["frozen_arms"]["p621a_hardened_onsets"]) == 2
+
+    # Mutated mixed_performance_lattice arm has 4 lines (3 fine-timed Stream-0 + 1 interleaved Stream-1)
+    mpl_lines = [Line.model_validate(x) for x in fdoc["frozen_arms"]["mixed_performance_lattice"]]
+    assert len(mpl_lines) == 4
+    assert [ln.role for ln in mpl_lines] == ["lead", "backing", "lead", "lead"]
+    assert float(mpl_lines[0].words[0].start) >= 1.50  # Fine Phase 10.5 timing, NOT 0.10s scaffold!
+    assert mpl_lines[1].words[0].text == "(echo"
+    assert mpl_lines[1].words[0].acoustic_lane == 1
+    assert mpl_lines[3].words[0].text == "Silver"
+    assert mpl_lines[3].words[0].acoustic_lane == 0
+    assert _count_explicit_lane_finite_overlaps(mpl_lines) == (0, 0)
+    assert (sd.root / "official_provenance.json").is_file()

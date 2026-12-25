@@ -575,8 +575,11 @@ def test_frozen_phase103_bundle_and_ledger_provenance_integrity() -> None:
     assert bundle_path.is_file(), f"Missing frozen Phase 10.3 bundle: {bundle_path}"
     assert ledger_path.is_file(), f"Missing Phase 10.3 ledger: {ledger_path}"
 
-    # Verify default Config() keeps 6.2.1A production control active
+    # Verify default Config() keeps historical 10.1/10.3 opt-in False while promoted 10.5 + Mixed Lattice are active
     assert Config().align.use_phase101_mbr_lattice is False
+    assert Config().align.use_phase103_dedup_max_marginal is False
+    assert Config().align.use_phase105_zero_encoder_damping is True
+    assert Config().align.use_mixed_performance_lattice is True
 
     bundle, b_sha = FrozenPhase103DedupMaxMarginalBundle.load(bundle_path, verify_code_sha=True)
     live_sha = compute_phase103_dedup_max_marginal_code_sha256()
