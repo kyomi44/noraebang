@@ -2303,6 +2303,7 @@ def _recover_upstream_vocable_bridges(
     has_synced_anchors: bool,
     was_originally_timed: bool,
     cfg: Stream0Config,
+    occupied_s1_lines: Sequence[Line] = (),
 ) -> tuple[list[Line], list[Stream0EditRecord]]:
     """Recover unwritten wordless foreground-lead vocable bridges (*Lottery Noises* L17-L22 `'Ah, ah'`)
     with exact `+/- 12 dB` constant stem-gain invariance and bidirectional breath-separation safety.
@@ -2339,9 +2340,86 @@ def _recover_upstream_vocable_bridges(
     if len(timed_entries) < 2:
         return (lines, [])
 
-    # Identify interior Stream-0 gaps >= min_bridge_gap_s + 0.80 (>= 3.20 s) bounded by lexical lyrics
+    # Build global monotonic DP-LCS anchor map across Stream-0 words -> `clean_chunks` so fake gaps
+    # created by displaced `cold` lines (where existing lyrics' true ASR chunks sit inside `[g0, g1]`
+    # or `prev_ln`/`next_ln` drifted > 3.5s from its global DP-LCS ASR anchor) are strictly vetoed.
+    matched_asr_midpoints: list[float] = []
+    line_lcs_bounds: dict[int, tuple[float, float]] = {}
+    if clean_chunks:
+        flat_s0: list[tuple[int, bool, str]] = []
+        for li_s0, ln_s0 in enumerate(lines):
+            if _is_section_header_only_line(ln_s0):
+                continue
+            for w_s0 in ln_s0.words:
+                ck_s0 = _canon_anchor_key(w_s0.text)
+                if ck_s0:
+                    flat_s0.append((li_s0, not is_nonlexical_word(w_s0.text), ck_s0))
+        asr_ck_all = [_canon_anchor_key(str(c.get("text", ""))) for c in clean_chunks]
+        if flat_s0 and asr_ck_all:
+            s0_ck_all = [x[2] for x in flat_s0]
+            det_pairs = match_deterministic_exact_lcs_pairs(s0_ck_all, asr_ck_all)
+            # Merge unambiguous unique-token anchors only where strictly monotonic with `det_pairs`
+            unamb_pairs = match_unambiguous_lcs_pairs(s0_ck_all, asr_ck_all)
+            merged_pairs = dict(det_pairs)
+            sorted_det = sorted(det_pairs.items())
+            for r_u, a_u in unamb_pairs.items():
+                if r_u in merged_pairs:
+                    continue
+                ok_mono = True
+                for r_d, a_d in sorted_det:
+                    if (r_u < r_d and a_u >= a_d) or (r_u > r_d and a_u <= a_d):
+                        ok_mono = False
+                        break
+                if ok_mono:
+                    merged_pairs[r_u] = a_u
+
+            for r_idx, a_idx in sorted(merged_pairs.items()):
+                li_m, is_lex_m, _ = flat_s0[r_idx]
+                if not is_lex_m:
+                    continue
+                ch_m = clean_chunks[a_idx]
+                cs_m, ce_m = ch_m.get("start"), ch_m.get("end")
+                if cs_m is None or ce_m is None:
+                    continue
+                cs_mf, ce_mf = float(cs_m), float(ce_m)
+                matched_asr_midpoints.append(0.5 * (cs_mf + ce_mf))
+                if li_m not in line_lcs_bounds:
+                    line_lcs_bounds[li_m] = (cs_mf, ce_mf)
+                else:
+                    old_lo, old_hi = line_lcs_bounds[li_m]
+                    line_lcs_bounds[li_m] = (min(old_lo, cs_mf), max(old_hi, ce_mf))
+
+    # Collect occupied Stream-1 (`kept_s1`) spans so parenthetical / backing sections stripped by
+    # `split_official_streams` never create fake uncovered Stream-0 gaps across Stream-1 solos.
+    s1_spans: list[tuple[float, float]] = []
+    for s1_ln in occupied_s1_lines:
+        if not s1_ln.words:
+            continue
+        s1_ws = [
+            float(w.start)
+            for w in s1_ln.words
+            if w.start is not None and math.isfinite(float(w.start))
+        ]
+        s1_we = [
+            float(w.end) for w in s1_ln.words if w.end is not None and math.isfinite(float(w.end))
+        ]
+        if s1_ws and s1_we:
+            s1_spans.append((min(s1_ws), max(s1_we)))
+        elif s1_ln.anchor is not None and math.isfinite(float(s1_ln.anchor)):
+            a_s1 = float(s1_ln.anchor)
+            s1_spans.append((a_s1, a_s1 + max(0.45, 0.30 * len(s1_ln.words))))
+    s1_spans.sort()
+    merged_s1_spans: list[tuple[float, float]] = []
+    for s_lo, s_hi in s1_spans:
+        if merged_s1_spans and s_lo <= merged_s1_spans[-1][1] + 0.15:
+            merged_s1_spans[-1] = (merged_s1_spans[-1][0], max(merged_s1_spans[-1][1], s_hi))
+        else:
+            merged_s1_spans.append((s_lo, s_hi))
+
+    # Identify interior Stream-0 gaps >= min_bridge_gap_s + 0.80 (>= 3.20 s) bounded by lexical lyrics,
+    # subdividing around occupied `kept_s1` spans and vetoing displaced-line fake gaps.
     voc_gaps: list[tuple[float, float, float, float, int]] = []
-    prev_orig_idx, _, max_end = timed_entries[0]
+    prev_orig_idx, prev_s_first, max_end = timed_entries[0]
     for next_orig_idx, s_next, e_next in timed_entries[1:]:
         prev_ln = lines[prev_orig_idx]
         next_ln = lines[next_orig_idx]
@@ -2352,9 +2430,43 @@ def _recover_upstream_vocable_bridges(
             and not is_nonlexical_word(next_ln.words[0].text)
         )
         if borders_are_lexical and (s_next - 0.40) - (max_end + 0.40) >= cfg.min_bridge_gap_s:
-            voc_gaps.append((max_end + 0.08, s_next - 0.06, max_end, s_next, next_orig_idx))
+            # Veto if either bounding Stream-0 line drifted > 3.5s from its global DP-LCS ASR anchor
+            boundary_drifted = False
+            if prev_orig_idx in line_lcs_bounds:
+                p_asr_s, p_asr_e = line_lcs_bounds[prev_orig_idx]
+                if abs(p_asr_e - max_end) > 3.5 or abs(p_asr_s - prev_s_first) > 3.5:
+                    boundary_drifted = True
+            if not boundary_drifted and next_orig_idx in line_lcs_bounds:
+                n_asr_s, n_asr_e = line_lcs_bounds[next_orig_idx]
+                if abs(n_asr_s - s_next) > 3.5 or abs(n_asr_e - e_next) > 3.5:
+                    boundary_drifted = True
+
+            if not boundary_drifted:
+                # Carve out any occupied `kept_s1` intervals inside `[max_end, s_next]`
+                sub_intervals: list[tuple[float, float]] = []
+                cur_lo = max_end
+                for o_lo, o_hi in merged_s1_spans:
+                    if o_hi <= cur_lo or o_lo >= s_next:
+                        continue
+                    if o_lo > cur_lo:
+                        sub_intervals.append((cur_lo, o_lo))
+                    cur_lo = max(cur_lo, o_hi)
+                if cur_lo < s_next:
+                    sub_intervals.append((cur_lo, s_next))
+
+                for sub_lo, sub_hi in sub_intervals:
+                    if (sub_hi - 0.40) - (sub_lo + 0.40) < cfg.min_bridge_gap_s:
+                        continue
+                    # Veto if any global DP-LCS matched Stream-0 lexical ASR chunk sits inside `(sub_lo, sub_hi)`
+                    has_displaced_s0_asr = any(
+                        sub_lo + 0.15 <= mid_t <= sub_hi - 0.15 for mid_t in matched_asr_midpoints
+                    )
+                    if has_displaced_s0_asr:
+                        continue
+                    voc_gaps.append((sub_lo + 0.08, sub_hi - 0.06, sub_lo, sub_hi, next_orig_idx))
         if e_next > max_end:
             max_end = e_next
+            prev_s_first = s_next
             prev_orig_idx = next_orig_idx
 
     if not voc_gaps:
@@ -2561,7 +2673,7 @@ def _recover_upstream_vocable_bridges(
                 clamped_spans.append((ps0, ps1))
                 cur_cursor = ps1
 
-            if not clamped_spans:
+            if not clamped_spans or (len(gap_candidate_phrases) == 1 and len(clamped_spans) < 2):
                 continue
 
             voc_words: list[Word] = []
@@ -3142,6 +3254,7 @@ def resolve_stream0_lead_spine(
         has_synced_anchors,
         was_originally_timed,
         conf,
+        occupied_s1_lines=kept_s1,
     )
     all_edits.extend(bridge_edits)
 

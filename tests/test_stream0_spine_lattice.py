@@ -780,3 +780,176 @@ def test_gain_12db_stale_floor_editorial_and_untimed_lrc_invariances() -> None:
         untimed_lines, ragged_prof, asr_chunks, backing_prof=back_prof
     )
     _assert_valid_word_intervals(res_ragged.lines, prof.duration)
+
+
+def test_vocable_bridge_vetoes_displaced_cold_line_fake_gap() -> None:
+    """When `cold` alignment squashes an existing lyric line >3.5s early, creating a fake wide gap
+    where the singer actually sings that displaced line (confirmed by global DP-LCS `asr_chunks`),
+    `_recover_upstream_vocable_bridges` must strictly veto the fake gap (`0` false insertions).
+    """
+    prof = _make_base_profile(duration=18.0)
+    back_prof = _make_base_profile(duration=18.0)
+    assert prof.ctc_char_log_posteriors is not None
+    ctc = prof.ctc_char_log_posteriors
+    fs = prof.frame_s
+    n_f = prof.num_frames
+
+    for f in range(n_f):
+        if back_prof.levels_db[f] > -30.0:
+            back_prof.levels_db[f] = -24.0
+            back_prof.eff_db[f] = -24.0
+    for f in range(int(2.6 / fs), int(15.0 / fs)):
+        prof.eff_db[f] = -52.0
+        prof.levels_db[f] = -52.0
+        prof.f0_voiced[f] = False
+        prof.f0_confidence[f] = 0.0
+        back_prof.eff_db[f] = -55.0
+        back_prof.levels_db[f] = -55.0
+
+    # Paint two foreground-lead voiced islands at [4.2..6.0s] and [11.2..13.0s] inside fake gap [2.50..15.20s]
+    for p0, p1 in [(4.2, 6.0), (11.2, 13.0)]:
+        _paint_word_ctc(ctc, "ah", p0, p1, peak_prob=0.88)
+        for f in range(int(p0 / fs), int(p1 / fs)):
+            prof.eff_db[f] = -14.0
+            prof.levels_db[f] = -14.0
+            prof.f0_voiced[f] = True
+            prof.f0_confidence[f] = 0.93
+            back_prof.eff_db[f] = -38.0
+            back_prof.levels_db[f] = -38.0
+        mid_f = int((0.5 * (p0 + p1)) / fs)
+        prof.onset_strength[mid_f] = 0.70
+        prof.word_changepoint_score[mid_f] = 3.5
+
+    # Line 1 ("think you can do wrong") was squashed early to [1.80..2.50s] in `cold`,
+    # whereas in actual audio (`asr_chunks`) it is sung at [7.40..9.60s] inside [2.50..15.20s]!
+    cold_lines = [
+        Line(
+            words=[
+                Word(text="First", start=1.00, end=1.40),
+                Word(text="verse", start=1.40, end=1.78),
+            ],
+        ),
+        Line(
+            words=[
+                Word(text="think", start=1.80, end=1.94),
+                Word(text="you", start=1.94, end=2.06),
+                Word(text="can", start=2.06, end=2.20),
+                Word(text="do", start=2.20, end=2.34),
+                Word(text="wrong", start=2.34, end=2.50),
+            ],
+        ),
+        Line(
+            words=[
+                Word(text="Next", start=15.20, end=15.70),
+                Word(text="verse", start=15.70, end=16.30),
+            ],
+        ),
+    ]
+    asr_chunks = [
+        {"text": "First", "start": 1.00, "end": 1.40},
+        {"text": "verse", "start": 1.40, "end": 1.78},
+        {"text": "think", "start": 7.40, "end": 7.80},
+        {"text": "you", "start": 7.80, "end": 8.15},
+        {"text": "can", "start": 8.15, "end": 8.55},
+        {"text": "do", "start": 8.55, "end": 8.95},
+        {"text": "wrong", "start": 8.95, "end": 9.60},
+        {"text": "Next", "start": 15.20, "end": 15.70},
+        {"text": "verse", "start": 15.70, "end": 16.30},
+    ]
+
+    res = resolve_stream0_lead_spine(cold_lines, prof, asr_chunks, backing_prof=back_prof)
+    assert res.edits == ()
+    assert len(res.lines) == 3
+
+
+def test_vocable_bridge_respects_occupied_s1_spans_and_rejects_single_pulse_sigh() -> None:
+    """Timed `kept_s1` parenthetical spans stripped by `split_official_streams` must remain occupied
+    boundaries when finding uncovered Stream-0 gaps, and isolated single-island 1-pulse (`k == 1`)
+    sighs must never be admitted as vocable bridges.
+    """
+    prof = _make_base_profile(duration=18.0)
+    back_prof = _make_base_profile(duration=18.0)
+    assert prof.ctc_char_log_posteriors is not None
+    ctc = prof.ctc_char_log_posteriors
+    fs = prof.frame_s
+    n_f = prof.num_frames
+
+    for f in range(n_f):
+        if back_prof.levels_db[f] > -30.0:
+            back_prof.levels_db[f] = -24.0
+            back_prof.eff_db[f] = -24.0
+    for f in range(int(2.2 / fs), int(15.0 / fs)):
+        prof.eff_db[f] = -52.0
+        prof.levels_db[f] = -52.0
+        prof.f0_voiced[f] = False
+        prof.f0_confidence[f] = 0.0
+        back_prof.eff_db[f] = -55.0
+        back_prof.levels_db[f] = -55.0
+
+    # 1. Paint an isolated 1-pulse (`multiplicity_k == 1`, flat hold with zero re-onset) vocal sigh at [2.80..4.35s]
+    _paint_word_ctc(ctc, "ah", 2.80, 4.35, peak_prob=0.88)
+    for f in range(int(2.80 / fs), int(4.35 / fs)):
+        prof.eff_db[f] = -14.0
+        prof.levels_db[f] = -14.0
+        prof.f0_voiced[f] = True
+        prof.f0_confidence[f] = 0.92
+        prof.onset_strength[f] = 0.02
+        prof.word_changepoint_score[f] = 0.05
+        back_prof.eff_db[f] = -38.0
+        back_prof.levels_db[f] = -38.0
+
+    # 2. Paint multi-phrase vocal energy at [6.2..8.0s] & [9.0..10.8s] INSIDE the occupied `kept_s1` span [5.50..13.80s]
+    for p0, p1 in [(6.2, 8.0), (9.0, 10.8)]:
+        _paint_word_ctc(ctc, "ah", p0, p1, peak_prob=0.88)
+        for f in range(int(p0 / fs), int(p1 / fs)):
+            prof.eff_db[f] = -14.0
+            prof.levels_db[f] = -14.0
+            prof.f0_voiced[f] = True
+            prof.f0_confidence[f] = 0.93
+            back_prof.eff_db[f] = -38.0
+            back_prof.levels_db[f] = -38.0
+        mid_f = int((0.5 * (p0 + p1)) / fs)
+        prof.onset_strength[mid_f] = 0.70
+        prof.word_changepoint_score[mid_f] = 3.5
+
+    lines = [
+        Line(
+            words=[
+                Word(text="First", start=1.00, end=1.50),
+                Word(text="verse", start=1.50, end=2.10),
+            ],
+            anchor=1.00,
+        ),
+        Line(
+            words=[
+                Word(text="(Yeah,", start=5.50, end=6.50),
+                Word(text="baby", start=6.50, end=8.20),
+            ],
+            anchor=5.50,
+        ),
+        Line(
+            words=[
+                Word(text="oh", start=9.00, end=10.80),
+                Word(text="baby)", start=10.80, end=13.80),
+            ],
+            anchor=9.00,
+        ),
+        Line(
+            words=[
+                Word(text="Next", start=15.20, end=15.70),
+                Word(text="verse", start=15.70, end=16.30),
+            ],
+            anchor=15.20,
+        ),
+    ]
+    asr_chunks = [
+        {"text": "First", "start": 1.00, "end": 1.50},
+        {"text": "verse", "start": 1.50, "end": 2.10},
+        {"text": "Next", "start": 15.20, "end": 15.70},
+        {"text": "verse", "start": 15.70, "end": 16.30},
+    ]
+
+    res = resolve_stream0_lead_spine(lines, prof, asr_chunks, backing_prof=back_prof)
+    assert res.edits == ()
+    assert len(res.lines) == 2
+    assert len(res.stream1_lines) == 2
