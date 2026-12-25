@@ -91,6 +91,7 @@ SLOW_TEST_WEIGHT_BONUS: dict[str, float] = {
     "test_phase591_safety_and_recipe.py": 14.0,
     "test_phase103_dedup_max_marginal.py": 13.0,
     "test_phase101_mbr_lattice.py": 13.0,
+    "test_phase105_zero_encoder_damping.py": 11.5,
     "test_phase98_clean_evidence_viterbi.py": 8.0,
     "test_singer_attribution_sidecar.py": 7.0,
     "test_preflight_gate.py": 7.0,

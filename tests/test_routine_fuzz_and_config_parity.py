@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import random
 import struct
+import tomllib
 import warnings
 from pathlib import Path
 
@@ -37,6 +38,10 @@ from deepcuts.intra_phrase_fusion import (
 from deepcuts.joint_span_seam_viterbi import FrozenJointSpanSeamBundle
 from deepcuts.learned_refiner import FrozenLearnedRefinerBundle
 from deepcuts.models import Alignment, Line, SongMeta, Word
+from deepcuts.phase101_mbr_lattice import FrozenPhase101MbrLatticeBundle
+from deepcuts.phase103_dedup_max_marginal import FrozenPhase103DedupMaxMarginalBundle
+from deepcuts.phase104_anchorfree_lineage_coherence import FrozenPhase104LineageCoherenceBundle
+from deepcuts.phase105_zero_encoder_damping import FrozenPhase105ZeroEncoderDampingBundle
 from deepcuts.preflight import alignment_from_room_doc, run_room_json_preflight
 from deepcuts.publish import build_publishable_room_json
 from deepcuts.research_harness import LOCKED_HISTORICAL_SELECTOR_BUNDLES, ReadOnlyBenchmarkGuard
@@ -94,18 +99,37 @@ def _make_profile(n_frames: int) -> TrackAcousticProfile:
 
 
 def test_example_toml_matches_default_config_exactly() -> None:
-    example_cfg = load_config(REPO_ROOT / "deepcuts.example.toml")
-    assert example_cfg == Config()
+    toml_path = REPO_ROOT / "deepcuts.example.toml"
+    example_cfg = load_config(toml_path)
+    default_cfg = Config()
+    assert example_cfg == default_cfg
+    raw_toml = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+    align_toml = raw_toml.get("align", {})
+    for field_name in type(default_cfg.align).model_fields:
+        if field_name.startswith(("use_phase10", "phase10")):
+            assert field_name in align_toml, (
+                f"AlignConfig field {field_name!r} missing from [align] in deepcuts.example.toml"
+            )
 
 
 def test_all_frozen_model_bundles_verify_code_sha_and_integrity() -> None:
     models_dir = REPO_ROOT / "evals" / "models"
+    verified_filenames: set[str] = set()
     with ReadOnlyBenchmarkGuard(REPO_ROOT):
+        p42_doc = json.loads(
+            (models_dir / "phase42_two_stage_selector_frozen.json").read_text(encoding="utf-8")
+        )
+        assert p42_doc.get("schema_version") == 1 and p42_doc.get("stage1_base_crf", {}).get(
+            "weights"
+        )
+        verified_filenames.add("phase42_two_stage_selector_frozen.json")
+
         for fname in LOCKED_HISTORICAL_SELECTOR_BUNDLES:
             _hist_bundle, rec_sha = FrozenSelectorBundle.load(
                 models_dir / fname, verify_code_sha=False
             )
             assert len(rec_sha) == 64
+            verified_filenames.add(fname)
 
         live_sel_sha = compute_selector_pipeline_code_sha256()
         b591, _ = FrozenSelectorBundle.load(
@@ -116,6 +140,12 @@ def test_all_frozen_model_bundles_verify_code_sha_and_integrity() -> None:
         )
         assert b591.selector_pipeline_code_sha256 == live_sel_sha
         assert b60.selector_pipeline_code_sha256 == live_sel_sha
+        verified_filenames.update(
+            {
+                "phase591_two_stage_selector_frozen.json",
+                "phase60_two_stage_selector_frozen.json",
+            }
+        )
 
         b91, sha91 = FrozenLearnedRefinerBundle.load(
             models_dir / "phase91_learned_refiner_frozen.json"
@@ -125,27 +155,37 @@ def test_all_frozen_model_bundles_verify_code_sha_and_integrity() -> None:
         )
         assert b91.model_id and len(sha91) == 64
         assert b92.model_id and len(sha92) == 64
-        _ = FrozenSequenceSelectorBundle.load(
-            models_dir / "phase93_sequence_selector_frozen.json", verify_code_sha=True
+        verified_filenames.update(
+            {
+                "phase91_learned_refiner_frozen.json",
+                "phase92_learned_refiner_frozen.json",
+            }
         )
-        _ = FrozenSeamSequenceSelectorBundle.load(
-            models_dir / "phase94_seam_sequence_selector_frozen.json", verify_code_sha=True
-        )
-        _ = FrozenEndpointChooserBundle.load(
-            models_dir / "phase95_endpoint_chooser_frozen.json", verify_code_sha=True
-        )
-        _ = FrozenAcousticStemChooserBundle.load(
-            models_dir / "phase96_acoustic_stem_chooser_frozen.json", verify_code_sha=True
-        )
-        _ = FrozenJointSpanSeamBundle.load(
-            models_dir / "phase97_joint_span_seam_frozen.json", verify_code_sha=True
-        )
-        _ = FrozenCleanEvidenceViterbiBundle.load(
-            models_dir / "phase98_clean_evidence_viterbi_frozen.json", verify_code_sha=True
-        )
-        _ = FrozenConnectedPhraseBundle.load(
-            models_dir / "phase99_connected_phrase_frozen.json", verify_code_sha=True
-        )
+        for fname, loader_cls in (
+            ("phase93_sequence_selector_frozen.json", FrozenSequenceSelectorBundle),
+            ("phase94_seam_sequence_selector_frozen.json", FrozenSeamSequenceSelectorBundle),
+            ("phase94b_seam_pruned980_frozen.json", FrozenSeamSequenceSelectorBundle),
+            ("phase95_endpoint_chooser_frozen.json", FrozenEndpointChooserBundle),
+            ("phase96_acoustic_stem_chooser_frozen.json", FrozenAcousticStemChooserBundle),
+            ("phase97_joint_span_seam_frozen.json", FrozenJointSpanSeamBundle),
+            ("phase98_clean_evidence_viterbi_frozen.json", FrozenCleanEvidenceViterbiBundle),
+            ("phase99_connected_phrase_frozen.json", FrozenConnectedPhraseBundle),
+            ("phase101_mbr_lattice_frozen.json", FrozenPhase101MbrLatticeBundle),
+            ("phase103_dedup_max_marginal_frozen.json", FrozenPhase103DedupMaxMarginalBundle),
+            (
+                "phase104_anchorfree_lineage_coherence_frozen.json",
+                FrozenPhase104LineageCoherenceBundle,
+            ),
+            ("phase105_zero_encoder_damping_frozen.json", FrozenPhase105ZeroEncoderDampingBundle),
+        ):
+            _, rec_sha = loader_cls.load(models_dir / fname, verify_code_sha=True)
+            assert len(rec_sha) == 64
+            verified_filenames.add(fname)
+
+    all_disk_json = {p.name for p in models_dir.glob("*.json")}
+    assert verified_filenames == all_disk_json, (
+        f"Unverified frozen model bundles in evals/models/: {sorted(all_disk_json - verified_filenames)}"
+    )
 
 
 def test_wav_reader_fuzz_truncated_headers_and_partial_frames(tmp_path: Path) -> None:

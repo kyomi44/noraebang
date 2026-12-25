@@ -120,6 +120,15 @@ OPTIONAL_PHASE104_ARM_NAMES: tuple[str, ...] = (
     "anchor_free_p104_anchorfree_lineage_coherence",
 )
 
+# Phase 10.5 (`c0_ac_mult = 0.50`, `eta_c0_pen = 0.035` zero-encoder heuristic prior & MBR multiplicity
+# damping + `eta_coh_nonbase = 0.14`, `coh_tol_ms = 25` anchor-free seam coherence; `8/8` retrospective
+# gate qualified) sealed as prospective challenger arms (`FRONTIER_PROSPECTIVE_ARM` stays
+# `"p101_mbr_lattice"` pending prospective batch #21+ blind evaluation).
+OPTIONAL_PHASE105_ARM_NAMES: tuple[str, ...] = (
+    "p105_zero_encoder_damping",
+    "anchor_free_p105_zero_encoder_damping",
+)
+
 BASE_FROZEN_ARM_NAMES: tuple[str, ...] = (
     "cold",
     "anchored",
@@ -181,6 +190,7 @@ def _known_frozen_arm_names() -> frozenset[str]:
             *BASE_FROZEN_ARM_NAMES,
             *OPTIONAL_PHASE103_ARM_NAMES,
             *OPTIONAL_PHASE104_ARM_NAMES,
+            *OPTIONAL_PHASE105_ARM_NAMES,
         )
     )
 
@@ -413,6 +423,119 @@ def _load_and_run_optional_phase104_arms(
         "anchor_free_p104_changed_words_count": af_p104_arm.changed_words_count,
         "anchor_free_p104_changed_starts_count": af_p104_arm.changed_starts_count,
         "anchor_free_p104_changed_ends_count": af_p104_arm.changed_ends_count,
+    }
+    return (extra_arms, extra_provenance, extra_telemetry)
+
+
+def _load_and_run_optional_phase105_arms(
+    *,
+    repo_root: Path,
+    song_root: Path,
+    p82ab_lines: list,
+    af_p82ab_lines: list,
+    full_nano_lines: list,
+    asr_doc: dict[str, object] | None,
+    sel_wins: list[dict[str, object]],
+    af_sel_wins: list[dict[str, object]],
+    prof: object,
+    lines_621a: list,
+    af_lines_621a: list,
+    lines_72ab: list,
+    af_lines_72ab: list,
+    cold_lines: list,
+    anchored_lines: list | None,
+    has_machine_anchors: bool,
+    lead_levels_db: list[float] | None,
+    backing_levels_db: list[float] | None,
+    stem_frame_s: float,
+) -> tuple[dict[str, list[dict[str, object]]], dict[str, object], dict[str, object]]:
+    """Load and execute sealed Phase 10.5 `8/8`-retrospective-qualified challenger arms
+    (`p105_zero_encoder_damping` + `anchor_free_p105_zero_encoder_damping`) without changing
+    `FRONTIER_PROSPECTIVE_ARM`.
+    """
+    from deepcuts.dual_lane import count_dual_lane_overlaps
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.phase105_zero_encoder_damping import (
+        FrozenPhase105ZeroEncoderDampingBundle,
+        run_canonical_phase105_zero_encoder_damping,
+    )
+
+    p105_path = repo_root / "evals" / "models" / "phase105_zero_encoder_damping_frozen.json"
+    p105_bundle, p105_bundle_sha = FrozenPhase105ZeroEncoderDampingBundle.load(
+        p105_path, verify_code_sha=True
+    )
+    p105_arm = run_canonical_phase105_zero_encoder_damping(
+        p82ab_lines,
+        full_nano_lines,
+        asr_doc,
+        sel_wins,
+        prof,
+        p105_bundle,
+        lines_621a=lines_621a,
+        lines_72ab=lines_72ab,
+        cold_lines=cold_lines,
+        anchored_lines=anchored_lines,
+        has_machine_anchors=has_machine_anchors,
+        lead_levels_db=lead_levels_db,
+        backing_levels_db=backing_levels_db,
+        stem_frame_s=stem_frame_s,
+        song_dir_root=song_root,
+    )
+    if count_dual_lane_overlaps(p105_arm.lines) != (0, 0):
+        raise DeepcutsError("Invalid Phase 10.5 challenger arm with overlapping timings.")
+
+    af_p105_arm = run_canonical_phase105_zero_encoder_damping(
+        af_p82ab_lines,
+        full_nano_lines,
+        asr_doc,
+        af_sel_wins,
+        prof,
+        p105_bundle,
+        lines_621a=af_lines_621a,
+        lines_72ab=af_lines_72ab,
+        cold_lines=cold_lines,
+        anchored_lines=None,
+        has_machine_anchors=False,
+        lead_levels_db=lead_levels_db,
+        backing_levels_db=backing_levels_db,
+        stem_frame_s=stem_frame_s,
+        song_dir_root=song_root,
+    )
+    if count_dual_lane_overlaps(af_p105_arm.lines) != (0, 0):
+        raise DeepcutsError(
+            "Invalid Anchor-Free Phase 10.5 challenger arm with overlapping timings."
+        )
+
+    extra_arms = {
+        "p105_zero_encoder_damping": _lines_dump(p105_arm.lines),
+        "anchor_free_p105_zero_encoder_damping": _lines_dump(af_p105_arm.lines),
+    }
+    extra_provenance: dict[str, object] = {
+        "phase105_zero_encoder_damping_bundle_sha256": p105_bundle_sha,
+        "phase105_code_sha256": p105_bundle.phase105_code_sha256,
+        "phase105_challenger_governance": {
+            "retrospective_clauses_passed": int(p105_bundle.retrospective_clauses_passed),
+            "retrospective_clauses_total": int(p105_bundle.retrospective_clauses_total),
+            "promoted_to_frontier": bool(p105_bundle.promoted_to_frontier),
+            "status": str(p105_bundle.promotion_status),
+            "failed_promotion_clause": str(p105_bundle.failed_promotion_clause),
+            "post_outer_oof_audit_ablation": bool(p105_bundle.post_outer_oof_audit_ablation),
+            "requires_fresh_prospective_batch_21_plus": bool(
+                p105_bundle.requires_fresh_prospective_batch_21_plus
+            ),
+            "eta_coh_nonbase": float(p105_bundle.eta_coh_nonbase),
+            "coh_tol_ms": int(p105_bundle.coh_tol_ms),
+            "c0_ac_mult": float(p105_bundle.c0_ac_mult),
+            "eta_c0_pen": float(p105_bundle.eta_c0_pen),
+        },
+    }
+    extra_telemetry: dict[str, object] = {
+        "p105_changed_words_count": p105_arm.changed_words_count,
+        "p105_changed_starts_count": p105_arm.changed_starts_count,
+        "p105_changed_ends_count": p105_arm.changed_ends_count,
+        "anchor_free_p105_changed_words_count": af_p105_arm.changed_words_count,
+        "anchor_free_p105_changed_starts_count": af_p105_arm.changed_starts_count,
+        "anchor_free_p105_changed_ends_count": af_p105_arm.changed_ends_count,
     }
     return (extra_arms, extra_provenance, extra_telemetry)
 
@@ -1480,6 +1603,27 @@ def freeze_unseen_song(
         backing_levels_db=p101_back_lvl,
         stem_frame_s=p101_stem_fs,
     )
+    opt_p105_arms, opt_p105_prov, opt_p105_tel = _load_and_run_optional_phase105_arms(
+        repo_root=REPO_ROOT,
+        song_root=song.root,
+        p82ab_lines=p72ab_plus_p82ab_arm.lines,
+        af_p82ab_lines=af_p72ab_plus_p82ab_arm.lines,
+        full_nano_lines=full_nano_lines,
+        asr_doc=asr_doc,
+        sel_wins=p98_99_sel_wins,
+        af_sel_wins=af_p621_sel_wins,
+        prof=prof,
+        lines_621a=p621a.lines,
+        af_lines_621a=af_p621a.lines,
+        lines_72ab=p72ab_arm.lines,
+        af_lines_72ab=af_p72ab_arm.lines,
+        cold_lines=cold_aln.lines,
+        anchored_lines=anc_aln.lines if has_mach_anc else None,
+        has_machine_anchors=has_mach_anc,
+        lead_levels_db=p101_lead_lvl,
+        backing_levels_db=p101_back_lvl,
+        stem_frame_s=p101_stem_fs,
+    )
 
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
@@ -1624,6 +1768,7 @@ def freeze_unseen_song(
             "anchor_free_changed_ends_count": af_p101_arm.changed_ends_count,
             **opt_p103_tel,
             **opt_p104_tel,
+            **opt_p105_tel,
         },
         "phase72_challenger_telemetry": {
             "promoted_phrase_alts_count": len(p72ab_arm.promoted_phrase_alts),
@@ -1681,6 +1826,7 @@ def freeze_unseen_song(
             "phase101_code_sha256": p101_bundle.phase101_code_sha256,
             **opt_p103_prov,
             **opt_p104_prov,
+            **opt_p105_prov,
         },
         "cohere_compute_and_windowing": {
             "cohere_model_id": cohere_model_id,
@@ -1779,6 +1925,7 @@ def freeze_unseen_song(
             "anchor_free_phase60_plus_p59_production": _lines_dump(af_p60_e2e.lines),
             **opt_p103_arms,
             **opt_p104_arms,
+            **opt_p105_arms,
         },
     }
     required = (

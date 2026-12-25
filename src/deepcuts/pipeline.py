@@ -314,6 +314,8 @@ class Pipeline:
             or acfg_fp.use_phase99_connected_phrase_optimizer
             or acfg_fp.use_phase101_mbr_lattice
             or acfg_fp.use_phase103_dedup_max_marginal
+            or acfg_fp.use_phase104_lineage_coherence
+            or acfg_fp.use_phase105_zero_encoder_damping
         ):
             repo_root_fp = Path(__file__).resolve().parents[2]
             if stems.lead and stems.lead.exists():
@@ -419,6 +421,26 @@ class Pipeline:
                 params["phase103_dedup_max_marginal_code_sha256"] = (
                     compute_phase103_dedup_max_marginal_code_sha256()
                 )
+            if acfg_fp.use_phase104_lineage_coherence:
+                rp104 = Path(acfg_fp.phase104_lineage_coherence_model)
+                fp_inputs.append(rp104 if rp104.is_absolute() else (repo_root_fp / rp104))
+                from deepcuts.phase104_anchorfree_lineage_coherence import (
+                    compute_phase104_lineage_coherence_code_sha256,
+                )
+
+                params["phase104_lineage_coherence_code_sha256"] = (
+                    compute_phase104_lineage_coherence_code_sha256()
+                )
+            if acfg_fp.use_phase105_zero_encoder_damping:
+                rp105 = Path(acfg_fp.phase105_zero_encoder_damping_model)
+                fp_inputs.append(rp105 if rp105.is_absolute() else (repo_root_fp / rp105))
+                from deepcuts.phase105_zero_encoder_damping import (
+                    compute_phase105_zero_encoder_damping_code_sha256,
+                )
+
+                params["phase105_zero_encoder_damping_code_sha256"] = (
+                    compute_phase105_zero_encoder_damping_code_sha256()
+                )
             if (
                 acfg_fp.use_phase95_endpoint_chooser
                 or acfg_fp.use_phase96_acoustic_stem_chooser
@@ -427,6 +449,8 @@ class Pipeline:
                 or acfg_fp.use_phase99_connected_phrase_optimizer
                 or acfg_fp.use_phase101_mbr_lattice
                 or acfg_fp.use_phase103_dedup_max_marginal
+                or acfg_fp.use_phase104_lineage_coherence
+                or acfg_fp.use_phase105_zero_encoder_damping
             ):
                 snap_fp = song.root / "alignment.oneshot_snapshot.json"
                 if snap_fp.exists():
@@ -500,6 +524,8 @@ class Pipeline:
                 or self.cfg.align.use_phase99_connected_phrase_optimizer
                 or self.cfg.align.use_phase101_mbr_lattice
                 or self.cfg.align.use_phase103_dedup_max_marginal
+                or self.cfg.align.use_phase104_lineage_coherence
+                or self.cfg.align.use_phase105_zero_encoder_damping
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -617,6 +643,8 @@ class Pipeline:
                 or self.cfg.align.use_phase99_connected_phrase_optimizer
                 or self.cfg.align.use_phase101_mbr_lattice
                 or self.cfg.align.use_phase103_dedup_max_marginal
+                or self.cfg.align.use_phase104_lineage_coherence
+                or self.cfg.align.use_phase105_zero_encoder_damping
                 or self.cfg.align.use_all_line_sustained_release_repair
                 or self.cfg.align.use_ungated_solo_rescue
                 or self.cfg.align.use_phase59_opening_repair
@@ -658,6 +686,8 @@ class Pipeline:
             or self.cfg.align.use_phase99_connected_phrase_optimizer
             or self.cfg.align.use_phase101_mbr_lattice
             or self.cfg.align.use_phase103_dedup_max_marginal
+            or self.cfg.align.use_phase104_lineage_coherence
+            or self.cfg.align.use_phase105_zero_encoder_damping
             or self.cfg.align.use_all_line_sustained_release_repair
             or self.cfg.align.use_ungated_solo_rescue
             or self.cfg.align.use_phase59_opening_repair
@@ -1382,6 +1412,8 @@ class Pipeline:
             or acfg.use_phase99_connected_phrase_optimizer
             or acfg.use_phase101_mbr_lattice
             or acfg.use_phase103_dedup_max_marginal
+            or acfg.use_phase104_lineage_coherence
+            or acfg.use_phase105_zero_encoder_damping
         )
         eff_72b = bool(
             acfg.use_phase72b_raw_vocal_choir_rescue
@@ -1393,6 +1425,8 @@ class Pipeline:
             or acfg.use_phase99_connected_phrase_optimizer
             or acfg.use_phase101_mbr_lattice
             or acfg.use_phase103_dedup_max_marginal
+            or acfg.use_phase104_lineage_coherence
+            or acfg.use_phase105_zero_encoder_damping
         )
         if eff_72a or eff_72b:
             from deepcuts.evals import _is_lead_globally_gutted
@@ -1483,6 +1517,8 @@ class Pipeline:
                 ),
                 acfg.use_phase101_mbr_lattice,
                 acfg.use_phase103_dedup_max_marginal,
+                acfg.use_phase104_lineage_coherence,
+                acfg.use_phase105_zero_encoder_damping,
             )
         )
         if n_endpoint_flags > 0 and (
@@ -1494,15 +1530,17 @@ class Pipeline:
             from deepcuts.errors import DeepcutsError
 
             raise DeepcutsError(
-                "Do not enable Phase 9.5 / 9.6 / 9.7 / 9.8 / 9.9 / 10.1 / 10.3 endpoint choosers alongside Phase 9.1 / 9.2 / 9.3 / 9.4 flags."
+                "Do not enable Phase 9.5 / 9.6 / 9.7 / 9.8 / 9.9 / 10.1 / 10.3 / 10.4 / 10.5 endpoint choosers alongside Phase 9.1 / 9.2 / 9.3 / 9.4 flags."
             )
         if n_endpoint_flags > 1:
             from deepcuts.errors import DeepcutsError
 
             raise DeepcutsError(
-                "Enable at most one of use_phase95_endpoint_chooser, use_phase96_acoustic_stem_chooser, "
+                "Mutually exclusive alignment endpoint/lattice chooser flags enabled simultaneously: "
+                "enable at most one of use_phase95_endpoint_chooser, use_phase96_acoustic_stem_chooser, "
                 "use_phase97_joint_span_seam_viterbi, use_phase98_clean_evidence_viterbi/use_phase99_connected_phrase_optimizer, "
-                "use_phase101_mbr_lattice, and use_phase103_dedup_max_marginal."
+                "use_phase101_mbr_lattice, use_phase103_dedup_max_marginal, use_phase104_lineage_coherence, "
+                "and use_phase105_zero_encoder_damping."
             )
 
         lines_72ab_saved = list(final_lines)
@@ -1517,6 +1555,8 @@ class Pipeline:
             or acfg.use_phase99_connected_phrase_optimizer
             or acfg.use_phase101_mbr_lattice
             or acfg.use_phase103_dedup_max_marginal
+            or acfg.use_phase104_lineage_coherence
+            or acfg.use_phase105_zero_encoder_damping
         )
         eff_82b = bool(
             acfg.use_phase82b_phoneme_melisma_releases
@@ -1527,6 +1567,8 @@ class Pipeline:
             or acfg.use_phase99_connected_phrase_optimizer
             or acfg.use_phase101_mbr_lattice
             or acfg.use_phase103_dedup_max_marginal
+            or acfg.use_phase104_lineage_coherence
+            or acfg.use_phase105_zero_encoder_damping
         )
         if eff_82a or eff_82b:
             from deepcuts.phase82_micro_seams import run_phase82_micro_seam_refinement
@@ -1873,12 +1915,14 @@ class Pipeline:
         p101_res = None
         p103_res = None
         p104_res = None
+        p105_res = None
         if (
             bool(acfg.use_phase98_clean_evidence_viterbi)
             or bool(acfg.use_phase99_connected_phrase_optimizer)
             or bool(acfg.use_phase101_mbr_lattice)
             or bool(acfg.use_phase103_dedup_max_marginal)
             or bool(acfg.use_phase104_lineage_coherence)
+            or bool(acfg.use_phase105_zero_encoder_damping)
         ):
             enabled_lattice_flags = [
                 flag_name
@@ -1894,6 +1938,10 @@ class Pipeline:
                     ("use_phase101_mbr_lattice", bool(acfg.use_phase101_mbr_lattice)),
                     ("use_phase103_dedup_max_marginal", bool(acfg.use_phase103_dedup_max_marginal)),
                     ("use_phase104_lineage_coherence", bool(acfg.use_phase104_lineage_coherence)),
+                    (
+                        "use_phase105_zero_encoder_damping",
+                        bool(acfg.use_phase105_zero_encoder_damping),
+                    ),
                 )
                 if is_on
             ]
@@ -2134,6 +2182,49 @@ class Pipeline:
                 )
                 final_lines = p104_res.lines
                 p91_tag = "+phase104_anchorfree_lineage_coherence"
+            elif bool(acfg.use_phase105_zero_encoder_damping):
+                from deepcuts.phase105_zero_encoder_damping import (
+                    FrozenPhase105ZeroEncoderDampingBundle,
+                    run_canonical_phase105_zero_encoder_damping,
+                )
+                from deepcuts.stages.align.islands import extract_vocal_features
+
+                repo_root = Path(__file__).resolve().parents[2]
+                ref105_path = Path(acfg.phase105_zero_encoder_damping_model)
+                if not ref105_path.is_absolute():
+                    ref105_path = repo_root / ref105_path
+                ref105_bundle, _ = FrozenPhase105ZeroEncoderDampingBundle.load(ref105_path)
+                cold_lns, anc_lns, has_mach_anc = self._load_verified_oneshot_snapshot_arms(
+                    song.root,
+                    lines_pre_p98,
+                    lead_override=stems.lead,
+                    backing_override=stems.backing,
+                )
+                l_db = b_db = None
+                s_fs = 0.05
+                if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+                    lf_105 = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+                    bf_105 = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+                    l_db, b_db, s_fs = lf_105.levels_db, bf_105.levels_db, lf_105.frame_s
+                p105_res = run_canonical_phase105_zero_encoder_damping(
+                    lines_pre_p98,
+                    full_nano_lines,
+                    asr_doc,
+                    p98_99_exec_wins,
+                    prof,
+                    ref105_bundle,
+                    lines_621a=lines_621a_saved,
+                    lines_72ab=lines_72ab_saved,
+                    cold_lines=cold_lns,
+                    anchored_lines=anc_lns,
+                    has_machine_anchors=has_mach_anc,
+                    lead_levels_db=l_db,
+                    backing_levels_db=b_db,
+                    stem_frame_s=s_fs,
+                    song_dir_root=song.root,
+                )
+                final_lines = p105_res.lines
+                p91_tag = "+phase105_zero_encoder_damping"
             else:
                 from deepcuts.clean_evidence_viterbi import (
                     FrozenCleanEvidenceViterbiBundle,
@@ -2271,6 +2362,11 @@ class Pipeline:
             note += (
                 f" + phase104[words:{p104_res.changed_words_count}, "
                 f"s:{p104_res.changed_starts_count}, e:{p104_res.changed_ends_count}]"
+            )
+        if p105_res is not None:
+            note += (
+                f" + phase105[words:{p105_res.changed_words_count}, "
+                f"s:{p105_res.changed_starts_count}, e:{p105_res.changed_ends_count}]"
             )
         if vrec_res is not None and vrec_res.inserted_lines:
             note += f" + vocal_reconciled:{len(vrec_res.inserted_lines)}"

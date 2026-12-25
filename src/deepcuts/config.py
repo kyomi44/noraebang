@@ -241,6 +241,12 @@ class AlignConfig(BaseModel):
         "evals/models/phase104_anchorfree_lineage_coherence_frozen.json"
     )
     """Path to the self-contained SHA-256-verified FrozenPhase104LineageCoherenceBundle JSON used when `use_phase104_lineage_coherence=True`."""
+    use_phase105_zero_encoder_damping: bool = False
+    """Phase 10.5 (opt-in `8/8`-retrospective-qualified challenger pending prospective batch #21+ blind evaluation; `False` retains 6.2.1A production default and `p101_mbr_lattice` as frontier prospective arm): Zero-encoder (`c == 0`) frame-heuristic prior & MBR multiplicity damping (`c0_ac_mult = 0.50`, `eta_c0_pen = 0.035`) + anchor-free coherent non-base lineage seam coupling (`eta_coh_nonbase = 0.14`, `coh_tol_ms = 25`) inside factored `max-sum` 2D Max-Marginal MBR lattice decoding."""
+    phase105_zero_encoder_damping_model: str = (
+        "evals/models/phase105_zero_encoder_damping_frozen.json"
+    )
+    """Path to the self-contained SHA-256-verified FrozenPhase105ZeroEncoderDampingBundle JSON used when `use_phase105_zero_encoder_damping=True`."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
 
