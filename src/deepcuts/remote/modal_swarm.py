@@ -289,7 +289,7 @@ def pack_overlay_files(
     """Pack `script_path` and any auxiliary `overlay_files` into an in-memory `.tar.gz` archive.
 
     Returns `(entrypoint_relname, tar_gz_bytes)`. Basenames must be unique so they can be imported
-    cleanly from `$DEEPCUTS_JOB_OVERLAY` (`PYTHONPATH` head) inside the remote container.
+    cleanly from `$DEEPCUTS_JOB_OVERLAY_DIR` (`PYTHONPATH` head) inside the remote container.
     """
     seen: dict[str, Path] = {}
     all_paths = [script_path, *overlay_files]
@@ -486,18 +486,40 @@ def execute_swarm_job_locally(
         env.setdefault("OMP_NUM_THREADS", "1")
         env.setdefault("MKL_NUM_THREADS", "1")
         env.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+        env.setdefault("NUMEXPR_NUM_THREADS", "1")
         env.update(extra_env)
 
         cmd = [sys.executable, str(script_fp), *args]
-        proc = subprocess.run(
-            cmd,
-            cwd=str(workspace_root),
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            check=False,
-        )
+        timed_out = False
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(workspace_root),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                check=False,
+            )
+            returncode = int(proc.returncode)
+            stdout_str = proc.stdout
+            stderr_str = proc.stderr
+        except subprocess.TimeoutExpired as exc:
+            timed_out = True
+            returncode = 124
+            raw_out = exc.stdout or ""
+            raw_err = exc.stderr or ""
+            stdout_str = (
+                raw_out.decode("utf-8", errors="replace")
+                if isinstance(raw_out, bytes)
+                else str(raw_out)
+            )
+            err_body = (
+                raw_err.decode("utf-8", errors="replace")
+                if isinstance(raw_err, bytes)
+                else str(raw_err)
+            )
+            stderr_str = f"{err_body}\n[modal_swarm] Job {job_id!r} timed out after {timeout_s}s.\n"
         elapsed_s = round(time.monotonic() - t0, 3)
         out_tar = pack_directory_outputs(out_dir)
         out_files = sorted(
@@ -505,10 +527,11 @@ def execute_swarm_job_locally(
         )
         return {
             "job_id": job_id,
-            "returncode": int(proc.returncode),
+            "returncode": returncode,
+            "timed_out": timed_out,
             "elapsed_s": elapsed_s,
-            "stdout": proc.stdout,
-            "stderr": proc.stderr,
+            "stdout": stdout_str,
+            "stderr": stderr_str,
             "output_files": out_files,
             "output_tar": out_tar,
             "host_cpu_count": int(os.cpu_count() or 1),

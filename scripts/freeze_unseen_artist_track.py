@@ -47,6 +47,35 @@ def _git_head_full() -> str:
         return "unknown"
 
 
+_VERIFIED_FROZEN_BUNDLE_CACHE: dict[tuple[object, ...], tuple[object, ...]] = {}
+
+
+def _load_frozen_bundle_cached(
+    loader_fn: object,
+    path: Path,
+    code_sha_fn: object | None = None,
+    **kwargs: object,
+) -> tuple[object, ...]:
+    """Cache verified immutable `@dataclass(frozen=True)` frozen bundles by `(loader_fn, file_sha256, live_code_sha, kwargs)`.
+
+    Eliminates ~30 MB/call of redundant Python JSON re-parsing across multi-track batch freezes and
+    test suites while guaranteeing 0% stale cache hits if any bundle file or transitive source file
+    changes on disk.
+    """
+    call_fn = loader_fn  # type: ignore[assignment]
+    if not path.exists() or not path.is_file():
+        return call_fn(path, **kwargs)  # type: ignore[operator]
+    raw_file_sha = hashlib.sha256(path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+    live_code_sha = code_sha_fn() if callable(code_sha_fn) else ""
+    cache_key = (loader_fn, raw_file_sha, live_code_sha, tuple(sorted(kwargs.items())))
+    cached = _VERIFIED_FROZEN_BUNDLE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    loaded = call_fn(path, **kwargs)  # type: ignore[operator]
+    _VERIFIED_FROZEN_BUNDLE_CACHE[cache_key] = loaded
+    return loaded
+
+
 def _lines_dump(lines: list) -> list[dict[str, object]]:
     return [ln.model_dump(exclude_none=True) for ln in lines]
 
@@ -241,12 +270,16 @@ def _load_and_run_optional_phase103_arms(
     from deepcuts.errors import DeepcutsError
     from deepcuts.phase103_dedup_max_marginal import (
         FrozenPhase103DedupMaxMarginalBundle,
+        compute_phase103_dedup_max_marginal_code_sha256,
         run_canonical_phase103_dedup_max_marginal,
     )
 
     p103_path = repo_root / "evals" / "models" / "phase103_dedup_max_marginal_frozen.json"
-    p103_bundle, p103_bundle_sha = FrozenPhase103DedupMaxMarginalBundle.load(
-        p103_path, verify_code_sha=True
+    p103_bundle, p103_bundle_sha = _load_frozen_bundle_cached(
+        FrozenPhase103DedupMaxMarginalBundle.load,
+        p103_path,
+        compute_phase103_dedup_max_marginal_code_sha256,
+        verify_code_sha=True,
     )
     p103_arm = run_canonical_phase103_dedup_max_marginal(
         p82ab_lines,
@@ -348,12 +381,16 @@ def _load_and_run_optional_phase104_arms(
     from deepcuts.errors import DeepcutsError
     from deepcuts.phase104_anchorfree_lineage_coherence import (
         FrozenPhase104LineageCoherenceBundle,
+        compute_phase104_lineage_coherence_code_sha256,
         run_canonical_phase104_lineage_coherence,
     )
 
     p104_path = repo_root / "evals" / "models" / "phase104_anchorfree_lineage_coherence_frozen.json"
-    p104_bundle, p104_bundle_sha = FrozenPhase104LineageCoherenceBundle.load(
-        p104_path, verify_code_sha=True
+    p104_bundle, p104_bundle_sha = _load_frozen_bundle_cached(
+        FrozenPhase104LineageCoherenceBundle.load,
+        p104_path,
+        compute_phase104_lineage_coherence_code_sha256,
+        verify_code_sha=True,
     )
     p104_arm = run_canonical_phase104_lineage_coherence(
         p82ab_lines,
@@ -457,12 +494,16 @@ def _load_and_run_optional_phase105_arms(
     from deepcuts.errors import DeepcutsError
     from deepcuts.phase105_zero_encoder_damping import (
         FrozenPhase105ZeroEncoderDampingBundle,
+        compute_phase105_zero_encoder_damping_code_sha256,
         run_canonical_phase105_zero_encoder_damping,
     )
 
     p105_path = repo_root / "evals" / "models" / "phase105_zero_encoder_damping_frozen.json"
-    p105_bundle, p105_bundle_sha = FrozenPhase105ZeroEncoderDampingBundle.load(
-        p105_path, verify_code_sha=True
+    p105_bundle, p105_bundle_sha = _load_frozen_bundle_cached(
+        FrozenPhase105ZeroEncoderDampingBundle.load,
+        p105_path,
+        compute_phase105_zero_encoder_damping_code_sha256,
+        verify_code_sha=True,
     )
     p105_arm = run_canonical_phase105_zero_encoder_damping(
         p82ab_lines,
@@ -683,62 +724,86 @@ def freeze_unseen_song(
 
     from deepcuts.acoustic_stem_chooser import (
         FrozenAcousticStemChooserBundle,
+        compute_acoustic_stem_chooser_code_sha256,
         run_canonical_phase96_acoustic_stem_chooser,
     )
     from deepcuts.clean_evidence_viterbi import (
         FrozenCleanEvidenceViterbiBundle,
+        compute_clean_evidence_viterbi_code_sha256,
         run_canonical_phase98_clean_evidence_viterbi,
     )
     from deepcuts.connected_phrase_optimizer import (
         FrozenConnectedPhraseBundle,
+        compute_connected_phrase_code_sha256,
         run_canonical_phase99_connected_phrase_optimizer,
     )
     from deepcuts.endpoint_chooser import (
         FrozenEndpointChooserBundle,
+        compute_endpoint_chooser_code_sha256,
         run_canonical_phase95_endpoint_chooser,
     )
     from deepcuts.errors import DeepcutsError
     from deepcuts.joint_span_seam_viterbi import (
         FrozenJointSpanSeamBundle,
+        compute_joint_span_seam_code_sha256,
         run_canonical_phase97_joint_span_seam_viterbi,
     )
+    from deepcuts.learned_refiner import compute_learned_refiner_code_sha256
     from deepcuts.phase92_contract import load_phase92_bundle
     from deepcuts.phase93_contract import load_phase93_bundle
     from deepcuts.phase101_mbr_lattice import (
         FrozenPhase101MbrLatticeBundle,
+        compute_phase101_mbr_lattice_code_sha256,
         run_canonical_phase101_mbr_lattice,
     )
+    from deepcuts.sequence_selector import compute_sequence_selector_code_sha256
 
-    p92_bundle, p92_bundle_sha, p92_code_sha = load_phase92_bundle(
-        REPO_ROOT / "evals" / "models" / "phase92_learned_refiner_frozen.json"
+    p92_bundle, p92_bundle_sha, p92_code_sha = _load_frozen_bundle_cached(
+        load_phase92_bundle,
+        REPO_ROOT / "evals" / "models" / "phase92_learned_refiner_frozen.json",
+        compute_learned_refiner_code_sha256,
     )
-    p93_bundle, p93_bundle_sha, p93_code_sha = load_phase93_bundle(
-        REPO_ROOT / "evals" / "models" / "phase93_sequence_selector_frozen.json"
+    p93_bundle, p93_bundle_sha, p93_code_sha = _load_frozen_bundle_cached(
+        load_phase93_bundle,
+        REPO_ROOT / "evals" / "models" / "phase93_sequence_selector_frozen.json",
+        compute_sequence_selector_code_sha256,
     )
-    p95_bundle, p95_bundle_sha = FrozenEndpointChooserBundle.load(
+    p95_bundle, p95_bundle_sha = _load_frozen_bundle_cached(
+        FrozenEndpointChooserBundle.load,
         REPO_ROOT / "evals" / "models" / "phase95_endpoint_chooser_frozen.json",
+        compute_endpoint_chooser_code_sha256,
         verify_code_sha=True,
     )
-    p96_bundle, p96_bundle_sha = FrozenAcousticStemChooserBundle.load(
+    p96_bundle, p96_bundle_sha = _load_frozen_bundle_cached(
+        FrozenAcousticStemChooserBundle.load,
         REPO_ROOT / "evals" / "models" / "phase96_acoustic_stem_chooser_frozen.json",
+        compute_acoustic_stem_chooser_code_sha256,
         verify_code_sha=True,
     )
-    p97_bundle, p97_bundle_sha = FrozenJointSpanSeamBundle.load(
+    p97_bundle, p97_bundle_sha = _load_frozen_bundle_cached(
+        FrozenJointSpanSeamBundle.load,
         REPO_ROOT / "evals" / "models" / "phase97_joint_span_seam_frozen.json",
+        compute_joint_span_seam_code_sha256,
         verify_code_sha=True,
         expected_parent_phase96_sha256=p96_bundle_sha,
     )
-    p98_bundle, p98_bundle_sha = FrozenCleanEvidenceViterbiBundle.load(
+    p98_bundle, p98_bundle_sha = _load_frozen_bundle_cached(
+        FrozenCleanEvidenceViterbiBundle.load,
         REPO_ROOT / "evals" / "models" / "phase98_clean_evidence_viterbi_frozen.json",
+        compute_clean_evidence_viterbi_code_sha256,
         verify_code_sha=True,
     )
-    p99_bundle, p99_bundle_sha = FrozenConnectedPhraseBundle.load(
+    p99_bundle, p99_bundle_sha = _load_frozen_bundle_cached(
+        FrozenConnectedPhraseBundle.load,
         REPO_ROOT / "evals" / "models" / "phase99_connected_phrase_frozen.json",
+        compute_connected_phrase_code_sha256,
         verify_code_sha=True,
         expected_parent_phase98_sha256=p98_bundle_sha,
     )
-    p101_bundle, p101_bundle_sha = FrozenPhase101MbrLatticeBundle.load(
+    p101_bundle, p101_bundle_sha = _load_frozen_bundle_cached(
+        FrozenPhase101MbrLatticeBundle.load,
         REPO_ROOT / "evals" / "models" / "phase101_mbr_lattice_frozen.json",
+        compute_phase101_mbr_lattice_code_sha256,
         verify_code_sha=True,
     )
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -59,41 +60,74 @@ def load_jobs_manifest(manifest_path: Path) -> list[SwarmJobSpec]:
     return specs
 
 
+_FLOAT_LITERAL_RE = re.compile(r"-?\d+\.\d+(?:[eE][+-]?\d+)?")
+
+
+def _redact_float_literals(text: str) -> str:
+    """Redact decimal float literals so error tails can never leak timestamps to stdout."""
+    return _FLOAT_LITERAL_RE.sub("<REDACTED_FLOAT>", text)
+
+
+def _assert_zero_floats_in_batch_report(obj: Any, path: str = "batch_report") -> None:
+    """Defense-in-depth guard ensuring ZERO float values ever appear in batch-freeze stdout JSON."""
+    if isinstance(obj, float):
+        raise ValueError(f"Timestamp-free batch-freeze invariant violated: float at {path}={obj!r}")
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            _assert_zero_floats_in_batch_report(v, f"{path}.{k}")
+    elif isinstance(obj, (list, tuple)):
+        for idx, v in enumerate(obj):
+            _assert_zero_floats_in_batch_report(v, f"{path}[{idx}]")
+
+
 def _run_one_batch_freeze_track(
     track_spec: dict[str, Any],
     *,
     repo_root: Path,
     export_arm: str,
     compute: str,
+    prep_script_override: Path | None = None,
 ) -> dict[str, Any]:
-    """Execute `prepare_unseen_song_ear_verify.py` for one track (timestamp-free stdout)."""
-    prep_script = repo_root / "scripts" / "prepare_unseen_song_ear_verify.py"
+    """Execute `prepare_unseen_song_ear_verify.py` for one track (100% timestamp/float-free stdout)."""
+    prep_script = (
+        prep_script_override
+        if prep_script_override is not None
+        else (repo_root / "scripts" / "prepare_unseen_song_ear_verify.py")
+    )
     if not prep_script.exists():
         raise FileNotFoundError(
             f"Missing {prep_script}; merge Phase 10.3 systems wiring before running batch-freeze."
         )
-    source = str(track_spec["source"])
+    raw_source = str(track_spec["source"]).strip()
+    expanded_source = str(Path(raw_source).expanduser())
+    eff_compute = str(track_spec.get("compute") or compute).strip() or compute
+    eff_export_arm = str(track_spec.get("export_arm") or export_arm).strip() or export_arm
     cmd = [
         sys.executable,
         str(prep_script),
-        source,
+        expanded_source,
         "--compute",
-        compute,
+        eff_compute,
         "--export-arm",
-        export_arm,
+        eff_export_arm,
     ]
-    for flag, key in (
-        ("--artist", "artist"),
-        ("--title", "title"),
-        ("--lyrics", "lyrics"),
-        ("--lyrics-mode", "lyrics_mode"),
-        ("--freeze-out", "freeze_out"),
+    for flag, key, is_path in (
+        ("--artist", "artist", False),
+        ("--title", "title", False),
+        ("--album", "album", False),
+        ("--lyrics", "lyrics", True),
+        ("--lyrics-mode", "lyrics_mode", False),
+        ("--freeze-out", "freeze_out", True),
+        ("--config", "config", True),
     ):
         val = track_spec.get(key)
         if val is not None and str(val).strip():
-            cmd.extend([flag, str(val)])
+            s_val = str(Path(str(val).strip()).expanduser()) if is_path else str(val).strip()
+            cmd.extend([flag, s_val])
     if bool(track_spec.get("asr")):
         cmd.append("--asr")
+    if bool(track_spec.get("resume_post_freeze")):
+        cmd.append("--resume-post-freeze")
 
     t0 = time.monotonic()
     proc = subprocess.run(
@@ -103,18 +137,25 @@ def _run_one_batch_freeze_track(
         text=True,
         check=False,
     )
+    elapsed_ms = int(round((time.monotonic() - t0) * 1000.0))
     summary_obj: dict[str, Any] | None = None
     if proc.returncode == 0 and proc.stdout.strip():
         try:
-            summary_obj = json.loads(proc.stdout.strip())
-        except json.JSONDecodeError:
+            parsed = json.loads(proc.stdout.strip())
+            if isinstance(parsed, dict):
+                _assert_zero_floats_in_batch_report(parsed, "track_summary")
+                summary_obj = parsed
+        except (json.JSONDecodeError, ValueError):
             summary_obj = None
+    raw_tail = "\n".join(proc.stderr.splitlines()[-10:]) if proc.returncode != 0 else ""
     return {
-        "source": source,
+        "source": raw_source,
+        "artist": str(track_spec.get("artist") or "").strip(),
+        "title": str(track_spec.get("title") or "").strip(),
         "returncode": int(proc.returncode),
-        "elapsed_s": round(time.monotonic() - t0, 2),
+        "elapsed_ms": elapsed_ms,
         "summary": summary_obj,
-        "stderr_tail": "\n".join(proc.stderr.splitlines()[-10:]) if proc.returncode != 0 else "",
+        "stderr_tail": _redact_float_literals(raw_tail) if raw_tail else "",
     }
 
 
@@ -125,16 +166,17 @@ def run_parallel_batch_freeze(
     max_workers: int = 3,
     export_arm: str = "frontier",
     compute: str = "modal",
+    prep_script_override: Path | None = None,
 ) -> dict[str, Any]:
     """Fan out multiple unseen tracks concurrently onto Modal GPUs via `prepare_unseen_song_ear_verify.py`."""
-    raw = json.loads(batch_manifest_path.read_text(encoding="utf-8"))
+    raw = json.loads(Path(batch_manifest_path).expanduser().read_text(encoding="utf-8"))
     tracks = raw["tracks"] if isinstance(raw, dict) and "tracks" in raw else raw
     if not isinstance(tracks, list) or not tracks:
         raise ValueError(f"Expected non-empty 'tracks' list in {batch_manifest_path}")
     for idx, t in enumerate(tracks):
         if not isinstance(t, dict) or not str(t.get("source", "")).strip():
             raise ValueError(f"Track entry #{idx} missing required 'source' field")
-        src_p = Path(str(t["source"]))
+        src_p = Path(str(t["source"]).strip()).expanduser()
         if not src_p.exists():
             raise FileNotFoundError(f"Track #{idx} source does not exist: {src_p}")
 
@@ -149,23 +191,30 @@ def run_parallel_batch_freeze(
                 repo_root=repo_root,
                 export_arm=export_arm,
                 compute=compute,
+                prep_script_override=prep_script_override,
             )
             for t in tracks
         ]
         for fut in as_completed(futs):
             results.append(fut.result())
 
-    results.sort(key=lambda r: str(r["source"]))
-    failed = [r["source"] for r in results if int(r["returncode"]) != 0]
-    return {
+    results.sort(key=lambda r: (str(r["source"]), str(r["title"]), str(r["artist"])))
+    failed = [
+        f"{r['source']} [{r['title']}]" if r["title"] else str(r["source"])
+        for r in results
+        if int(r["returncode"]) != 0
+    ]
+    report = {
         "status": "ok" if not failed else "partial_failure",
         "track_count": len(results),
         "succeeded_count": len(results) - len(failed),
         "failed_sources": failed,
         "max_workers": workers,
-        "wall_elapsed_s": round(time.monotonic() - t0, 2),
+        "wall_elapsed_ms": int(round((time.monotonic() - t0) * 1000.0)),
         "results": results,
     }
+    _assert_zero_floats_in_batch_report(report)
+    return report
 
 
 def build_arg_parser() -> argparse.ArgumentParser:

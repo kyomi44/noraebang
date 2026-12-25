@@ -327,3 +327,129 @@ def test_prepare_shallow_git_dir_preserves_exact_head_sha(tmp_path: Path) -> Non
         ["git", "--git-dir", str(shallow), "rev-parse", "HEAD"], text=True
     ).strip()
     assert got_sha == expected_sha
+
+
+def test_batch_freeze_tilde_expansion_multitrack_disambiguation_and_zero_float_stdout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`batch-freeze` expands `~`, disambiguates multi-track album folders, forwards CLI flags,
+    and guarantees 100% zero-float / timestamp-free stdout even when a worker fails with stderr floats.
+    """
+    if str(REPO_ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    import modal_swarm_runner as runner
+
+    fake_home = tmp_path / "home"
+    album_dir = fake_home / "Downloads" / "Soulseek_Album"
+    album_dir.mkdir(parents=True)
+    (album_dir / "01 - Track One.flac").write_bytes(b"flac1")
+    (album_dir / "02 - Track Two.flac").write_bytes(b"flac2")
+    cfg_toml = fake_home / "custom.toml"
+    cfg_toml.write_text("", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(fake_home))
+
+    fake_prep = tmp_path / "fake_prep.py"
+    fake_prep.write_text(
+        "import json, sys\n"
+        "args = sys.argv[1:]\n"
+        "title = args[args.index('--title') + 1] if '--title' in args else ''\n"
+        "if title == 'Track Two':\n"
+        "    sys.stderr.write('Preflight overlap at start=12.345 end=48.910s\\n')\n"
+        "    raise SystemExit(2)\n"
+        "print(json.dumps({\n"
+        "    'status': 'READY_FOR_EAR_VERIFICATION',\n"
+        "    'resolved_source': args[0],\n"
+        "    'title': title,\n"
+        "    'has_album': '--album' in args,\n"
+        "    'has_config': '--config' in args,\n"
+        "    'has_resume': '--resume-post-freeze' in args,\n"
+        "    'arms_sealed': 58,\n"
+        "}))\n",
+        encoding="utf-8",
+    )
+
+    manifest = tmp_path / "tracks.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "tracks": [
+                    {
+                        "source": "~/Downloads/Soulseek_Album",
+                        "artist": "Test Artist",
+                        "title": "Track Two",
+                        "album": "Test LP",
+                    },
+                    {
+                        "source": "~/Downloads/Soulseek_Album",
+                        "artist": "Test Artist",
+                        "title": "Track One",
+                        "album": "Test LP",
+                        "config": "~/custom.toml",
+                        "resume_post_freeze": True,
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    rep = runner.run_parallel_batch_freeze(
+        manifest,
+        repo_root=REPO_ROOT,
+        max_workers=2,
+        export_arm="frontier",
+        compute="modal",
+        prep_script_override=fake_prep,
+    )
+    assert rep["status"] == "partial_failure"
+    assert rep["track_count"] == 2
+    assert rep["succeeded_count"] == 1
+    assert rep["failed_sources"] == ["~/Downloads/Soulseek_Album [Track Two]"]
+    assert [r["title"] for r in rep["results"]] == ["Track One", "Track Two"]
+
+    r_ok, r_fail = rep["results"]
+    assert r_ok["returncode"] == 0
+    assert r_ok["summary"]["resolved_source"] == str(album_dir)
+    assert r_ok["summary"]["has_album"] is True
+    assert r_ok["summary"]["has_config"] is True
+    assert r_ok["summary"]["has_resume"] is True
+
+    assert r_fail["returncode"] == 2
+    assert "12.345" not in r_fail["stderr_tail"]
+    assert "48.910" not in r_fail["stderr_tail"]
+    assert "<REDACTED_FLOAT>" in r_fail["stderr_tail"]
+
+    # Enforce zero floats anywhere in serialized batch-freeze stdout JSON
+    runner._assert_zero_floats_in_batch_report(rep)
+    serialized = json.dumps(rep)
+    assert "12.345" not in serialized and "48.910" not in serialized
+    capsys.readouterr()
+
+
+def test_execute_swarm_job_locally_isolates_timeout_without_raising(tmp_path: Path) -> None:
+    """Timed-out job returns structured `returncode=124` & partial artifacts instead of crashing `.map()`."""
+    slow_script = tmp_path / "slow_job.py"
+    slow_script.write_text(
+        "import os, time\n"
+        "from pathlib import Path\n"
+        "(Path(os.environ['DEEPCUTS_JOB_OUT_DIR']) / 'partial.txt').write_text('saved')\n"
+        "time.sleep(5.0)\n",
+        encoding="utf-8",
+    )
+    entry, overlay_tar = pack_overlay_files(slow_script)
+    res = execute_swarm_job_locally(
+        {
+            "job_id": "slow_timeout_test",
+            "entrypoint": entry,
+            "overlay_tar": overlay_tar,
+            "timeout_s": 1,
+        },
+        workspace_root=REPO_ROOT,
+        bench_cache_root=tmp_path,
+    )
+    assert res["returncode"] == 124
+    assert res["timed_out"] is True
+    assert "timed out after 1s" in res["stderr"]
+    assert res["output_files"] == ["partial.txt"]
