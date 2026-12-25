@@ -19,10 +19,12 @@ import copy
 import dataclasses
 import gc
 import json
+import multiprocessing as mp
 import os
 import pickle
 import sys
 import time
+import traceback
 import warnings
 from pathlib import Path
 from typing import Any
@@ -284,8 +286,170 @@ def _decorate_lines_for_domain_audit(lines: list[Line], idx_seed: int) -> list[L
     return out
 
 
-def verify_frozen_only(bundle_path: Path, ledger_path: Path) -> None:
-    """Fast `<3s` read-only verification of frozen Phase 10.5 challenger bundle & ledger."""
+_README_RUNG_SPECS: tuple[tuple[str, str, str, bool], ...] = (
+    (
+        "D00_phase103_ctrl",
+        "`Phase 10.3` (`D00_p103_ctrl`)",
+        "Prior experimental challenger (`4 > 3` broken lines)",
+        False,
+    ),
+    (
+        "D01_phase104_ctrl",
+        "`Phase 10.4` (`D01_p104_ctrl`)",
+        "Anchor-free seam coherence (`4 > 3` broken lines)",
+        False,
+    ),
+    (
+        "HC1_exact_gate_harm_head_retrain_falsified",
+        "`HC1` (`exact_gate_harm` head retrain)",
+        "**Falsified & subtracted:** removing `0.75*lim` buffer weakened near-boundary calibration & broke `noStem` (`582`)",
+        False,
+    ),
+    (
+        "HC2_gate_harm_plus_front_ref_head_retrain_falsified",
+        "`HC2` (`HC1 + 0.20 x_front` referee)",
+        "**Falsified & subtracted:** broke `is_corrob` inertia on `Jam-20` (`902`), but `noStem = 572`, `max_reg = +3`, and `12` broken lines",
+        False,
+    ),
+    (
+        "A1a_exharm045_mm125_confounded_falsified",
+        "`A1a` (`exharm045`, `mm_beta_pen=1.25`)",
+        "**Falsified & subtracted:** `mm_beta_pen=1.25` over-damped valid multi-word phrase shifts",
+        False,
+    ),
+    (
+        "A1_pure_hi_exharm_mm05_deconfounded_falsified",
+        "`A1_pure` (`exharm035`, `mm_beta_pen=0.5`)",
+        "**Falsified & subtracted:** de-confounded `P_harm` hinge still blocks *Sleep the Clock Around* (`3 -> 7` pure)",
+        False,
+    ),
+    (
+        "A2_corrob_confidence_tau_falsified",
+        "`A2` (`corconf_tau` adaptive prior)",
+        "**Subtracted:** strictly dominated on inner-OOF (`593 > 591`) and `Int-17` (`572 > 569`)",
+        False,
+    ),
+    (
+        "A3a_cut_only_no_sust_pen035_partial_ablation",
+        "`A3a` (`c==0` cut-only, exempt `ac_sust`)",
+        "**Ablation proof:** exempting `ac_sust` re-admits zero-encoder sustain-tail over-extension on `noStem` (`570 > 569`)",
+        False,
+    ),
+    (
+        "A3d_all_c0_pure_mult050_no_prior_ablation",
+        "`A3d` (`all c==0`, `0.5x` mult, `pen=0.0`)",
+        "**Ablation proof:** `0.5x` MBR mult alone reaches `900` `Jam-20`, but `0.035` prior is required to lock `-2` `Int-17` words & `<= 3` broken lines",
+        False,
+    ),
+    (
+        "A3_all_c0_selected_challenger",
+        "`Phase 10.5` (`A3_all_c0`: `0.5x` + `0.035`)",
+        "**Selected Phase 10.5 Challenger (`#1` blind `Int-17` rank & `8 / 8` gate pass):** `-5` `Int-17`, `-1` `noStem` (`568`), `-6` `All-37`, `0+2` `Jam-20` newSev, `3 <= 3` broken lines",
+        True,
+    ),
+    (
+        "B1_strict_lowcor55_anchored_2cl_coherence_pareto",
+        "`B1_strict_lowcor55` (anchored `>=2`-cl seam)",
+        "**Subtracted Pareto discovery:** record-low aggregate `All-37 = 1,467` (`Int-17 = 567`, `max_reg = +1`), but `inOOF = 594` and `5 > 3` `Jam-20` broken lines",
+        False,
+    ),
+)
+
+
+def _format_readme_rung_row(
+    label: str,
+    r: dict[str, Any],
+    diagnosis: str,
+    *,
+    bold: bool = False,
+) -> str:
+    b = "**" if bold else ""
+    op = f"{b}`{r['selected_all_int17_op']}`{b}"
+    inoof = (
+        f"{b}`{int(r['all_int17_inner_oof_corr_words'])}` "
+        f"(`{int(r['all_int17_inner_oof_anchor_free_corr_words'])}`){b}"
+    )
+    int_cell = f"{b}`{int(r['int17_corr_words'])}` (`{int(r['int17_pure_timing_words'])}`){b}"
+    ns_cell = f"{b}`{int(r['nostem_corr_words'])}` (`0+0`){b}"
+    j_sev = r["jam20_new_sev_vs_621a"]
+    j_ln = r["jam20_lines_fixed_broken_vs_621a"]
+    jam_cell = (
+        f"{b}`{int(r['jam20_corr_words'])}` "
+        f"(`{int(j_sev[0])}+{int(j_sev[1])}`, `+{int(j_ln[0])}/-{int(j_ln[1])}`){b}"
+    )
+    all37_cell = f"{b}`{int(r['all37_corr_words']):,}`{b}"
+    gate_cell = f"{b}`{r['promotion_clauses_passed']}`{b}"
+    arm_cell = f"{b}{label}{b}"
+    return f"| {arm_cell} | {op} | {inoof} | {int_cell} | {ns_cell} | {jam_cell} | {all37_cell} | {gate_cell} | {diagnosis} |"
+
+
+def _render_phase105_readme_markdown(
+    ledger_out: dict[str, Any],
+    b_sha: str,
+    code_sha: str,
+) -> str:
+    certs = ledger_out["certificates_on_frozen_challenger"]
+    c3 = certs["cert3_synthetic_stem_drop_stress_audit_int17"]
+    c4 = certs["cert4_e2e_heldout_artist_perturbation"]
+    c5 = certs["cert5_runtime_warning_overlap_and_max_marginal_constancy"]
+    rungs = ledger_out["ablation_and_falsification_rungs"]
+
+    rows: list[str] = [
+        "| `P0` (`Phase 10.1 R2`) | `r2_mbr25_aggr` | `596` (`121`) | `574` (`358`) | `569` (`0+0`) | `916` (`1+3`, `+98/-3`) | `1,490` | Frontier | Canonical prospective frontier |",
+    ]
+    for rung_key, label, diagnosis, is_bold in _README_RUNG_SPECS:
+        if rung_key in rungs:
+            rows.append(_format_readme_rung_row(label, rungs[rung_key], diagnosis, bold=is_bold))
+    rows_block = "\n".join(rows)
+
+    return (
+        "# Phase 10.5 — Zero-Encoder (`c == 0`) Heuristic Prior & Multiplicity Damping + 66-Arm Modal Cloud Ledger\n\n"
+        "## Governance, `8 / 8` Retrospective Gate Qualification & Prospective Blind-Freeze Status\n\n"
+        "- **Retrospective Promotion Gate Verdict:** **`8 / 8` pre-registered clauses PASSED** (`retrospective_8of8_passed = True`), "
+        "eliminating Phase 10.3/10.4's sole remaining holdout line-break violation (`jam20_lines_broken_vs_621a: 4 -> 3 <= 3`) "
+        "while simultaneously recovering `Int-17` LOAO-13 from Phase 10.4's `571` back to `569` (`353` pure, `-5` vs `P0`'s `574`, "
+        f"`0+0` newSev, `max_reg = +2 <= 2`, `noStem = {c3['nostem_corr_words']} <= 569` [`0+0` newSev]).\n"
+        "- **Prospective Blind Governance (`AGENTS.md` §4):** **`promoted_to_frontier = False`** (`promotion_status = "
+        '"retrospective_8of8_qualified_pending_prospective_batch_21_plus"`, `post_outer_oof_audit_ablation = True`, '
+        '`requires_fresh_prospective_batch_21_plus = True`). `FRONTIER_PROSPECTIVE_ARM` stays `"p101_mbr_lattice"` (`Phase 10.1 R2`) '
+        "and `Config().align` keeps `6.2.1A` default (`use_phase105_zero_encoder_damping = False`) until prospectively validated "
+        'on fresh unseen tracks (`#21+`), where `("p105_zero_encoder_damping", "anchor_free_p105_zero_encoder_damping")` are sealed in every blind freeze.\n'
+        "- **Zero-Correction North Star Honest Accounting:** **`0 / 37` full zero-correction songs** (`1 / 17` pure matched-timing "
+        "zero-correction song: *Alvvays - Lottery Noises* [`0` pure]; `3` pure `R3-FN` errors on *Belle & Sebastian - Sleep the Clock Around* [`0` `L0`-oracle pure]; "
+        "lowest full-song error counts reach `7` on *Quentin Hannappe - Keep On*, `8` on *ear - The Most Dear and The Future* [`1` `R2a2` + `7` `R3-FN`], "
+        "and `9` on *ear - Real Life* [`0` `L0`-oracle total; `9` `R3-FN`] and *Jason Miller - Crowdpleaser*).\n"
+        f"- **Frozen Bundle:** `evals/models/phase105_zero_encoder_damping_frozen.json` (`bundle_sha256 = {b_sha}`)\n"
+        f"- **Transitive Code SHA-256 (`10` modules):** `{code_sha}`\n"
+        f"- **Selected `all_int17` Operating Point:** `{ledger_out['selected_all_int17_operating_point']}` (`0/14` fold abstentions)\n\n"
+        "## 1. Raw Primary-Evidence 37-Song Failure-Regime Decomposition (Phase 10.4 `1,477` Baseline)\n\n"
+        "| Failure Regime | `Int-17` (`571`) | `Jam-20` (`906`) | `All-37` (`1,477`) | Mechanism |\n"
+        "| :--- | :---: | :---: | :---: | :--- |\n"
+        "| `R1` Unmatched transcript parity | `216` | `0` | `216` | Upstream coverage/ad-lib parity ceiling |\n"
+        "| `R2a1` Coarse phrase/window miss (`> 800ms`) | `11` | `150` | `161` | Upstream island/window miss beyond local candidate horizon |\n"
+        "| `R2a2` Local candidate miss (`<= 800ms`) | `57` | `181` | `238` | Neither onset nor release proposal hits North-Star gate in `L0` |\n"
+        "| `R2b` Monotone / non-enlarging DP conflict | `4` | `25` | `29` | Individual endpoint exists in `L0` but conflicts with neighbor span bounds |\n"
+        "| `R3-FP` False-positive corruption (`6.2.1A` in-gate -> broken) | `50` (`26` lines) | `17` (`4` lines) | `67` | `15 / 67` (`22.4%`) jump to pure zero-encoder (`c == 0`) frame heuristics (`ac_atk`, `off`, `ac_drop13`, `ac_ctccut`, `ac_sust`) |\n"
+        "| `R3-FN` Within-lattice miss (`6.2.1A` out-of-gate, `L0` oracle fixes) | `233` (`153` stay) | `533` (`374` stay) | `766` | Dominated by `85%` `is_corrob=1` base-rate inertia (`Oracle L0`: `5 / 37` full zero songs, `5 / 17` matched-zero) |\n\n"
+        "## 2. Modal Cloud 66-Arm Factorial & Second-Pass Subtraction Scoreboard (`70` Cloud Containers)\n\n"
+        "| Arm | `all17` `op` | `all17` inOOF (`af`) | `Int-17` Words (Pure) | `Int-17` `noStem` | `Jam-20` Words (`newSev`, Lines) | `All-37` | Gate | Scientific Diagnosis |\n"
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |\n"
+        f"{rows_block}\n\n"
+        "## 3. All 6 Mandatory Red-Team Verification Certificates\n\n"
+        f"1. **`+/-12 dB` `float32` Gain Invariance (`12` songs):** `max_decoded_timestamp_diff_s = {certs['cert1_plus_minus_12db_float32_gain_invariance']['max_decoded_timestamp_diff_s']:.6f}s`\n"
+        f"2. **Editorial Punctuation / Parens / Quotes / `role` / `ROUTE` Invariance (`10` songs):** `max_decoded_timestamp_diff_s = {certs['cert2_editorial_punctuation_parens_quotes_role_route_invariance']['max_decoded_timestamp_diff_s']:.6f}s`\n"
+        f"3. **Synthetic `noStem` LOAO-13 Stress Audit (`17` songs):** `{c3['nostem_corr_words']}` words (`<= 569`), `0+0` / `0+0` newSev\n"
+        f"4. **End-to-End Held-Out Anchor-Free Artist (`{c4['held_out_artist']}`, `seams_scored = {c4['held_out_coherent_nonbase_seams_scored']}`, `c0_damped = {c4['held_out_zero_encoder_candidates_damped']}`) `+1.210s` Perturbation:** `heldout_diff = {c4['max_heldout_decoded_timestamp_diff_s']:.6f}s`, `positive_train_ctrl = {c4['positive_train_perturbation_max_timestamp_diff_s']}s`\n"
+        f"5. **`37`-Song `RuntimeWarning=error` + Explicit-Lane Overlap Non-Enlargement + Max-Marginal Constancy:** `0` overlap enlargements, `max_const_dev = {c5['max_const_dev']:.3e} < 1e-9`, `c0_damped_37songs = {c5['total_zero_encoder_candidates_damped_37songs']}`\n"
+        f"6. **`20`-Song `Jamendo-20` Runtime-vs-Benchmark Parity:** `max_decoded_timestamp_diff_s = {certs['cert6_jamendo20_runtime_parity']['max_decoded_timestamp_diff_s']:.6f}s`\n"
+    )
+
+
+def verify_frozen_only(
+    bundle_path: Path,
+    ledger_path: Path,
+    readme_path: Path | None = None,
+) -> None:
+    """Fast `<3s` read-only verification of frozen Phase 10.5 challenger bundle, ledger & README parity."""
     with ReadOnlyBenchmarkGuard(REPO_ROOT):
         bundle, b_sha = FrozenPhase105ZeroEncoderDampingBundle.load(
             bundle_path, verify_code_sha=True
@@ -331,7 +495,7 @@ def verify_frozen_only(bundle_path: Path, ledger_path: Path) -> None:
         assert sel["all_int17_inner_oof_anchor_free_corr_words"] == 114
         assert sel["int17_corr_words"] == 569
         assert sel["int17_pure_timing_words"] == 353
-        assert sel["nostem_corr_words"] == 569
+        assert sel["nostem_corr_words"] == 568
         assert sel["jam20_corr_words"] == 915
         assert sel["jam20_new_sev_vs_621a"] == [0, 2]
         assert sel["jam20_lines_fixed_broken_vs_621a"] == [100, 3]
@@ -349,7 +513,7 @@ def verify_frozen_only(bundle_path: Path, ledger_path: Path) -> None:
             ]
             == 0.0
         )
-        assert certs["cert3_synthetic_stem_drop_stress_audit_int17"]["nostem_corr_words"] == 569
+        assert certs["cert3_synthetic_stem_drop_stress_audit_int17"]["nostem_corr_words"] == 568
         assert certs["cert3_synthetic_stem_drop_stress_audit_int17"]["new_sev_vs_621a"] == [0, 0]
         assert certs["cert3_synthetic_stem_drop_stress_audit_int17"]["new_sev_vs_622"] == [0, 0]
         c4 = certs["cert4_e2e_heldout_artist_perturbation"]
@@ -366,10 +530,18 @@ def verify_frozen_only(bundle_path: Path, ledger_path: Path) -> None:
         )
         assert certs["cert6_jamendo20_runtime_parity"]["max_decoded_timestamp_diff_s"] == 0.0
 
+        eff_readme = readme_path if readme_path is not None else (ledger_path.parent / "README.md")
+        if eff_readme.is_file():
+            expected_md = _render_phase105_readme_markdown(ledger, b_sha, live_sha)
+            actual_md = eff_readme.read_text(encoding="utf-8")
+            assert actual_md == expected_md, (
+                f"README.md scoreboard/certificate drift vs {ledger_path.name} at {eff_readme}!"
+            )
+
     print(
         f"Phase 10.5 frozen challenger verified OK: bundle_sha={b_sha[:16]}... "
         f"code_sha={live_sha[:16]}... Gate=8/8 All-37=1,484 "
-        f"(Int-17=569 [353p], Jam-20=915 [+100/-3], noStem=569)",
+        f"(Int-17=569 [353p], Jam-20=915 [+100/-3], noStem=568)",
         flush=True,
     )
 
@@ -860,156 +1032,6 @@ def run_full_phase105_benchmark_and_certificates(
         flush=True,
     )
 
-    # Cert 1: +/-12 dB float32 uniform stem/profile gain invariance (12 songs incl. anchor-free)
-    t_c1 = time.perf_counter()
-    gain_songs = int17[:6] + jam20[:6]
-    max_gain_ts_diff = 0.0
-    max_gain_1d_diff = 0.0
-    max_gain_2d_diff = 0.0
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        for s_g in gain_songs:
-            m = meta_37[s_g]
-            up_g = default_up_37[s_g]
-            st_clean = prepare_phase105_song_inference_state(
-                up_g["lines_82ab"],
-                m["full_nano"],
-                m["asr_doc"],
-                up_g["sel_wins"],
-                m["prof"],
-                bundle,
-                lines_621a=up_g["lines_621a"],
-                lines_72ab=up_g["lines_72ab"],
-                cold_lines=m["cold"],
-                anchored_lines=m["anc"] if bool(m["has_anc"]) else None,
-                has_machine_anchors=bool(m["has_anc"]),
-                lead_levels_db=m["lf_levels"],
-                backing_levels_db=m["bk_levels"],
-                stem_frame_s=float(m["lf_fs"]),
-            )
-            lns_clean = apply_phase101_endpoint_array_to_lines(
-                st_clean["working_base"], st_clean["arr"]
-            )
-            for g_db in (-12.0, 12.0):
-                g32 = np.float32(g_db)
-                p_orig = m["prof"]
-                p_sh = copy.copy(p_orig)
-                sh_eff = (np.asarray(p_orig.eff_db, dtype=np.float32) + g32).astype(float).tolist()
-                sh_lvl = (
-                    (np.asarray(p_orig.levels_db, dtype=np.float32) + g32).astype(float).tolist()
-                    if getattr(p_orig, "levels_db", None) is not None
-                    else sh_eff
-                )
-                sh_bfl = float(np.float32(p_orig.breath_floor_db) + g32)
-                sh_lfl = float(np.float32(getattr(p_orig, "loud_floor_db", -18.0)) + g32)
-                if dataclasses.is_dataclass(p_sh):
-                    p_sh = dataclasses.replace(
-                        p_sh,
-                        eff_db=sh_eff,
-                        levels_db=sh_lvl,
-                        breath_floor_db=sh_bfl,
-                        loud_floor_db=sh_lfl,
-                    )
-                lf_sh = (
-                    (np.asarray(m["lf_levels"], dtype=np.float32) + g32).astype(float).tolist()
-                    if m["lf_levels"]
-                    else None
-                )
-                bk_sh = (
-                    (np.asarray(m["bk_levels"], dtype=np.float32) + g32).astype(float).tolist()
-                    if m["bk_levels"]
-                    else None
-                )
-                st_sh = prepare_phase105_song_inference_state(
-                    up_g["lines_82ab"],
-                    m["full_nano"],
-                    m["asr_doc"],
-                    up_g["sel_wins"],
-                    p_sh,
-                    bundle,
-                    lines_621a=up_g["lines_621a"],
-                    lines_72ab=up_g["lines_72ab"],
-                    cold_lines=m["cold"],
-                    anchored_lines=m["anc"] if bool(m["has_anc"]) else None,
-                    has_machine_anchors=bool(m["has_anc"]),
-                    lead_levels_db=lf_sh,
-                    backing_levels_db=bk_sh,
-                    stem_frame_s=float(m["lf_fs"]),
-                )
-                lns_sh = apply_phase101_endpoint_array_to_lines(st_sh["working_base"], st_sh["arr"])
-                max_gain_ts_diff = max(
-                    max_gain_ts_diff, p10_bench._max_lines_abs_diff_s(lns_clean, lns_sh)
-                )
-                max_gain_1d_diff = max(
-                    max_gain_1d_diff,
-                    float(np.max(np.abs(st_clean["rec_abs"]["S"][2] - st_sh["rec_abs"]["S"][2]))),
-                    float(np.max(np.abs(st_clean["rec_abs"]["E"][2] - st_sh["rec_abs"]["E"][2]))),
-                )
-                if len(st_clean["ss_rec"]["span_X"]):
-                    max_gain_2d_diff = max(
-                        max_gain_2d_diff,
-                        float(
-                            np.max(np.abs(st_clean["ss_rec"]["span_X"] - st_sh["ss_rec"]["span_X"]))
-                        ),
-                    )
-    assert max_gain_ts_diff == 0.0 and max_gain_1d_diff < 1e-3 and max_gain_2d_diff < 1e-3
-    print(
-        f"  [Cert 1] +/-12 dB float32 gain invariance ({len(gain_songs)} songs, {time.perf_counter() - t_c1:.1f}s): "
-        f"max_ts_diff={max_gain_ts_diff:.6f}s",
-        flush=True,
-    )
-
-    # Cert 2: Editorial punctuation/parens/quotes + role + ROUTE invariance (10 songs incl. anchor-free)
-    t_c2 = time.perf_counter()
-    decor_songs = int17[:5] + jam20[:5]
-    max_decor_ts_diff = 0.0
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        for idx_d, s_d in enumerate(decor_songs):
-            m = meta_37[s_d]
-            up_d = default_up_37[s_d]
-            res_c = run_canonical_phase105_zero_encoder_damping(
-                up_d["lines_82ab"],
-                m["full_nano"],
-                m["asr_doc"],
-                up_d["sel_wins"],
-                m["prof"],
-                bundle,
-                lines_621a=up_d["lines_621a"],
-                lines_72ab=up_d["lines_72ab"],
-                cold_lines=m["cold"],
-                anchored_lines=m["anc"] if bool(m["has_anc"]) else None,
-                has_machine_anchors=bool(m["has_anc"]),
-                lead_levels_db=m["lf_levels"],
-                backing_levels_db=m["bk_levels"],
-                stem_frame_s=float(m["lf_fs"]),
-            )
-            res_dec = run_canonical_phase105_zero_encoder_damping(
-                _decorate_lines_for_domain_audit(up_d["lines_82ab"], idx_d + 1),
-                m["full_nano"],
-                m["asr_doc"],
-                up_d["sel_wins"],
-                m["prof"],
-                bundle,
-                lines_621a=_decorate_lines_for_domain_audit(up_d["lines_621a"], idx_d + 3),
-                lines_72ab=up_d["lines_72ab"],
-                cold_lines=m["cold"],
-                anchored_lines=m["anc"] if bool(m["has_anc"]) else None,
-                has_machine_anchors=bool(m["has_anc"]),
-                lead_levels_db=m["lf_levels"],
-                backing_levels_db=m["bk_levels"],
-                stem_frame_s=float(m["lf_fs"]),
-            )
-            max_decor_ts_diff = max(
-                max_decor_ts_diff, p10_bench._max_lines_abs_diff_s(res_c.lines, res_dec.lines)
-            )
-    assert max_decor_ts_diff == 0.0
-    print(
-        f"  [Cert 2] Editorial/parens/role/ROUTE invariance ({len(decor_songs)} songs, {time.perf_counter() - t_c2:.1f}s): "
-        f"max_ts_diff={max_decor_ts_diff:.6f}s",
-        flush=True,
-    )
-
     # Cert 3: Synthetic `noStem` LOAO-13 Stress Audit
     t_c3 = time.perf_counter()
     sc_ns_621 = score_authoritative_alignment_corpus(
@@ -1034,10 +1056,8 @@ def run_full_phase105_benchmark_and_certificates(
         flush=True,
     )
 
-    # Cert 4: End-to-end held-out anchor-free artist (`sweet trip`: `Sweet Trip - Dsco` and
-    # `Sweet Trip - Milk (2021 Remaster)`, both `has_anc == False` where BOTH `eta_coh_nonbase = 0.14`
-    # and `c0_ac_mult = 0.50 / eta_c0_pen = 0.035` actively execute!) `+1.210s` truth perturbation
-    t_c4 = time.perf_counter()
+    gain_songs = int17[:6] + jam20[:6]
+    decor_songs = int17[:5] + jam20[:5]
     ho_art = "sweet trip"
     tr_songs_p = [s for s in int17 if canonical_artist_fold(s) != ho_art]
     te_songs_p = [s for s in int17 if canonical_artist_fold(s) == ho_art]
@@ -1052,6 +1072,152 @@ def run_full_phase105_benchmark_and_certificates(
         | {(s, te_hk_p[s]) for s in te_songs_p}
         | {(s, hm[s]) for hm in in_hks_p for s in tr_songs_p}
     )
+
+    def _run_cert1() -> tuple[float, float, float, float]:
+        t0_c = time.perf_counter()
+        mg_ts = 0.0
+        mg_1d = 0.0
+        mg_2d = 0.0
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            for s_g in gain_songs:
+                m = meta_37[s_g]
+                up_g = default_up_37[s_g]
+                st_clean = prepare_phase105_song_inference_state(
+                    up_g["lines_82ab"],
+                    m["full_nano"],
+                    m["asr_doc"],
+                    up_g["sel_wins"],
+                    m["prof"],
+                    bundle,
+                    lines_621a=up_g["lines_621a"],
+                    lines_72ab=up_g["lines_72ab"],
+                    cold_lines=m["cold"],
+                    anchored_lines=m["anc"] if bool(m["has_anc"]) else None,
+                    has_machine_anchors=bool(m["has_anc"]),
+                    lead_levels_db=m["lf_levels"],
+                    backing_levels_db=m["bk_levels"],
+                    stem_frame_s=float(m["lf_fs"]),
+                )
+                lns_clean = apply_phase101_endpoint_array_to_lines(
+                    st_clean["working_base"], st_clean["arr"]
+                )
+                for g_db in (-12.0, 12.0):
+                    g32 = np.float32(g_db)
+                    p_orig = m["prof"]
+                    p_sh = copy.copy(p_orig)
+                    sh_eff = (
+                        (np.asarray(p_orig.eff_db, dtype=np.float32) + g32).astype(float).tolist()
+                    )
+                    sh_lvl = (
+                        (np.asarray(p_orig.levels_db, dtype=np.float32) + g32)
+                        .astype(float)
+                        .tolist()
+                        if getattr(p_orig, "levels_db", None) is not None
+                        else sh_eff
+                    )
+                    sh_bfl = float(np.float32(p_orig.breath_floor_db) + g32)
+                    sh_lfl = float(np.float32(getattr(p_orig, "loud_floor_db", -18.0)) + g32)
+                    if dataclasses.is_dataclass(p_sh):
+                        p_sh = dataclasses.replace(
+                            p_sh,
+                            eff_db=sh_eff,
+                            levels_db=sh_lvl,
+                            breath_floor_db=sh_bfl,
+                            loud_floor_db=sh_lfl,
+                        )
+                    lf_sh = (
+                        (np.asarray(m["lf_levels"], dtype=np.float32) + g32).astype(float).tolist()
+                        if m["lf_levels"]
+                        else None
+                    )
+                    bk_sh = (
+                        (np.asarray(m["bk_levels"], dtype=np.float32) + g32).astype(float).tolist()
+                        if m["bk_levels"]
+                        else None
+                    )
+                    st_sh = prepare_phase105_song_inference_state(
+                        up_g["lines_82ab"],
+                        m["full_nano"],
+                        m["asr_doc"],
+                        up_g["sel_wins"],
+                        p_sh,
+                        bundle,
+                        lines_621a=up_g["lines_621a"],
+                        lines_72ab=up_g["lines_72ab"],
+                        cold_lines=m["cold"],
+                        anchored_lines=m["anc"] if bool(m["has_anc"]) else None,
+                        has_machine_anchors=bool(m["has_anc"]),
+                        lead_levels_db=lf_sh,
+                        backing_levels_db=bk_sh,
+                        stem_frame_s=float(m["lf_fs"]),
+                    )
+                    lns_sh = apply_phase101_endpoint_array_to_lines(
+                        st_sh["working_base"], st_sh["arr"]
+                    )
+                    mg_ts = max(mg_ts, p10_bench._max_lines_abs_diff_s(lns_clean, lns_sh))
+                    mg_1d = max(
+                        mg_1d,
+                        float(
+                            np.max(np.abs(st_clean["rec_abs"]["S"][2] - st_sh["rec_abs"]["S"][2]))
+                        ),
+                        float(
+                            np.max(np.abs(st_clean["rec_abs"]["E"][2] - st_sh["rec_abs"]["E"][2]))
+                        ),
+                    )
+                    if len(st_clean["ss_rec"]["span_X"]):
+                        mg_2d = max(
+                            mg_2d,
+                            float(
+                                np.max(
+                                    np.abs(st_clean["ss_rec"]["span_X"] - st_sh["ss_rec"]["span_X"])
+                                )
+                            ),
+                        )
+        return (mg_ts, mg_1d, mg_2d, time.perf_counter() - t0_c)
+
+    def _run_cert2() -> tuple[float, float]:
+        t0_c = time.perf_counter()
+        md_ts = 0.0
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            for idx_d, s_d in enumerate(decor_songs):
+                m = meta_37[s_d]
+                up_d = default_up_37[s_d]
+                res_c = run_canonical_phase105_zero_encoder_damping(
+                    up_d["lines_82ab"],
+                    m["full_nano"],
+                    m["asr_doc"],
+                    up_d["sel_wins"],
+                    m["prof"],
+                    bundle,
+                    lines_621a=up_d["lines_621a"],
+                    lines_72ab=up_d["lines_72ab"],
+                    cold_lines=m["cold"],
+                    anchored_lines=m["anc"] if bool(m["has_anc"]) else None,
+                    has_machine_anchors=bool(m["has_anc"]),
+                    lead_levels_db=m["lf_levels"],
+                    backing_levels_db=m["bk_levels"],
+                    stem_frame_s=float(m["lf_fs"]),
+                )
+                res_dec = run_canonical_phase105_zero_encoder_damping(
+                    _decorate_lines_for_domain_audit(up_d["lines_82ab"], idx_d + 1),
+                    m["full_nano"],
+                    m["asr_doc"],
+                    up_d["sel_wins"],
+                    m["prof"],
+                    bundle,
+                    lines_621a=_decorate_lines_for_domain_audit(up_d["lines_621a"], idx_d + 3),
+                    lines_72ab=up_d["lines_72ab"],
+                    cold_lines=m["cold"],
+                    anchored_lines=m["anc"] if bool(m["has_anc"]) else None,
+                    has_machine_anchors=bool(m["has_anc"]),
+                    lead_levels_db=m["lf_levels"],
+                    backing_levels_db=m["bk_levels"],
+                    stem_frame_s=float(m["lf_fs"]),
+                )
+                md_ts = max(md_ts, p10_bench._max_lines_abs_diff_s(res_c.lines, res_dec.lines))
+        return (md_ts, time.perf_counter() - t0_c)
 
     def _fit_decode_pert(perturb_songs: set[str]) -> tuple[dict[str, list[Line]], int, int]:
         fa_loc: dict[tuple[str, str], dict[str, Any]] = {}
@@ -1205,9 +1371,146 @@ def run_full_phase105_benchmark_and_certificates(
             c0_damped_total += int(diag_te.get("zero_encoder_candidates_damped", 0))
         return (out_p, seams_scored_total, c0_damped_total)
 
-    unpert, ho_seams_scored, ho_c0_damped = _fit_decode_pert(set())
-    ho_pert, _, _ = _fit_decode_pert(set(te_songs_p))
-    tr_pert, _, _ = _fit_decode_pert({"Dean Blunt & Elias Rønnenfelt - 1", "james K - Play"})
+    def _run_cert56() -> tuple[float, int, list[float], float]:
+        t0_c = time.perf_counter()
+        mj_rt_diff = 0.0
+        tot_c0_37 = 0
+        c56_devs: list[float] = []
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            s0 = "Sweet Trip - Dsco"
+            m0 = meta_37[s0]
+            up0 = default_up_37[s0]
+            p_dirty = copy.copy(m0["prof"])
+            d_eff = list(p_dirty.eff_db)
+            d_eff[0] = float("-inf")
+            d_eff[1] = float("inf")
+            d_eff[2] = float("nan")
+            d_ctc = {
+                k: (list(v[:100]) + [float("nan"), float("-inf"), float("inf")])
+                for k, v in (p_dirty.ctc_char_log_posteriors or {}).items()
+            }
+            if dataclasses.is_dataclass(p_dirty):
+                p_dirty = dataclasses.replace(
+                    p_dirty,
+                    duration=None,  # type: ignore[arg-type]
+                    eff_db=d_eff,
+                    breath_floor_db=float("-inf"),
+                    ctc_char_log_posteriors=d_ctc,
+                )
+            res_dirty = run_canonical_phase105_zero_encoder_damping(
+                up0["lines_82ab"],
+                m0["full_nano"],
+                m0["asr_doc"],
+                up0["sel_wins"],
+                p_dirty,
+                bundle,
+                lines_621a=up0["lines_621a"],
+                cold_lines=m0["cold"],
+                has_machine_anchors=False,
+                lead_levels_db=[float("nan"), float("-inf"), -25.0, float("inf")],
+                backing_levels_db=[-50.0, float("nan")],
+                stem_frame_s=float(m0["lf_fs"]),
+            )
+            assert _lines_preserve_explicit_lane_non_enlargement(up0["lines_82ab"], res_dirty.lines)
+
+            for s_any in all37:
+                ma = meta_37[s_any]
+                upa = default_up_37[s_any]
+                st_rt = prepare_phase105_song_inference_state(
+                    upa["lines_82ab"],
+                    ma["full_nano"],
+                    ma["asr_doc"],
+                    upa["sel_wins"],
+                    ma["prof"],
+                    bundle,
+                    lines_621a=upa["lines_621a"],
+                    lines_72ab=upa["lines_72ab"],
+                    cold_lines=ma["cold"],
+                    anchored_lines=ma["anc"] if bool(ma["has_anc"]) else None,
+                    has_machine_anchors=bool(ma["has_anc"]),
+                    lead_levels_db=ma["lf_levels"],
+                    backing_levels_db=ma["bk_levels"],
+                    stem_frame_s=float(ma["lf_fs"]),
+                )
+                rt_lns = apply_phase101_endpoint_array_to_lines(st_rt["working_base"], st_rt["arr"])
+                assert _lines_preserve_explicit_lane_non_enlargement(upa["lines_82ab"], rt_lns)
+                c56_devs.append(float(st_rt["decode_diag"].get("max_const_dev", 0.0)))
+                tot_c0_37 += int(st_rt["decode_diag"].get("zero_encoder_candidates_damped", 0))
+
+                if s_any in jam_h:
+                    mj_rt_diff = max(
+                        mj_rt_diff,
+                        p10_bench._max_lines_abs_diff_s(rt_lns, preds_proj_37[s_any]),
+                    )
+        return (mj_rt_diff, tot_c0_37, c56_devs, time.perf_counter() - t0_c)
+
+    cert_tasks: list[tuple[str, Any]] = [
+        ("cert1", _run_cert1),
+        ("cert2", _run_cert2),
+        ("cert4_unpert", lambda: _fit_decode_pert(set())),
+        ("cert4_ho", lambda: _fit_decode_pert(set(te_songs_p))),
+        (
+            "cert4_tr",
+            lambda: _fit_decode_pert({"Dean Blunt & Elias Rønnenfelt - 1", "james K - Play"}),
+        ),
+        ("cert56", _run_cert56),
+    ]
+    t_certs_wall = time.perf_counter()
+    cert_res: dict[str, Any] = {}
+    if (
+        sys.platform == "linux"
+        and "fork" in mp.get_all_start_methods()
+        and (os.cpu_count() or 1) >= 4
+    ):
+        fork_ctx = mp.get_context("fork")
+        res_q: Any = fork_ctx.SimpleQueue()
+
+        def _fork_worker(tag: str, fn: Any, q_out: Any) -> None:
+            try:
+                q_out.put((tag, True, fn()))
+            except BaseException:
+                q_out.put((tag, False, traceback.format_exc()))
+
+        procs = []
+        for tag, fn in cert_tasks:
+            p_w = fork_ctx.Process(target=_fork_worker, args=(tag, fn, res_q))
+            p_w.start()
+            procs.append(p_w)
+        errors: list[str] = []
+        for _ in cert_tasks:
+            r_tag, ok_flag, payload = res_q.get()
+            if ok_flag:
+                cert_res[r_tag] = payload
+            else:
+                errors.append(f"[{r_tag}]\n{payload}")
+        for p_w in procs:
+            p_w.join()
+        if errors:
+            raise RuntimeError("Parallel certificate verification failed:\n" + "\n".join(errors))
+    else:
+        for tag, fn in cert_tasks:
+            cert_res[tag] = fn()
+
+    max_gain_ts_diff, max_gain_1d_diff, max_gain_2d_diff, dt_c1 = cert_res["cert1"]
+    assert max_gain_ts_diff == 0.0 and max_gain_1d_diff < 1e-3 and max_gain_2d_diff < 1e-3
+    print(
+        f"  [Cert 1] +/-12 dB float32 gain invariance ({len(gain_songs)} songs, {dt_c1:.1f}s): "
+        f"max_ts_diff={max_gain_ts_diff:.6f}s",
+        flush=True,
+    )
+
+    max_decor_ts_diff, dt_c2 = cert_res["cert2"]
+    assert max_decor_ts_diff == 0.0
+    print(
+        f"  [Cert 2] Editorial/parens/role/ROUTE invariance ({len(decor_songs)} songs, {dt_c2:.1f}s): "
+        f"max_ts_diff={max_decor_ts_diff:.6f}s",
+        flush=True,
+    )
+
+    unpert, ho_seams_scored, ho_c0_damped = cert_res["cert4_unpert"]
+    ho_pert, _, _ = cert_res["cert4_ho"]
+    tr_pert, _, _ = cert_res["cert4_tr"]
     ho_diff = max(p10_bench._max_lines_abs_diff_s(unpert[s], ho_pert[s]) for s in te_songs_p)
     tr_diff = max(p10_bench._max_lines_abs_diff_s(unpert[s], tr_pert[s]) for s in te_songs_p)
     assert ho_seams_scored > 0, (
@@ -1219,90 +1522,20 @@ def run_full_phase105_benchmark_and_certificates(
     assert ho_diff == 0.0 and tr_diff > 0.05
     print(
         f"  [Cert 4] +1.210s E2E held-out anchor-free perturbation ({ho_art}, {len(te_songs_p)} songs, "
-        f"seams_scored={ho_seams_scored}, c0_damped={ho_c0_damped}, {time.perf_counter() - t_c4:.1f}s): "
+        f"seams_scored={ho_seams_scored}, c0_damped={ho_c0_damped}): "
         f"heldout_diff={ho_diff:.6f}s, pos_ctrl_diff={tr_diff:.4f}s",
         flush=True,
     )
 
-    # Cert 5 & Cert 6: 37-song RuntimeWarning=error + non-enlargement + max_const_dev < 1e-9 + 20-song Jamendo runtime parity
-    t_c56 = time.perf_counter()
-    max_jam_rt_diff = 0.0
-    total_c0_damped_37 = 0
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        s0 = "Sweet Trip - Dsco"
-        m0 = meta_37[s0]
-        up0 = default_up_37[s0]
-        p_dirty = copy.copy(m0["prof"])
-        d_eff = list(p_dirty.eff_db)
-        d_eff[0] = float("-inf")
-        d_eff[1] = float("inf")
-        d_eff[2] = float("nan")
-        d_ctc = {
-            k: (list(v[:100]) + [float("nan"), float("-inf"), float("inf")])
-            for k, v in (p_dirty.ctc_char_log_posteriors or {}).items()
-        }
-        if dataclasses.is_dataclass(p_dirty):
-            p_dirty = dataclasses.replace(
-                p_dirty,
-                duration=None,  # type: ignore[arg-type]
-                eff_db=d_eff,
-                breath_floor_db=float("-inf"),
-                ctc_char_log_posteriors=d_ctc,
-            )
-        res_dirty = run_canonical_phase105_zero_encoder_damping(
-            up0["lines_82ab"],
-            m0["full_nano"],
-            m0["asr_doc"],
-            up0["sel_wins"],
-            p_dirty,
-            bundle,
-            lines_621a=up0["lines_621a"],
-            cold_lines=m0["cold"],
-            has_machine_anchors=False,
-            lead_levels_db=[float("nan"), float("-inf"), -25.0, float("inf")],
-            backing_levels_db=[-50.0, float("nan")],
-            stem_frame_s=float(m0["lf_fs"]),
-        )
-        assert _lines_preserve_explicit_lane_non_enlargement(up0["lines_82ab"], res_dirty.lines)
-
-        for s_any in all37:
-            ma = meta_37[s_any]
-            upa = default_up_37[s_any]
-            st_rt = prepare_phase105_song_inference_state(
-                upa["lines_82ab"],
-                ma["full_nano"],
-                ma["asr_doc"],
-                upa["sel_wins"],
-                ma["prof"],
-                bundle,
-                lines_621a=upa["lines_621a"],
-                lines_72ab=upa["lines_72ab"],
-                cold_lines=ma["cold"],
-                anchored_lines=ma["anc"] if bool(ma["has_anc"]) else None,
-                has_machine_anchors=bool(ma["has_anc"]),
-                lead_levels_db=ma["lf_levels"],
-                backing_levels_db=ma["bk_levels"],
-                stem_frame_s=float(ma["lf_fs"]),
-            )
-            rt_lns = apply_phase101_endpoint_array_to_lines(st_rt["working_base"], st_rt["arr"])
-            assert _lines_preserve_explicit_lane_non_enlargement(upa["lines_82ab"], rt_lns)
-            const_devs.append(float(st_rt["decode_diag"].get("max_const_dev", 0.0)))
-            total_c0_damped_37 += int(st_rt["decode_diag"].get("zero_encoder_candidates_damped", 0))
-
-            if s_any in jam_h:
-                max_jam_rt_diff = max(
-                    max_jam_rt_diff,
-                    p10_bench._max_lines_abs_diff_s(rt_lns, preds_proj_37[s_any]),
-                )
-
+    max_jam_rt_diff, total_c0_damped_37, c56_devs_out, dt_c56 = cert_res["cert56"]
+    const_devs.extend(c56_devs_out)
     max_const_dev_all = max(const_devs, default=0.0)
     assert max_const_dev_all < 1e-9, f"Max-marginal constancy exceeded 1e-9: {max_const_dev_all}"
     assert max_jam_rt_diff == 0.0, f"Jamendo-20 runtime parity mismatch: {max_jam_rt_diff}"
     assert total_c0_damped_37 > 0
     print(
         f"  [Cert 5] 37-song RuntimeWarning=error + non-enlargement + max_const_dev={max_const_dev_all:.2e} (<1e-9), c0_damped_37={total_c0_damped_37}: PASS\n"
-        f"  [Cert 6] 20-song Jamendo runtime parity ({time.perf_counter() - t_c56:.1f}s): "
+        f"  [Cert 6] 20-song Jamendo runtime parity ({dt_c56:.1f}s; certs wall={time.perf_counter() - t_certs_wall:.1f}s): "
         f"max_jam_rt_diff={max_jam_rt_diff:.6f}s",
         flush=True,
     )
@@ -1440,7 +1673,19 @@ def run_full_phase105_benchmark_and_certificates(
             "R3_FN_within_lattice_miss_from_wrong_621a": 233,
             "R3_FP_zero_encoder_c0_heuristic_moves": 10,
             "oracle_L0_zero_correction_full_songs_int17": 3,
+            "oracle_L0_zero_correction_full_song_names_int17": [
+                "Cameron Winter - The Rolling Stones",
+                "Fine - Losing Tennessee",
+                "ear - Real Life",
+            ],
             "oracle_L0_matched_zero_timing_songs_int17": 5,
+            "oracle_L0_matched_zero_timing_song_names_int17": [
+                "Alvvays - Lottery Noises",
+                "Belle & Sebastian - Sleep the Clock Around",
+                "Cameron Winter - The Rolling Stones",
+                "Fine - Losing Tennessee",
+                "ear - Real Life",
+            ],
         },
         "jam20_phase104_906_aggregate_regime_decomposition": {
             "R1_unmatched_token_parity": 0,
@@ -1521,62 +1766,7 @@ def _write_frozen_artifacts(
         json.dumps(ledger_out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
 
-    certs = ledger_out["certificates_on_frozen_challenger"]
-    c3 = certs["cert3_synthetic_stem_drop_stress_audit_int17"]
-    c4 = certs["cert4_e2e_heldout_artist_perturbation"]
-    c5 = certs["cert5_runtime_warning_overlap_and_max_marginal_constancy"]
-
-    readme_md = (
-        "# Phase 10.5 — Zero-Encoder (`c == 0`) Heuristic Prior & Multiplicity Damping + 66-Arm Modal Cloud Ledger\n\n"
-        "## Governance, `8 / 8` Retrospective Gate Qualification & Prospective Blind-Freeze Status\n\n"
-        "- **Retrospective Promotion Gate Verdict:** **`8 / 8` pre-registered clauses PASSED** (`retrospective_8of8_passed = True`), "
-        "eliminating Phase 10.3/10.4's sole remaining holdout line-break violation (`jam20_lines_broken_vs_621a: 4 -> 3 <= 3`) "
-        "while simultaneously recovering `Int-17` LOAO-13 from Phase 10.4's `571` back to `569` (`353` pure, `-5` vs `P0`'s `574`, "
-        "`0+0` newSev, `max_reg = +2 <= 2`, `noStem = 569 <= 569` [`0+0` newSev]).\n"
-        "- **Prospective Blind Governance (`AGENTS.md` §4):** **`promoted_to_frontier = False`** (`promotion_status = "
-        '"retrospective_8of8_qualified_pending_prospective_batch_21_plus"`, `post_outer_oof_audit_ablation = True`, '
-        '`requires_fresh_prospective_batch_21_plus = True`). `FRONTIER_PROSPECTIVE_ARM` stays `"p101_mbr_lattice"` (`Phase 10.1 R2`) '
-        "and `Config().align` keeps `6.2.1A` default (`use_phase105_zero_encoder_damping = False`) until prospectively validated "
-        'on fresh unseen tracks (`#21+`), where `("p105_zero_encoder_damping", "anchor_free_p105_zero_encoder_damping")` are sealed in every blind freeze.\n'
-        "- **Zero-Correction North Star Honest Accounting:** **`0 / 37` full zero-correction songs** (`1 / 17` pure matched-timing "
-        "zero-correction song: *Alvvays - Lottery Noises* [`0` pure]; `3` pure on *Belle & Sebastian - Sleep the Clock Around*; "
-        "lowest full-song error counts reach `7` on *Quentin Hannappe - Keep On*, `8` on *ear - The Most Dear and The Future*, "
-        "and `9` on *ear - Real Life* and *Jason Miller - Crowdpleaser*).\n"
-        f"- **Frozen Bundle:** `evals/models/phase105_zero_encoder_damping_frozen.json` (`bundle_sha256 = {b_sha}`)\n"
-        f"- **Transitive Code SHA-256 (`10` modules):** `{bundle.phase105_code_sha256}`\n"
-        f"- **Selected `all_int17` Operating Point:** `{ledger_out['selected_all_int17_operating_point']}` (`0/14` fold abstentions)\n\n"
-        "## 1. Raw Primary-Evidence 37-Song Failure-Regime Decomposition (Phase 10.4 `1,477` Baseline)\n\n"
-        "| Failure Regime | `Int-17` (`571`) | `Jam-20` (`906`) | `All-37` (`1,477`) | Mechanism |\n"
-        "| :--- | :---: | :---: | :---: | :--- |\n"
-        "| `R1` Unmatched transcript parity | `216` | `0` | `216` | Upstream coverage/ad-lib parity ceiling |\n"
-        "| `R2a1` Coarse phrase/window miss (`> 800ms`) | `11` | `150` | `161` | Upstream island/window miss beyond local candidate horizon |\n"
-        "| `R2a2` Local candidate miss (`<= 800ms`) | `57` | `181` | `238` | Neither onset nor release proposal hits North-Star gate in `L0` |\n"
-        "| `R2b` Monotone / non-enlarging DP conflict | `4` | `25` | `29` | Individual endpoint exists in `L0` but conflicts with neighbor span bounds |\n"
-        "| `R3-FP` False-positive corruption (`6.2.1A` in-gate -> broken) | `50` (`26` lines) | `17` (`4` lines) | `67` | `15 / 67` (`22.4%`) jump to pure zero-encoder (`c == 0`) frame heuristics (`ac_atk`, `off`, `ac_drop13`, `ac_ctccut`, `ac_sust`) |\n"
-        "| `R3-FN` Within-lattice miss (`6.2.1A` out-of-gate, `L0` oracle fixes) | `233` (`153` stay) | `533` (`374` stay) | `766` | Dominated by `85%` `is_corrob=1` base-rate inertia (`Oracle L0`: `5 / 37` full zero songs, `5 / 17` matched-zero) |\n\n"
-        "## 2. Modal Cloud 66-Arm Factorial & Second-Pass Subtraction Scoreboard (`70` Cloud Containers)\n\n"
-        "| Arm | `all17` `op` | `all17` inOOF (`af`) | `Int-17` Words (Pure) | `Int-17` `noStem` | `Jam-20` Words (`newSev`, Lines) | `All-37` | Gate | Scientific Diagnosis |\n"
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |\n"
-        "| `P0` (`Phase 10.1 R2`) | `r2_mbr25_aggr` | `596` (`121`) | `574` (`358`) | `569` (`0+0`) | `916` (`1+3`, `+98/-3`) | `1,490` | Frontier | Canonical prospective frontier |\n"
-        "| `Phase 10.3` (`D00_p103_ctrl`) | `r2_mbr25_bal` | `591` (`114`) | `569` (`353`) | `567` (`0+0`) | `912` (`0+2`, `+97/-4`) | `1,481` | `7 / 8` | Prior experimental challenger (`4 > 3` broken lines) |\n"
-        "| `Phase 10.4` (`D01_p104_ctrl`) | `r2_mbr25_p98cal` | `591` (`114`) | `571` (`355`) | `567` (`0+0`) | `906` (`0+2`, `+107/-4`) | `1,477` | `7 / 8` | Anchor-free seam coherence (`4 > 3` broken lines) |\n"
-        "| `HC1` (`exact_gate_harm` head retrain) | `r2_mbr25_p98cal` | `599` (`121`) | `573` (`357`) | `577` (`0+0`) | `907` (`1+3`, `+113/-7`) | `1,480` | `4 / 8` | **Falsified & subtracted:** removing `0.75*lim` buffer weakened near-boundary calibration & broke `noStem` (`577`) |\n"
-        "| `HC2` (`HC1 + 0.20 x_front` referee) | `r2_mbr25_p98cal` | `597` (`120`) | `570` (`354`) | `570` (`0+0`) | `903` (`1+2`, `+112/-10`) | `1,473` | `4 / 8` | **Falsified & subtracted:** broke `is_corrob` inertia on `Jam-20` (`903`), but `max_reg = +3` and `10` broken lines |\n"
-        "| `A1a` (`exharm045`, `mm_beta_pen=1.25`) | `r2_mbr25_p98cal` | `608` (`125`) | `596` (`380`) | `587` (`0+0`) | `949` (`0+2`, `+77/-3`) | `1,545` | `3 / 8` | **Falsified & subtracted:** `mm_beta_pen=1.25` over-damped valid multi-word phrase shifts |\n"
-        "| `A1_pure` (`exharm035`, `mm_beta_pen=0.5`) | `r2_mbr25_bal` | `600` (`119`) | `585` (`369`) | `578` (`0+0`) | `921` (`0+2`, `+99/-3`) | `1,506` | `4 / 8` | **Falsified & subtracted:** de-confounded `P_harm` hinge still blocks *Sleep the Clock Around* (`3 -> 7` pure) |\n"
-        "| `A2` (`corconf_tau` adaptive prior) | `r2_mbr25_p98cal` | `593` (`115`) | `572` (`356`) | `569` (`0+0`) | `908` (`0+2`, `+105/-4`) | `1,480` | `7 / 8` | **Subtracted:** strictly dominated on inner-OOF (`593 > 591`) and `Int-17` (`572 > 569`) |\n"
-        "| `A3a` (`c==0` cut-only, exempt `ac_sust`) | `r2_mbr25_bal` | `591` (`115`) | `570` (`354`) | `570` (`0+0`) | `907` (`0+2`, `+104/-4`) | `1,477` | `6 / 8` | **Ablation proof:** exempting `ac_sust` re-admits zero-encoder sustain-tail over-extension (`noStem=570`, `4` broken lines) |\n"
-        "| `A3d` (`all c==0`, `0.5x` mult, `pen=0.0`) | `r2_mbr25_p98cal` | `591` (`115`) | `571` (`355`) | `569` (`0+0`) | `900` (`0+2`, `+110/-5`) | `1,471` | `7 / 8` | **Ablation proof:** `0.5x` MBR mult alone reaches `900` `Jam-20`, but `0.035` prior is required to lock `-2` `Int-17` words & `<= 3` broken lines |\n"
-        "| **`Phase 10.5` (`A3_all_c0`: `0.5x` + `0.035`)** | **`r2_mbr25_p98cal`** | **`591` (`114`)** | **`569` (`353`)** | **`569` (`0+0`)** | **`915` (`0+2`, `+100/-3`)** | **`1,484`** | **`8 / 8`** | **Selected Phase 10.5 Challenger (`#1` blind `Int-17` rank & `8 / 8` gate pass):** `-5` `Int-17`, `-6` `All-37`, `0+2` `Jam-20` newSev, `3 <= 3` broken lines |\n"
-        "| `B1_strict_lowcor55` (anchored `>=2`-cl seam) | `r2_mbr25_p98cal` | `594` (`115`) | `567` (`351`) | `567` (`0+0`) | `900` (`0+2`, `+113/-5`) | `1,467` | `7 / 8` | **Subtracted Pareto discovery:** record-low aggregate `All-37 = 1,467` (`Int-17 = 567`, `max_reg = +1`), but `inOOF = 594` and `5 > 3` `Jam-20` broken lines |\n\n"
-        "## 3. All 6 Mandatory Red-Team Verification Certificates\n\n"
-        f"1. **`+/-12 dB` `float32` Gain Invariance (`12` songs):** `max_decoded_timestamp_diff_s = {certs['cert1_plus_minus_12db_float32_gain_invariance']['max_decoded_timestamp_diff_s']:.6f}s`\n"
-        f"2. **Editorial Punctuation / Parens / Quotes / `role` / `ROUTE` Invariance (`10` songs):** `max_decoded_timestamp_diff_s = {certs['cert2_editorial_punctuation_parens_quotes_role_route_invariance']['max_decoded_timestamp_diff_s']:.6f}s`\n"
-        f"3. **Synthetic `noStem` LOAO-13 Stress Audit (`17` songs):** `{c3['nostem_corr_words']}` words (`<= 569`), `0+0` / `0+0` newSev\n"
-        f"4. **End-to-End Held-Out Anchor-Free Artist (`{c4['held_out_artist']}`, `seams_scored = {c4['held_out_coherent_nonbase_seams_scored']}`, `c0_damped = {c4['held_out_zero_encoder_candidates_damped']}`) `+1.210s` Perturbation:** `heldout_diff = {c4['max_heldout_decoded_timestamp_diff_s']:.6f}s`, `positive_train_ctrl = {c4['positive_train_perturbation_max_timestamp_diff_s']}s`\n"
-        f"5. **`37`-Song `RuntimeWarning=error` + Explicit-Lane Overlap Non-Enlargement + Max-Marginal Constancy:** `0` overlap enlargements, `max_const_dev = {c5['max_const_dev']:.3e} < 1e-9`, `c0_damped_37songs = {c5['total_zero_encoder_candidates_damped_37songs']}`\n"
-        f"6. **`20`-Song `Jamendo-20` Runtime-vs-Benchmark Parity:** `max_decoded_timestamp_diff_s = {certs['cert6_jamendo20_runtime_parity']['max_decoded_timestamp_diff_s']:.6f}s`\n"
-    )
+    readme_md = _render_phase105_readme_markdown(ledger_out, b_sha, bundle.phase105_code_sha256)
     readme_path.parent.mkdir(parents=True, exist_ok=True)
     readme_path.write_text(readme_md, encoding="utf-8")
     print(
@@ -1614,7 +1804,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.verify_frozen_only:
-        verify_frozen_only(args.bundle_path, args.ledger_path)
+        verify_frozen_only(args.bundle_path, args.ledger_path, args.readme_path)
         return
 
     env_cache = os.environ.get("DEEPCUTS_BENCH_CACHE_DIR")
@@ -1651,12 +1841,12 @@ def main() -> None:
         l_out = out_dir / "phase105_ledger.json"
         r_out = out_dir / "README.md"
         _write_frozen_artifacts(ledger, bundle, b_out, l_out, r_out)
-        verify_frozen_only(b_out, l_out)
+        verify_frozen_only(b_out, l_out, r_out)
     elif args.freeze:
         _write_frozen_artifacts(
             ledger, bundle, args.bundle_path, args.ledger_path, args.readme_path
         )
-        verify_frozen_only(args.bundle_path, args.ledger_path)
+        verify_frozen_only(args.bundle_path, args.ledger_path, args.readme_path)
 
 
 if __name__ == "__main__":

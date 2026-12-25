@@ -26,7 +26,7 @@ bundles:
 3. **Honest `8 / 8` Retrospective Gate Qualification & Prospective Blind Governance (`AGENTS.md` §4):**
    - First post-`10.1` challenger to pass **all `8 / 8` pre-registered retrospective promotion gate
      clauses** (`inOOF: 596 -> 591` [`114` af], `Int-17: 574 -> 569` [`353` pure, `+37/-27` lines,
-     `0+0` newSev, `max_reg = +2 <= 2`], `noStem: 569 <= 569` [`0+0` newSev], `Jam-20: 916 -> 915`
+     `0+0` newSev, `max_reg = +2 <= 2`], `noStem: 569 -> 568 <= 569` [`0+0` newSev], `Jam-20: 916 -> 915`
      [`newSev: 1+3 -> 0+2`, `+100 / -3` lines with `jam20_lines_broken_vs_621a = 3 <= 3`],
      `All-37: 1,490 -> 1,484`, `0 / 37` full zero-correction songs [`1 / 17` pure matched-zero]).
    - Because `post_outer_oof_audit_ablation = True` and `requires_fresh_prospective_batch_21_plus = True`,
@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -95,7 +96,8 @@ PHASE105_TRANSITIVE_CODE_FILES: tuple[str, ...] = (
     *PHASE104_TRANSITIVE_CODE_FILES,
 )
 
-P105_COL_END_IS_NEXT_ANY = 48
+P105_COL_END_IS_NEXT_NB = 7
+P105_COL_END_IS_NEXT_ANY = 50
 
 
 def compute_phase105_zero_encoder_damping_code_sha256(src_dir: Path | None = None) -> str:
@@ -123,7 +125,8 @@ def compute_zero_encoder_heuristic_masks(
       or Free-ASR cue indicators (`cols 0..5 == 0`) and zero base-family membership (`col 36 == 0`).
     - End `c == 0` heuristic (`e_c0_only`): `off | ac_drop13` (`col 4`), `ac_ctccut` (`col 5`), or
       `ac_sust` (`col 6`) active with zero non-base aligner indicators (`cols 0..3 == 0`), zero
-      base-family membership (`col 38 == 0`), and zero next-word onset butt-join (`col 48 == 0`).
+      non-base next-word butt-join (`col 7 == 0`), zero base-family membership (`col 38 == 0`), and
+      zero next-word onset butt-join (`col 50 == 0`).
 
     Gracefully returns all-`False` boolean vectors on empty, non-2D, or non-64-column inputs.
     """
@@ -150,6 +153,7 @@ def compute_zero_encoder_heuristic_masks(
     e_c0_only = (
         ((xe64[:, 4] > 0.5) | (xe64[:, 5] > 0.5) | (xe64[:, 6] > 0.5))
         & (np.sum(np.maximum(0.0, xe64[:, :4]), axis=1) < 0.5)
+        & (xe64[:, P105_COL_END_IS_NEXT_NB] < 0.5)
         & (xe64[:, P101_COL_END_IN_BASE] < 0.5)
         & (xe64[:, P105_COL_END_IS_NEXT_ANY] < 0.5)
     )
@@ -591,8 +595,10 @@ def decode_phase105_zero_encoder_damping_viterbi(
     Strict mathematical identity to `decode_phase104_lineage_coherence_viterbi` whenever
     `abstain_to_621a == True` or `(c0_ac_mult >= 1.0 and eta_c0_pen <= 0.0)`.
     """
-    eff_c0_mult = float(np.clip(float(c0_ac_mult), 0.05, 1.0))
-    eff_c0_pen = max(0.0, float(eta_c0_pen))
+    raw_c0_mult = float(c0_ac_mult)
+    eff_c0_mult = float(np.clip(raw_c0_mult, 0.05, 1.0)) if math.isfinite(raw_c0_mult) else 1.0
+    raw_c0_pen = float(eta_c0_pen)
+    eff_c0_pen = float(np.clip(raw_c0_pen, 0.0, 1.0)) if math.isfinite(raw_c0_pen) else 0.0
     if abstain_to_621a or (eff_c0_mult >= 1.0 and eff_c0_pen == 0.0):
         res_104 = decode_phase104_lineage_coherence_viterbi(
             rec_abs,
@@ -1486,6 +1492,7 @@ def run_canonical_phase105_zero_encoder_damping(
 __all__ = [
     "FrozenPhase105ZeroEncoderDampingBundle",
     "P105_COL_END_IS_NEXT_ANY",
+    "P105_COL_END_IS_NEXT_NB",
     "PHASE105_TRANSITIVE_CODE_FILES",
     "Phase105ZeroEncoderDampingResult",
     "build_phase103_dedup_features_from_primitives",

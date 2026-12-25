@@ -40,6 +40,7 @@ from deepcuts.phase104_anchorfree_lineage_coherence import (  # noqa: E402
 )
 from deepcuts.phase105_zero_encoder_damping import (  # noqa: E402
     P105_COL_END_IS_NEXT_ANY,
+    P105_COL_END_IS_NEXT_NB,
     PHASE105_TRANSITIVE_CODE_FILES,
     FrozenPhase105ZeroEncoderDampingBundle,
     compute_phase105_zero_encoder_damping_code_sha256,
@@ -236,7 +237,10 @@ def test_phase105_transitive_code_sha_tamper_and_scalar_guards(
         )
 
 
-def test_zero_encoder_heuristic_masks_exact_columns_and_edge_cases() -> None:
+def test_zero_encoder_heuristic_masks_exact_columns_real_feature_builder_and_edge_cases() -> None:
+    assert P105_COL_END_IS_NEXT_NB == 7
+    assert P105_COL_END_IS_NEXT_ANY == 50
+
     xs = np.zeros((4, P101_ABS_START_DIM), dtype=np.float32)
     # Row 0: pure ac_atk (`c == 0`) -> True
     xs[0, 6] = 1.0
@@ -250,14 +254,14 @@ def test_zero_encoder_heuristic_masks_exact_columns_and_edge_cases() -> None:
     xs[3, 0] = float("nan")
     xs[3, 1] = float("-inf")
 
-    xe = np.zeros((6, P101_ABS_END_DIM), dtype=np.float32)
+    xe = np.zeros((7, P101_ABS_END_DIM), dtype=np.float32)
     # Row 0: pure off | ac_drop13 (`col 4 = 1`) -> True
     xe[0, 4] = 1.0
     # Row 1: pure ac_ctccut (`col 5 = 1`) -> True
     xe[1, 5] = 1.0
     # Row 2: pure ac_sust (`col 6 = 1`) -> True
     xe[2, 6] = 1.0
-    # Row 3: ac_sust + next-word onset butt-join (`col 48 = 1`) -> False
+    # Row 3: ac_sust + next-word onset butt-join (`col 50 = 1`, `col 48 = 0`) -> False
     xe[3, 6] = 1.0
     xe[3, P105_COL_END_IS_NEXT_ANY] = 1.0
     # Row 4: ac_drop13 + bctc encoder (`col 2 = 1`) -> False
@@ -266,12 +270,58 @@ def test_zero_encoder_heuristic_masks_exact_columns_and_edge_cases() -> None:
     # Row 5: ac_ctccut + in_base (`col 38 = 1`) -> False
     xe[5, 5] = 1.0
     xe[5, P101_COL_END_IN_BASE] = 1.0
+    # Row 6: ac_sust + non-base next-word butt-join (`col 7 = 1`) -> False
+    xe[6, 6] = 1.0
+    xe[6, P105_COL_END_IS_NEXT_NB] = 1.0
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         s_mask, e_mask = compute_zero_encoder_heuristic_masks(xs, xe)
         assert s_mask.tolist() == [True, False, False, False]
-        assert e_mask.tolist() == [True, True, True, False, False, False]
+        assert e_mask.tolist() == [True, True, True, False, False, False, False]
+
+        # Real end-to-end feature-builder verification (`build_phase103_dedup_mbr_lattice_features`):
+        # Word 0 base=[1.00, 1.30], Word 1 base=[1.90, 2.50], while `nano` places Word 1 onset at
+        # `1.54s` (`n_nano = 1.54s`, `n20_nano = 1.52s`) and `prof.eff_db` drops below breath floor at
+        # `1.54s` (`off = 1.54s`, merging with `n_nano` within 15ms `_dedup_times` while `t != b1`,
+        # so `col 48` `is_be_cand == 0.0` while `col 50` `is_next_any == 1.0`!).
+        prof_bj = copy.copy(_make_synthetic_profile())
+        eff_bj = [
+            -18.0 if (50 <= fi < 77 or 95 <= fi <= 130) else -62.0
+            for fi in range(len(prof_bj.eff_db))
+        ]
+        prof_bj = dataclasses.replace(
+            prof_bj,
+            eff_db=eff_bj,
+            levels_db=list(eff_bj),
+            breath_floor_db=-45.0,
+        )
+        base_bj = [_line(("hold", 1.00, 1.30), ("tight", 1.90, 2.50))]
+        nano_bj = [_line(("hold", 1.00, 1.30), ("tight", 1.54, 2.50))]
+        ra_bj, _, _ = build_phase103_dedup_mbr_lattice_features(
+            base_bj,
+            nano_bj,
+            None,
+            [],
+            prof_bj,
+            lines_621a=base_bj,
+            cold_lines=base_bj,
+            has_machine_anchors=False,
+        )
+        ke_bj, te_bj, xe_bj = ra_bj["E"]
+        w0_rows = np.flatnonzero(ke_bj == 0)
+        hit_154 = [int(r) for r in w0_rows if abs(float(te_bj[r]) - 1.54) <= 0.016]
+        assert hit_154, f"Expected merged 1.54s butt-join + off candidate in {te_bj[w0_rows]}"
+        r_bj = hit_154[0]
+        assert float(xe_bj[r_bj, 4]) == 1.0  # `off` heuristic fired at 1.54s
+        assert float(xe_bj[r_bj, 48]) == 0.0  # `col 48` is `is_be_cand` (0.0 since 1.54 != 1.30)
+        assert float(xe_bj[r_bj, P105_COL_END_IS_NEXT_ANY]) == 1.0  # `col 50` is `is_next_any`!
+        assert float(xe_bj[r_bj, P105_COL_END_IS_NEXT_NB]) == 1.0  # `col 7` is `is_next_nb`!
+        _, e_mask_bj = compute_zero_encoder_heuristic_masks(
+            ra_bj["S"][2][ra_bj["S"][0] == 0], xe_bj[w0_rows]
+        )
+        local_idx = list(w0_rows).index(r_bj)
+        assert bool(e_mask_bj[local_idx]) is False
 
         # Empty, 1D, and non-64-col inputs safely return all-False masks
         s_emp, e_emp = compute_zero_encoder_heuristic_masks(
@@ -537,6 +587,28 @@ def test_phase105_gain_domain_invariance_and_dirty_nan_resilience(
         )
         assert _lines_preserve_explicit_lane_non_enlargement(base, res_dirty.lines)
 
+        # Non-finite `c0_ac_mult` / `eta_c0_pen` scalar resilience without `inf * 0.0` RuntimeWarning
+        st_clean = prepare_phase105_song_inference_state(
+            base,
+            nano,
+            None,
+            [],
+            prof,
+            dummy_p105_bundle,
+            lines_621a=base,
+            cold_lines=base,
+            has_machine_anchors=False,
+        )
+        arr_nan_scalars = decode_phase105_zero_encoder_damping_viterbi(
+            st_clean["rec_abs"],
+            st_clean["p_marg"],
+            st_clean["ss_rec"],
+            st_clean["ss_preds"],
+            c0_ac_mult=float("nan"),
+            eta_c0_pen=float("inf"),
+        )
+        assert np.all(np.isfinite(arr_nan_scalars))
+
 
 def test_frozen_phase105_bundle_ledger_pipeline_and_blind_freeze_integration(
     tmp_path: Path,
@@ -562,8 +634,19 @@ def test_frozen_phase105_bundle_ledger_pipeline_and_blind_freeze_integration(
         == "anchor_free_p105_zero_encoder_damping"
     )
 
-    # 2. Full `<3s` read-only bundle, SHA, 8/8 gate, scoreboard, and 6-certificate verification
-    verify_frozen_only(bundle_path, ledger_path)
+    # 2. Full `<3s` read-only bundle, SHA, 8/8 gate, scoreboard, README parity, and 6-certificate verification
+    readme_path = REPO_ROOT / "evals" / "runs" / "phase105_zero_encoder_damping" / "README.md"
+    assert readme_path.is_file(), f"Missing Phase 10.5 README: {readme_path}"
+    verify_frozen_only(bundle_path, ledger_path, readme_path)
+
+    # Tampering any number in README.md must fail `verify_frozen_only`
+    bad_readme = tmp_path / "drifted_README.md"
+    bad_readme.write_text(
+        readme_path.read_text(encoding="utf-8").replace("`1,484`", "`1,477`", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="README.md"):
+        verify_frozen_only(bundle_path, ledger_path, bad_readme)
 
     # 3. End-to-end `freeze_unseen_song` seals both Phase 10.5 arms & supports exporting Phase 10.5
     from test_prepare_unseen_song_ear_verify import _make_fake_qwen_align
