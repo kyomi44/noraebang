@@ -158,6 +158,10 @@ OPTIONAL_PHASE105_ARM_NAMES: tuple[str, ...] = (
     "anchor_free_p105_zero_encoder_damping",
 )
 
+# Phase 11.0 unified pre-alignment Stream-0 + Stream-1 mixed performance lattice sealed as an opt-in
+# prospective challenger arm for Batch #21+ (`FRONTIER_PROSPECTIVE_ARM` stays `"p101_mbr_lattice"`).
+OPTIONAL_MIXED_PERFORMANCE_LATTICE_ARM_NAMES: tuple[str, ...] = ("mixed_performance_lattice",)
+
 BASE_FROZEN_ARM_NAMES: tuple[str, ...] = (
     "cold",
     "anchored",
@@ -220,6 +224,7 @@ def _known_frozen_arm_names() -> frozenset[str]:
             *OPTIONAL_PHASE103_ARM_NAMES,
             *OPTIONAL_PHASE104_ARM_NAMES,
             *OPTIONAL_PHASE105_ARM_NAMES,
+            *OPTIONAL_MIXED_PERFORMANCE_LATTICE_ARM_NAMES,
         )
     )
 
@@ -579,6 +584,63 @@ def _load_and_run_optional_phase105_arms(
         "anchor_free_p105_changed_ends_count": af_p105_arm.changed_ends_count,
     }
     return (extra_arms, extra_provenance, extra_telemetry)
+
+
+def _load_and_run_optional_mixed_performance_lattice_arm(
+    *,
+    official_lines: list,
+    vocals_prof: object,
+    lead_prof: object | None,
+    backing_prof: object | None,
+    asr_doc: dict[str, object] | None,
+) -> tuple[
+    dict[str, list[dict[str, object]]],
+    dict[str, object],
+    dict[str, object],
+    dict[str, object],
+]:
+    """Execute opt-in unified pre-alignment Stream-0 + Stream-1 mixed performance lattice challenger
+    arm (`"mixed_performance_lattice"`) for Batch #21+ without changing `FRONTIER_PROSPECTIVE_ARM`.
+    """
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.intra_phrase_fusion import _count_explicit_lane_finite_overlaps
+    from deepcuts.mixed_performance_lattice import (
+        compute_mixed_performance_lattice_code_sha256,
+        resolve_mixed_performance_lattice,
+    )
+
+    mpl_res = resolve_mixed_performance_lattice(
+        official_lines,
+        vocals_prof=vocals_prof,
+        lead_prof=lead_prof,
+        backing_prof=backing_prof,
+        asr_chunks=asr_doc,  # type: ignore[arg-type]
+    )
+    if _count_explicit_lane_finite_overlaps(mpl_res.lines) != (0, 0):
+        raise DeepcutsError(
+            "Invalid mixed_performance_lattice challenger arm with intra-lane overlapping timings."
+        )
+
+    code_sha = compute_mixed_performance_lattice_code_sha256()
+    prov_dict = mpl_res.official_provenance.to_dict()
+    extra_arms = {
+        "mixed_performance_lattice": _lines_dump(mpl_res.lines),
+    }
+    extra_provenance: dict[str, object] = {
+        "mixed_performance_lattice_code_sha256": code_sha,
+        "mixed_performance_lattice_official_provenance": prov_dict,
+    }
+    extra_telemetry: dict[str, object] = {
+        "mixed_performance_lattice_resolved_lines": len(mpl_res.lines),
+        "mixed_performance_lattice_resolved_words": int(prov_dict["resolved_word_count"]),
+        "mixed_performance_lattice_stream0_edits": len(prov_dict["stream0_edits"]),
+        "mixed_performance_lattice_stream1_events": len(prov_dict["recovered_backing_events"]),
+        "mixed_performance_lattice_uncovered_t6_events": len(
+            prov_dict["admitted_uncovered_events"]
+        ),
+        "mixed_performance_lattice_elided_records": len(prov_dict["elided_provenance"]),
+    }
+    return (extra_arms, extra_provenance, extra_telemetry, prov_dict)
 
 
 def _prepare_exported_studio_lines(
@@ -1689,6 +1751,15 @@ def freeze_unseen_song(
         backing_levels_db=p101_back_lvl,
         stem_frame_s=p101_stem_fs,
     )
+    opt_mpl_arms, opt_mpl_prov, opt_mpl_tel, opt_mpl_sidecar = (
+        _load_and_run_optional_mixed_performance_lattice_arm(
+            official_lines=lyrics.lines,
+            vocals_prof=prof,
+            lead_prof=lead_prof,
+            backing_prof=back_prof,
+            asr_doc=asr_doc,
+        )
+    )
 
     # Also seal Phase 6.0B (`enable_60a_cohere_nano=True`) selector & end-to-end arms for prospective comparison
     p60_path = REPO_ROOT / "evals" / "models" / "phase60_two_stage_selector_frozen.json"
@@ -1834,6 +1905,7 @@ def freeze_unseen_song(
             **opt_p103_tel,
             **opt_p104_tel,
             **opt_p105_tel,
+            **opt_mpl_tel,
         },
         "phase72_challenger_telemetry": {
             "promoted_phrase_alts_count": len(p72ab_arm.promoted_phrase_alts),
@@ -1892,6 +1964,7 @@ def freeze_unseen_song(
             **opt_p103_prov,
             **opt_p104_prov,
             **opt_p105_prov,
+            **opt_mpl_prov,
         },
         "cohere_compute_and_windowing": {
             "cohere_model_id": cohere_model_id,
@@ -1991,6 +2064,7 @@ def freeze_unseen_song(
             **opt_p103_arms,
             **opt_p104_arms,
             **opt_p105_arms,
+            **opt_mpl_arms,
         },
     }
     required = (
@@ -2011,7 +2085,10 @@ def freeze_unseen_song(
     )
     for name in required:
         arm = freeze_core["frozen_arms"].get(name)
-        if not arm or len(arm) != len(lyrics.lines):
+        if name in OPTIONAL_MIXED_PERFORMANCE_LATTICE_ARM_NAMES:
+            if arm is None:
+                raise DeepcutsError(f"Missing required freeze arm: {name}")
+        elif not arm or len(arm) != len(lyrics.lines):
             raise DeepcutsError(f"Missing or incomplete required freeze arm: {name}")
     canonical_bytes = json.dumps(
         freeze_core, sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -2147,6 +2224,25 @@ def freeze_unseen_song(
         song.root / "alignment.review_draft_snapshot.json",
         json.dumps(review_draft_doc, indent=2, ensure_ascii=False) + "\n",
     )
+
+    if (
+        resolved_export_arm in OPTIONAL_MIXED_PERFORMANCE_LATTICE_ARM_NAMES
+        or bool(cfg.align.use_mixed_performance_lattice)
+    ) and not (song.root / "official_provenance.json").exists():
+        _write_text_exclusive(
+            song.root / "official_provenance.json",
+            json.dumps(
+                {
+                    "song": song.name,
+                    "lyrics_source": lyr_src,
+                    "freeze_payload_sha256": freeze_sha,
+                    **opt_mpl_sidecar,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
+        )
 
     song.save_alignment(studio_draft_aln)
     run_render(song, stems, cfg)

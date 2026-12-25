@@ -249,6 +249,8 @@ class AlignConfig(BaseModel):
     """Path to the self-contained SHA-256-verified FrozenPhase105ZeroEncoderDampingBundle JSON used when `use_phase105_zero_encoder_damping=True`."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
+    use_mixed_performance_lattice: bool = False
+    """Phase 11.0 (opt-in unified pre-alignment Stream-0 + Stream-1 mixed performance lattice; `False` retains 6.2.1A production default and fixed-transcript timing benchmark parity): Reconciles Official lyrics against dual-stem (`lead.wav` / `backing.wav`) acoustics, Wav2Vec2 CTC posteriors, and verbatim Free-ASR chunks while recording elided tokens in `official_provenance.json`."""
 
 
 class DiarizeConfig(BaseModel):

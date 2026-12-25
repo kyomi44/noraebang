@@ -89,6 +89,7 @@ use_phase104_lineage_coherence = false
 phase104_lineage_coherence_model = "evals/models/phase104_anchorfree_lineage_coherence_frozen.json"
 use_phase105_zero_encoder_damping = false
 phase105_zero_encoder_damping_model = "evals/models/phase105_zero_encoder_damping_frozen.json"
+use_mixed_performance_lattice = false
 
 [diarize]
 enabled = false

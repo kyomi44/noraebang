@@ -1,0 +1,2154 @@
+{
+  "ledger_payload_sha256": "c60d46579a5e001dfde91d1247ba1f613e418ff3886425848a1838a06fcd9a0a",
+  "schema_version": 1,
+  "phase": "phase110_mixed_performance_lattice",
+  "mixed_performance_lattice_code_sha256": "e8464bd19f1366690a26309eb3e609c54cda419843ee3d1292bcf5c802283517",
+  "governance": {
+    "default_align_config_flag": false,
+    "production_control_unchanged": "p621a_hardened_onsets",
+    "frontier_prospective_arm_unchanged": "p101_mbr_lattice",
+    "opt_in_prospective_challenger_arm": "mixed_performance_lattice",
+    "cloud_spend_usd": 0.0,
+    "read_only_benchmark_guard": true
+  },
+  "runtime_telemetry": {
+    "load_elapsed_s": 4.038,
+    "total_elapsed_s": 27.226,
+    "worker_count": 10,
+    "corpus_song_count": 37
+  },
+  "loao13_verification": {
+    "passed": true,
+    "artist_fold_count": 13,
+    "jamendo_external_song_count": 20,
+    "corpus_fitted_parameter_count": 0,
+    "song_specific_rule_count": 0,
+    "per_artist_fold": [
+      {
+        "artist_fold": "alvvays",
+        "song_count": 1,
+        "songs": [
+          "Alvvays - Lottery Noises"
+        ],
+        "raw_strict_edits": 44,
+        "raw_s0_edits": 17,
+        "raw_s1_edits": 27,
+        "unified_strict_edits": 1,
+        "unified_s0_edits": 1,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 1,
+        "unified_zero_edit_songs": 0
+      },
+      {
+        "artist_fold": "belle & sebastian",
+        "song_count": 1,
+        "songs": [
+          "Belle & Sebastian - Sleep the Clock Around"
+        ],
+        "raw_strict_edits": 2,
+        "raw_s0_edits": 2,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 0,
+        "unified_s0_edits": 0,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 0,
+        "unified_zero_edit_songs": 1
+      },
+      {
+        "artist_fold": "black country, new road",
+        "song_count": 1,
+        "songs": [
+          "Black Country, New Road - Salem Sisters"
+        ],
+        "raw_strict_edits": 1,
+        "raw_s0_edits": 1,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 0,
+        "unified_s0_edits": 0,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 0,
+        "unified_zero_edit_songs": 1
+      },
+      {
+        "artist_fold": "cameron winter",
+        "song_count": 3,
+        "songs": [
+          "Cameron Winter - Drinking Age",
+          "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
+          "Cameron Winter - The Rolling Stones"
+        ],
+        "raw_strict_edits": 31,
+        "raw_s0_edits": 27,
+        "raw_s1_edits": 4,
+        "unified_strict_edits": 27,
+        "unified_s0_edits": 27,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 26,
+        "unified_zero_edit_songs": 0
+      },
+      {
+        "artist_fold": "dean blunt & elias rønnenfelt",
+        "song_count": 1,
+        "songs": [
+          "Dean Blunt & Elias Rønnenfelt - 1"
+        ],
+        "raw_strict_edits": 1,
+        "raw_s0_edits": 1,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 2,
+        "unified_s0_edits": 2,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 2,
+        "unified_zero_edit_songs": 0
+      },
+      {
+        "artist_fold": "ear",
+        "song_count": 2,
+        "songs": [
+          "ear - Real Life",
+          "ear - The Most Dear and The Future"
+        ],
+        "raw_strict_edits": 24,
+        "raw_s0_edits": 24,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 8,
+        "unified_s0_edits": 8,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 8,
+        "unified_zero_edit_songs": 1
+      },
+      {
+        "artist_fold": "faye wong",
+        "song_count": 1,
+        "songs": [
+          "Faye Wong - Eyes On Me"
+        ],
+        "raw_strict_edits": 10,
+        "raw_s0_edits": 10,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 2,
+        "unified_s0_edits": 2,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 2,
+        "unified_zero_edit_songs": 0
+      },
+      {
+        "artist_fold": "fine",
+        "song_count": 1,
+        "songs": [
+          "Fine - Losing Tennessee"
+        ],
+        "raw_strict_edits": 0,
+        "raw_s0_edits": 0,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 0,
+        "unified_s0_edits": 0,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 0,
+        "unified_zero_edit_songs": 1
+      },
+      {
+        "artist_fold": "james k",
+        "song_count": 1,
+        "songs": [
+          "james K - Play"
+        ],
+        "raw_strict_edits": 3,
+        "raw_s0_edits": 0,
+        "raw_s1_edits": 3,
+        "unified_strict_edits": 0,
+        "unified_s0_edits": 0,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 0,
+        "unified_zero_edit_songs": 1
+      },
+      {
+        "artist_fold": "lcd soundsystem",
+        "song_count": 1,
+        "songs": [
+          "LCD Soundsystem - Christmas Will Break Your Heart"
+        ],
+        "raw_strict_edits": 0,
+        "raw_s0_edits": 0,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 0,
+        "unified_s0_edits": 0,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 0,
+        "unified_zero_edit_songs": 1
+      },
+      {
+        "artist_fold": "lucy (cooper b. handy)",
+        "song_count": 1,
+        "songs": [
+          "LUCY (Cooper B. Handy) - Radiation"
+        ],
+        "raw_strict_edits": 0,
+        "raw_s0_edits": 0,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 0,
+        "unified_s0_edits": 0,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 0,
+        "unified_zero_edit_songs": 1
+      },
+      {
+        "artist_fold": "standing on the corner",
+        "song_count": 1,
+        "songs": [
+          "Standing on the Corner - Girl"
+        ],
+        "raw_strict_edits": 2,
+        "raw_s0_edits": 2,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 0,
+        "unified_s0_edits": 0,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 0,
+        "unified_zero_edit_songs": 1
+      },
+      {
+        "artist_fold": "sweet trip",
+        "song_count": 2,
+        "songs": [
+          "Sweet Trip - Dsco",
+          "Sweet Trip - Milk (2021 Remaster)"
+        ],
+        "raw_strict_edits": 4,
+        "raw_s0_edits": 4,
+        "raw_s1_edits": 0,
+        "unified_strict_edits": 2,
+        "unified_s0_edits": 2,
+        "unified_s1_edits": 0,
+        "unified_vocable_edits": 2,
+        "unified_zero_edit_songs": 1
+      }
+    ]
+  },
+  "verification_certificates": {
+    "raw_clean_25of25_zero_corruption_gate": {
+      "passed": true,
+      "raw_clean_songs_tested": 25,
+      "false_positive_edits_sp2": 0,
+      "false_positive_edits_sp3": 0,
+      "false_positive_edits_unified": 0
+    },
+    "unison_bleed_plus12db_raw_clean": {
+      "passed": true,
+      "songs_tested": 6,
+      "phantom_duplicate_backing_words": 0
+    },
+    "gain_invariance_pm12db": {
+      "passed": true,
+      "songs_tested": 3,
+      "total_token_diffs": 0,
+      "max_timestamp_diff_s": 0.0
+    },
+    "editorial_domain_invariance": {
+      "passed": true,
+      "songs_tested": 3,
+      "total_token_diffs": 0,
+      "max_timestamp_diff_s": 0.0
+    },
+    "preflight_structural_audit": {
+      "passed": true,
+      "songs_tested": 37,
+      "arms_audited": [
+        "sp2_stream0_only",
+        "sp3_stream1_only",
+        "mixed_performance_lattice"
+      ],
+      "total_unaligned_words": 0,
+      "total_invalid_word_intervals": 0,
+      "total_out_of_bounds_timestamps": 0,
+      "total_intra_lane_overlaps": 0,
+      "failed_songs": []
+    }
+  },
+  "arms": {
+    "raw_official": {
+      "arm_id": "raw_official",
+      "zero_corruption_gate": {
+        "passed": true,
+        "raw_clean_song_count": 25,
+        "corrupted_song_count": 0,
+        "total_false_positive_edits": 0
+      },
+      "subsets": {
+        "all": {
+          "subset_id": "all",
+          "song_count": 37,
+          "zero_strict_edit_songs": 25,
+          "zero_vocable_edit_songs": 25,
+          "ref_words": 9089,
+          "pred_words": 9050,
+          "stream0_ref_words": 8840,
+          "stream0_pred_words": 8795,
+          "stream1_ref_words": 249,
+          "stream1_pred_words": 255,
+          "stream0_strict_edits": 88,
+          "stream1_strict_edits": 34,
+          "combined_strict_edits": 122,
+          "combined_strict_s_d_i": [
+            23,
+            69,
+            30
+          ],
+          "combined_strict_wer": 0.013423,
+          "stream0_vocable_edits": 87,
+          "stream1_vocable_edits": 34,
+          "combined_vocable_edits": 121,
+          "combined_vocable_s_d_i": [
+            22,
+            69,
+            30
+          ],
+          "combined_vocable_wer": 0.013313,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": null,
+          "timed_word_f1_gate_160_240ms": null,
+          "timed_word_f1_onset_100ms": null
+        },
+        "int17": {
+          "subset_id": "int17",
+          "song_count": 17,
+          "zero_strict_edit_songs": 5,
+          "zero_vocable_edit_songs": 5,
+          "ref_words": 3396,
+          "pred_words": 3357,
+          "stream0_ref_words": 3147,
+          "stream0_pred_words": 3102,
+          "stream1_ref_words": 249,
+          "stream1_pred_words": 255,
+          "stream0_strict_edits": 88,
+          "stream1_strict_edits": 34,
+          "combined_strict_edits": 122,
+          "combined_strict_s_d_i": [
+            23,
+            69,
+            30
+          ],
+          "combined_strict_wer": 0.035925,
+          "stream0_vocable_edits": 87,
+          "stream1_vocable_edits": 34,
+          "combined_vocable_edits": 121,
+          "combined_vocable_s_d_i": [
+            22,
+            69,
+            30
+          ],
+          "combined_vocable_wer": 0.03563,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": null,
+          "timed_word_f1_gate_160_240ms": null,
+          "timed_word_f1_onset_100ms": null
+        },
+        "jam20": {
+          "subset_id": "jam20",
+          "song_count": 20,
+          "zero_strict_edit_songs": 20,
+          "zero_vocable_edit_songs": 20,
+          "ref_words": 5693,
+          "pred_words": 5693,
+          "stream0_ref_words": 5693,
+          "stream0_pred_words": 5693,
+          "stream1_ref_words": 0,
+          "stream1_pred_words": 0,
+          "stream0_strict_edits": 0,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 0,
+          "combined_strict_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_strict_wer": 0.0,
+          "stream0_vocable_edits": 0,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 0,
+          "combined_vocable_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_vocable_wer": 0.0,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": null,
+          "timed_word_f1_gate_160_240ms": null,
+          "timed_word_f1_onset_100ms": null
+        },
+        "diverging": {
+          "subset_id": "diverging",
+          "song_count": 12,
+          "zero_strict_edit_songs": 0,
+          "zero_vocable_edit_songs": 0,
+          "ref_words": 2506,
+          "pred_words": 2467,
+          "stream0_ref_words": 2301,
+          "stream0_pred_words": 2256,
+          "stream1_ref_words": 205,
+          "stream1_pred_words": 211,
+          "stream0_strict_edits": 88,
+          "stream1_strict_edits": 34,
+          "combined_strict_edits": 122,
+          "combined_strict_s_d_i": [
+            23,
+            69,
+            30
+          ],
+          "combined_strict_wer": 0.048683,
+          "stream0_vocable_edits": 87,
+          "stream1_vocable_edits": 34,
+          "combined_vocable_edits": 121,
+          "combined_vocable_s_d_i": [
+            22,
+            69,
+            30
+          ],
+          "combined_vocable_wer": 0.048284,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": null,
+          "timed_word_f1_gate_160_240ms": null,
+          "timed_word_f1_onset_100ms": null
+        },
+        "raw_clean": {
+          "subset_id": "raw_clean",
+          "song_count": 25,
+          "zero_strict_edit_songs": 25,
+          "zero_vocable_edit_songs": 25,
+          "ref_words": 6583,
+          "pred_words": 6583,
+          "stream0_ref_words": 6539,
+          "stream0_pred_words": 6539,
+          "stream1_ref_words": 44,
+          "stream1_pred_words": 44,
+          "stream0_strict_edits": 0,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 0,
+          "combined_strict_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_strict_wer": 0.0,
+          "stream0_vocable_edits": 0,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 0,
+          "combined_vocable_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_vocable_wer": 0.0,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": null,
+          "timed_word_f1_gate_160_240ms": null,
+          "timed_word_f1_onset_100ms": null
+        }
+      }
+    },
+    "sp2_stream0_only": {
+      "arm_id": "sp2_stream0_only",
+      "zero_corruption_gate": {
+        "passed": true,
+        "raw_clean_song_count": 25,
+        "corrupted_song_count": 0,
+        "total_false_positive_edits": 0
+      },
+      "subsets": {
+        "all": {
+          "subset_id": "all",
+          "song_count": 37,
+          "zero_strict_edit_songs": 29,
+          "zero_vocable_edit_songs": 29,
+          "ref_words": 9089,
+          "pred_words": 9055,
+          "stream0_ref_words": 8840,
+          "stream0_pred_words": 8804,
+          "stream1_ref_words": 249,
+          "stream1_pred_words": 251,
+          "stream0_strict_edits": 56,
+          "stream1_strict_edits": 30,
+          "combined_strict_edits": 86,
+          "combined_strict_s_d_i": [
+            20,
+            50,
+            16
+          ],
+          "combined_strict_wer": 0.009462,
+          "stream0_vocable_edits": 55,
+          "stream1_vocable_edits": 30,
+          "combined_vocable_edits": 85,
+          "combined_vocable_s_d_i": [
+            19,
+            50,
+            16
+          ],
+          "combined_vocable_wer": 0.009352,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.470128,
+          "timed_word_f1_gate_160_240ms": 0.369599,
+          "timed_word_f1_onset_100ms": 0.371252
+        },
+        "int17": {
+          "subset_id": "int17",
+          "song_count": 17,
+          "zero_strict_edit_songs": 9,
+          "zero_vocable_edit_songs": 9,
+          "ref_words": 3396,
+          "pred_words": 3362,
+          "stream0_ref_words": 3147,
+          "stream0_pred_words": 3111,
+          "stream1_ref_words": 249,
+          "stream1_pred_words": 251,
+          "stream0_strict_edits": 56,
+          "stream1_strict_edits": 30,
+          "combined_strict_edits": 86,
+          "combined_strict_s_d_i": [
+            20,
+            50,
+            16
+          ],
+          "combined_strict_wer": 0.025324,
+          "stream0_vocable_edits": 55,
+          "stream1_vocable_edits": 30,
+          "combined_vocable_edits": 85,
+          "combined_vocable_s_d_i": [
+            19,
+            50,
+            16
+          ],
+          "combined_vocable_wer": 0.025029,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.435928,
+          "timed_word_f1_gate_160_240ms": 0.306008,
+          "timed_word_f1_onset_100ms": 0.334714
+        },
+        "jam20": {
+          "subset_id": "jam20",
+          "song_count": 20,
+          "zero_strict_edit_songs": 20,
+          "zero_vocable_edit_songs": 20,
+          "ref_words": 5693,
+          "pred_words": 5693,
+          "stream0_ref_words": 5693,
+          "stream0_pred_words": 5693,
+          "stream1_ref_words": 0,
+          "stream1_pred_words": 0,
+          "stream0_strict_edits": 0,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 0,
+          "combined_strict_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_strict_wer": 0.0,
+          "stream0_vocable_edits": 0,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 0,
+          "combined_vocable_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_vocable_wer": 0.0,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.490427,
+          "timed_word_f1_gate_160_240ms": 0.407342,
+          "timed_word_f1_onset_100ms": 0.392939
+        },
+        "diverging": {
+          "subset_id": "diverging",
+          "song_count": 12,
+          "zero_strict_edit_songs": 4,
+          "zero_vocable_edit_songs": 4,
+          "ref_words": 2506,
+          "pred_words": 2472,
+          "stream0_ref_words": 2301,
+          "stream0_pred_words": 2265,
+          "stream1_ref_words": 205,
+          "stream1_pred_words": 207,
+          "stream0_strict_edits": 56,
+          "stream1_strict_edits": 30,
+          "combined_strict_edits": 86,
+          "combined_strict_s_d_i": [
+            20,
+            50,
+            16
+          ],
+          "combined_strict_wer": 0.034318,
+          "stream0_vocable_edits": 55,
+          "stream1_vocable_edits": 30,
+          "combined_vocable_edits": 85,
+          "combined_vocable_s_d_i": [
+            19,
+            50,
+            16
+          ],
+          "combined_vocable_wer": 0.033919,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.419847,
+          "timed_word_f1_gate_160_240ms": 0.296103,
+          "timed_word_f1_onset_100ms": 0.316593
+        },
+        "raw_clean": {
+          "subset_id": "raw_clean",
+          "song_count": 25,
+          "zero_strict_edit_songs": 25,
+          "zero_vocable_edit_songs": 25,
+          "ref_words": 6583,
+          "pred_words": 6583,
+          "stream0_ref_words": 6539,
+          "stream0_pred_words": 6539,
+          "stream1_ref_words": 44,
+          "stream1_pred_words": 44,
+          "stream0_strict_edits": 0,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 0,
+          "combined_strict_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_strict_wer": 0.0,
+          "stream0_vocable_edits": 0,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 0,
+          "combined_vocable_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_vocable_wer": 0.0,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.489139,
+          "timed_word_f1_gate_160_240ms": 0.397387,
+          "timed_word_f1_onset_100ms": 0.391919
+        }
+      }
+    },
+    "sp3_stream1_only": {
+      "arm_id": "sp3_stream1_only",
+      "zero_corruption_gate": {
+        "passed": true,
+        "raw_clean_song_count": 25,
+        "corrupted_song_count": 0,
+        "total_false_positive_edits": 0
+      },
+      "subsets": {
+        "all": {
+          "subset_id": "all",
+          "song_count": 37,
+          "zero_strict_edit_songs": 26,
+          "zero_vocable_edit_songs": 26,
+          "ref_words": 9089,
+          "pred_words": 9061,
+          "stream0_ref_words": 8840,
+          "stream0_pred_words": 8814,
+          "stream1_ref_words": 249,
+          "stream1_pred_words": 247,
+          "stream0_strict_edits": 74,
+          "stream1_strict_edits": 2,
+          "combined_strict_edits": 76,
+          "combined_strict_s_d_i": [
+            14,
+            45,
+            17
+          ],
+          "combined_strict_wer": 0.008362,
+          "stream0_vocable_edits": 73,
+          "stream1_vocable_edits": 2,
+          "combined_vocable_edits": 75,
+          "combined_vocable_s_d_i": [
+            13,
+            45,
+            17
+          ],
+          "combined_vocable_wer": 0.008252,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.461157,
+          "timed_word_f1_gate_160_240ms": 0.367713,
+          "timed_word_f1_onset_100ms": 0.362534
+        },
+        "int17": {
+          "subset_id": "int17",
+          "song_count": 17,
+          "zero_strict_edit_songs": 6,
+          "zero_vocable_edit_songs": 6,
+          "ref_words": 3396,
+          "pred_words": 3368,
+          "stream0_ref_words": 3147,
+          "stream0_pred_words": 3121,
+          "stream1_ref_words": 249,
+          "stream1_pred_words": 247,
+          "stream0_strict_edits": 74,
+          "stream1_strict_edits": 2,
+          "combined_strict_edits": 76,
+          "combined_strict_s_d_i": [
+            14,
+            45,
+            17
+          ],
+          "combined_strict_wer": 0.022379,
+          "stream0_vocable_edits": 73,
+          "stream1_vocable_edits": 2,
+          "combined_vocable_edits": 75,
+          "combined_vocable_s_d_i": [
+            13,
+            45,
+            17
+          ],
+          "combined_vocable_wer": 0.022085,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.443229,
+          "timed_word_f1_gate_160_240ms": 0.324956,
+          "timed_word_f1_onset_100ms": 0.33974
+        },
+        "jam20": {
+          "subset_id": "jam20",
+          "song_count": 20,
+          "zero_strict_edit_songs": 20,
+          "zero_vocable_edit_songs": 20,
+          "ref_words": 5693,
+          "pred_words": 5693,
+          "stream0_ref_words": 5693,
+          "stream0_pred_words": 5693,
+          "stream1_ref_words": 0,
+          "stream1_pred_words": 0,
+          "stream0_strict_edits": 0,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 0,
+          "combined_strict_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_strict_wer": 0.0,
+          "stream0_vocable_edits": 0,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 0,
+          "combined_vocable_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_vocable_wer": 0.0,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.471807,
+          "timed_word_f1_gate_160_240ms": 0.393114,
+          "timed_word_f1_onset_100ms": 0.376076
+        },
+        "diverging": {
+          "subset_id": "diverging",
+          "song_count": 12,
+          "zero_strict_edit_songs": 1,
+          "zero_vocable_edit_songs": 1,
+          "ref_words": 2506,
+          "pred_words": 2478,
+          "stream0_ref_words": 2301,
+          "stream0_pred_words": 2275,
+          "stream1_ref_words": 205,
+          "stream1_pred_words": 203,
+          "stream0_strict_edits": 74,
+          "stream1_strict_edits": 2,
+          "combined_strict_edits": 76,
+          "combined_strict_s_d_i": [
+            14,
+            45,
+            17
+          ],
+          "combined_strict_wer": 0.030327,
+          "stream0_vocable_edits": 73,
+          "stream1_vocable_edits": 2,
+          "combined_vocable_edits": 75,
+          "combined_vocable_s_d_i": [
+            13,
+            45,
+            17
+          ],
+          "combined_vocable_wer": 0.029928,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.431782,
+          "timed_word_f1_gate_160_240ms": 0.317817,
+          "timed_word_f1_onset_100ms": 0.32504
+        },
+        "raw_clean": {
+          "subset_id": "raw_clean",
+          "song_count": 25,
+          "zero_strict_edit_songs": 25,
+          "zero_vocable_edit_songs": 25,
+          "ref_words": 6583,
+          "pred_words": 6583,
+          "stream0_ref_words": 6539,
+          "stream0_pred_words": 6539,
+          "stream1_ref_words": 44,
+          "stream1_pred_words": 44,
+          "stream0_strict_edits": 0,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 0,
+          "combined_strict_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_strict_wer": 0.0,
+          "stream0_vocable_edits": 0,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 0,
+          "combined_vocable_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_vocable_wer": 0.0,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.472277,
+          "timed_word_f1_gate_160_240ms": 0.386602,
+          "timed_word_f1_onset_100ms": 0.376728
+        }
+      }
+    },
+    "mixed_performance_lattice": {
+      "arm_id": "mixed_performance_lattice",
+      "zero_corruption_gate": {
+        "passed": true,
+        "raw_clean_song_count": 25,
+        "corrupted_song_count": 0,
+        "total_false_positive_edits": 0
+      },
+      "subsets": {
+        "all": {
+          "subset_id": "all",
+          "song_count": 37,
+          "zero_strict_edit_songs": 29,
+          "zero_vocable_edit_songs": 29,
+          "ref_words": 9089,
+          "pred_words": 9072,
+          "stream0_ref_words": 8840,
+          "stream0_pred_words": 8823,
+          "stream1_ref_words": 249,
+          "stream1_pred_words": 249,
+          "stream0_strict_edits": 42,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 42,
+          "combined_strict_s_d_i": [
+            11,
+            24,
+            7
+          ],
+          "combined_strict_wer": 0.004621,
+          "stream0_vocable_edits": 41,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 41,
+          "combined_vocable_s_d_i": [
+            10,
+            24,
+            7
+          ],
+          "combined_vocable_wer": 0.004511,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.484555,
+          "timed_word_f1_gate_160_240ms": 0.383679,
+          "timed_word_f1_onset_100ms": 0.38412
+        },
+        "int17": {
+          "subset_id": "int17",
+          "song_count": 17,
+          "zero_strict_edit_songs": 9,
+          "zero_vocable_edit_songs": 9,
+          "ref_words": 3396,
+          "pred_words": 3379,
+          "stream0_ref_words": 3147,
+          "stream0_pred_words": 3130,
+          "stream1_ref_words": 249,
+          "stream1_pred_words": 249,
+          "stream0_strict_edits": 42,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 42,
+          "combined_strict_s_d_i": [
+            11,
+            24,
+            7
+          ],
+          "combined_strict_wer": 0.012367,
+          "stream0_vocable_edits": 41,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 41,
+          "combined_vocable_s_d_i": [
+            10,
+            24,
+            7
+          ],
+          "combined_vocable_wer": 0.012073,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.474686,
+          "timed_word_f1_gate_160_240ms": 0.343911,
+          "timed_word_f1_onset_100ms": 0.369299
+        },
+        "jam20": {
+          "subset_id": "jam20",
+          "song_count": 20,
+          "zero_strict_edit_songs": 20,
+          "zero_vocable_edit_songs": 20,
+          "ref_words": 5693,
+          "pred_words": 5693,
+          "stream0_ref_words": 5693,
+          "stream0_pred_words": 5693,
+          "stream1_ref_words": 0,
+          "stream1_pred_words": 0,
+          "stream0_strict_edits": 0,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 0,
+          "combined_strict_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_strict_wer": 0.0,
+          "stream0_vocable_edits": 0,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 0,
+          "combined_vocable_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_vocable_wer": 0.0,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.490427,
+          "timed_word_f1_gate_160_240ms": 0.407342,
+          "timed_word_f1_onset_100ms": 0.392939
+        },
+        "diverging": {
+          "subset_id": "diverging",
+          "song_count": 12,
+          "zero_strict_edit_songs": 4,
+          "zero_vocable_edit_songs": 4,
+          "ref_words": 2506,
+          "pred_words": 2489,
+          "stream0_ref_words": 2301,
+          "stream0_pred_words": 2284,
+          "stream1_ref_words": 205,
+          "stream1_pred_words": 205,
+          "stream0_strict_edits": 42,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 42,
+          "combined_strict_s_d_i": [
+            11,
+            24,
+            7
+          ],
+          "combined_strict_wer": 0.01676,
+          "stream0_vocable_edits": 41,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 41,
+          "combined_vocable_s_d_i": [
+            10,
+            24,
+            7
+          ],
+          "combined_vocable_wer": 0.016361,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.472472,
+          "timed_word_f1_gate_160_240ms": 0.347147,
+          "timed_word_f1_onset_100ms": 0.363964
+        },
+        "raw_clean": {
+          "subset_id": "raw_clean",
+          "song_count": 25,
+          "zero_strict_edit_songs": 25,
+          "zero_vocable_edit_songs": 25,
+          "ref_words": 6583,
+          "pred_words": 6583,
+          "stream0_ref_words": 6539,
+          "stream0_pred_words": 6539,
+          "stream1_ref_words": 44,
+          "stream1_pred_words": 44,
+          "stream0_strict_edits": 0,
+          "stream1_strict_edits": 0,
+          "combined_strict_edits": 0,
+          "combined_strict_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_strict_wer": 0.0,
+          "stream0_vocable_edits": 0,
+          "stream1_vocable_edits": 0,
+          "combined_vocable_edits": 0,
+          "combined_vocable_s_d_i": [
+            0,
+            0,
+            0
+          ],
+          "combined_vocable_wer": 0.0,
+          "invalid_interval_words": 0,
+          "timed_word_f1_onset_160ms": 0.489139,
+          "timed_word_f1_gate_160_240ms": 0.397539,
+          "timed_word_f1_onset_100ms": 0.391767
+        }
+      }
+    }
+  },
+  "diverging_song_breakdown": [
+    {
+      "song": "Cameron Winter - Drinking Age",
+      "artist_fold": "cameron winter",
+      "raw_strict_edits": 16,
+      "raw_s0_edits": 12,
+      "raw_s1_edits": 4,
+      "sp2_strict_edits": 12,
+      "sp2_s0_edits": 12,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 12,
+      "sp3_s0_edits": 12,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 12,
+      "unified_s0_edits": 12,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 11,
+      "elided_provenance_count": 1,
+      "recovered_backing_event_count": 0,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "unwritten_discourse_particles_and_compound_vocable_grouping",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            13,
+            14
+          ],
+          "golden_tokens": [
+            "yeah"
+          ],
+          "predicted_span": [
+            13,
+            13
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            30,
+            31
+          ],
+          "golden_tokens": [
+            "yeah"
+          ],
+          "predicted_span": [
+            29,
+            29
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            60,
+            61
+          ],
+          "golden_tokens": [
+            "a"
+          ],
+          "predicted_span": [
+            58,
+            58
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            64,
+            65
+          ],
+          "golden_tokens": [
+            "yeah"
+          ],
+          "predicted_span": [
+            61,
+            61
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            67,
+            68
+          ],
+          "golden_tokens": [
+            "mblmhmddhlblehbleh"
+          ],
+          "predicted_span": [
+            63,
+            63
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "replace",
+          "golden_span": [
+            69,
+            76
+          ],
+          "golden_tokens": [
+            "mah",
+            "mah",
+            "mah",
+            "mah",
+            "mah",
+            "mah",
+            "oh"
+          ],
+          "predicted_span": [
+            64,
+            66
+          ],
+          "predicted_tokens": [
+            "ohh",
+            "mah-mah-mah-mah"
+          ]
+        }
+      ]
+    },
+    {
+      "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
+      "artist_fold": "cameron winter",
+      "raw_strict_edits": 9,
+      "raw_s0_edits": 9,
+      "raw_s1_edits": 0,
+      "sp2_strict_edits": 9,
+      "sp2_s0_edits": 9,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 9,
+      "sp3_s0_edits": 9,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 9,
+      "unified_s0_edits": 9,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 9,
+      "elided_provenance_count": 0,
+      "recovered_backing_event_count": 0,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "live_solo_breathy_vocalizations_and_reverb_tail_echo",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            53,
+            54
+          ],
+          "golden_tokens": [
+            "ah-ah"
+          ],
+          "predicted_span": [
+            53,
+            53
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            64,
+            65
+          ],
+          "golden_tokens": [
+            "hm-mm"
+          ],
+          "predicted_span": [
+            63,
+            63
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            209,
+            210
+          ],
+          "golden_tokens": [
+            "you're"
+          ],
+          "predicted_span": [
+            207,
+            207
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "insert",
+          "golden_span": [
+            263,
+            263
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            260,
+            261
+          ],
+          "predicted_tokens": [
+            "alone"
+          ]
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            267,
+            269
+          ],
+          "golden_tokens": [
+            "oh-oh",
+            "oh-oh"
+          ],
+          "predicted_span": [
+            265,
+            265
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            271,
+            274
+          ],
+          "golden_tokens": [
+            "ah-ah",
+            "ah-ah",
+            "ah-ah"
+          ],
+          "predicted_span": [
+            267,
+            267
+          ],
+          "predicted_tokens": []
+        }
+      ]
+    },
+    {
+      "song": "ear - Real Life",
+      "artist_fold": "ear",
+      "raw_strict_edits": 24,
+      "raw_s0_edits": 24,
+      "raw_s1_edits": 0,
+      "sp2_strict_edits": 24,
+      "sp2_s0_edits": 24,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 8,
+      "sp3_s0_edits": 8,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 8,
+      "unified_s0_edits": 8,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 8,
+      "elided_provenance_count": 0,
+      "recovered_backing_event_count": 0,
+      "admitted_t6_event_count": 5,
+      "primary_residual_class": "orthographic_compound_tokenization_and_low_snr_clitics",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            1,
+            2
+          ],
+          "golden_tokens": [
+            "i"
+          ],
+          "predicted_span": [
+            1,
+            1
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "replace",
+          "golden_span": [
+            24,
+            27
+          ],
+          "golden_tokens": [
+            "control",
+            "myself",
+            "and"
+          ],
+          "predicted_span": [
+            23,
+            27
+          ],
+          "predicted_tokens": [
+            "con-trol",
+            "my",
+            "self",
+            "&"
+          ]
+        },
+        {
+          "op": "replace",
+          "golden_span": [
+            40,
+            42
+          ],
+          "golden_tokens": [
+            "in",
+            "a"
+          ],
+          "predicted_span": [
+            40,
+            42
+          ],
+          "predicted_tokens": [
+            "i",
+            "love"
+          ]
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            59,
+            60
+          ],
+          "golden_tokens": [
+            "a"
+          ],
+          "predicted_span": [
+            59,
+            59
+          ],
+          "predicted_tokens": []
+        }
+      ]
+    },
+    {
+      "song": "Cameron Winter - The Rolling Stones",
+      "artist_fold": "cameron winter",
+      "raw_strict_edits": 6,
+      "raw_s0_edits": 6,
+      "raw_s1_edits": 0,
+      "sp2_strict_edits": 6,
+      "sp2_s0_edits": 6,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 6,
+      "sp3_s0_edits": 6,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 6,
+      "unified_s0_edits": 6,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 6,
+      "elided_provenance_count": 0,
+      "recovered_backing_event_count": 0,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "hummed_bilabial_hook_and_legato_slurred_clitics",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "insert",
+          "golden_span": [
+            125,
+            125
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            125,
+            126
+          ],
+          "predicted_tokens": [
+            "i'm"
+          ]
+        },
+        {
+          "op": "insert",
+          "golden_span": [
+            164,
+            164
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            165,
+            166
+          ],
+          "predicted_tokens": [
+            "and"
+          ]
+        },
+        {
+          "op": "insert",
+          "golden_span": [
+            191,
+            191
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            193,
+            194
+          ],
+          "predicted_tokens": [
+            "and"
+          ]
+        },
+        {
+          "op": "replace",
+          "golden_span": [
+            196,
+            199
+          ],
+          "golden_tokens": [
+            "mm",
+            "mm",
+            "mm"
+          ],
+          "predicted_span": [
+            199,
+            202
+          ],
+          "predicted_tokens": [
+            "me",
+            "and",
+            "you"
+          ]
+        }
+      ]
+    },
+    {
+      "song": "Faye Wong - Eyes On Me",
+      "artist_fold": "faye wong",
+      "raw_strict_edits": 10,
+      "raw_s0_edits": 10,
+      "raw_s1_edits": 0,
+      "sp2_strict_edits": 2,
+      "sp2_s0_edits": 2,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 10,
+      "sp3_s0_edits": 10,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 2,
+      "unified_s0_edits": 2,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 2,
+      "elided_provenance_count": 1,
+      "recovered_backing_event_count": 0,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "orthographic_contraction_split",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "replace",
+          "golden_span": [
+            230,
+            232
+          ],
+          "golden_tokens": [
+            "you",
+            "are"
+          ],
+          "predicted_span": [
+            230,
+            231
+          ],
+          "predicted_tokens": [
+            "you're"
+          ]
+        }
+      ]
+    },
+    {
+      "song": "Sweet Trip - Milk (2021 Remaster)",
+      "artist_fold": "sweet trip",
+      "raw_strict_edits": 4,
+      "raw_s0_edits": 4,
+      "raw_s1_edits": 0,
+      "sp2_strict_edits": 2,
+      "sp2_s0_edits": 2,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 4,
+      "sp3_s0_edits": 4,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 2,
+      "unified_s0_edits": 2,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 2,
+      "elided_provenance_count": 1,
+      "recovered_backing_event_count": 0,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "polyphonic_tail_adlib_below_t6_gate",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            165,
+            167
+          ],
+          "golden_tokens": [
+            "you",
+            "ooh"
+          ],
+          "predicted_span": [
+            165,
+            165
+          ],
+          "predicted_tokens": []
+        }
+      ]
+    },
+    {
+      "song": "Dean Blunt & Elias Rønnenfelt - 1",
+      "artist_fold": "dean blunt & elias rønnenfelt",
+      "raw_strict_edits": 1,
+      "raw_s0_edits": 1,
+      "raw_s1_edits": 0,
+      "sp2_strict_edits": 0,
+      "sp2_s0_edits": 0,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 3,
+      "sp3_s0_edits": 3,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 2,
+      "unified_s0_edits": 2,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 2,
+      "elided_provenance_count": 1,
+      "recovered_backing_event_count": 0,
+      "admitted_t6_event_count": 1,
+      "primary_residual_class": "honest_t6_outro_vocal_vs_lead_only_golden",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "insert",
+          "golden_span": [
+            29,
+            29
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            29,
+            31
+          ],
+          "predicted_tokens": [
+            "i'm",
+            "following"
+          ]
+        }
+      ]
+    },
+    {
+      "song": "Alvvays - Lottery Noises",
+      "artist_fold": "alvvays",
+      "raw_strict_edits": 44,
+      "raw_s0_edits": 17,
+      "raw_s1_edits": 27,
+      "sp2_strict_edits": 28,
+      "sp2_s0_edits": 1,
+      "sp2_s1_edits": 27,
+      "sp3_strict_edits": 19,
+      "sp3_s0_edits": 17,
+      "sp3_s1_edits": 2,
+      "unified_strict_edits": 1,
+      "unified_s0_edits": 1,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 1,
+      "elided_provenance_count": 7,
+      "recovered_backing_event_count": 18,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "single_pulse_vocalization_below_multi_pulse_bridge_guard",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            101,
+            102
+          ],
+          "golden_tokens": [
+            "ah"
+          ],
+          "predicted_span": [
+            101,
+            101
+          ],
+          "predicted_tokens": []
+        }
+      ]
+    },
+    {
+      "song": "james K - Play",
+      "artist_fold": "james k",
+      "raw_strict_edits": 3,
+      "raw_s0_edits": 0,
+      "raw_s1_edits": 3,
+      "sp2_strict_edits": 3,
+      "sp2_s0_edits": 0,
+      "sp2_s1_edits": 3,
+      "sp3_strict_edits": 0,
+      "sp3_s0_edits": 0,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 0,
+      "unified_s0_edits": 0,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 0,
+      "elided_provenance_count": 0,
+      "recovered_backing_event_count": 5,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "resolved",
+      "remaining_stream0_opcodes": []
+    },
+    {
+      "song": "Belle & Sebastian - Sleep the Clock Around",
+      "artist_fold": "belle & sebastian",
+      "raw_strict_edits": 2,
+      "raw_s0_edits": 2,
+      "raw_s1_edits": 0,
+      "sp2_strict_edits": 0,
+      "sp2_s0_edits": 0,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 2,
+      "sp3_s0_edits": 2,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 0,
+      "unified_s0_edits": 0,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 0,
+      "elided_provenance_count": 0,
+      "recovered_backing_event_count": 0,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "resolved",
+      "remaining_stream0_opcodes": []
+    },
+    {
+      "song": "Standing on the Corner - Girl",
+      "artist_fold": "standing on the corner",
+      "raw_strict_edits": 2,
+      "raw_s0_edits": 2,
+      "raw_s1_edits": 0,
+      "sp2_strict_edits": 0,
+      "sp2_s0_edits": 0,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 2,
+      "sp3_s0_edits": 2,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 0,
+      "unified_s0_edits": 0,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 0,
+      "elided_provenance_count": 0,
+      "recovered_backing_event_count": 5,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "resolved",
+      "remaining_stream0_opcodes": []
+    },
+    {
+      "song": "Black Country, New Road - Salem Sisters",
+      "artist_fold": "black country, new road",
+      "raw_strict_edits": 1,
+      "raw_s0_edits": 1,
+      "raw_s1_edits": 0,
+      "sp2_strict_edits": 0,
+      "sp2_s0_edits": 0,
+      "sp2_s1_edits": 0,
+      "sp3_strict_edits": 1,
+      "sp3_s0_edits": 1,
+      "sp3_s1_edits": 0,
+      "unified_strict_edits": 0,
+      "unified_s0_edits": 0,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 0,
+      "elided_provenance_count": 0,
+      "recovered_backing_event_count": 9,
+      "admitted_t6_event_count": 0,
+      "primary_residual_class": "resolved",
+      "remaining_stream0_opcodes": []
+    }
+  ],
+  "remaining_stream0_edits_accounting": [
+    {
+      "song": "Cameron Winter - Drinking Age",
+      "raw_strict_edits": 16,
+      "unified_strict_edits": 12,
+      "unified_s0_edits": 12,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 11,
+      "primary_residual_class": "unwritten_discourse_particles_and_compound_vocable_grouping",
+      "explanation": "Phantom '(table by the door)' (4 S1 edits) is 100% eliminated; the 12 remaining S0 strict edits (11 vocable-equiv) are 3 unwritten conversational 'yeah' interjections, 1 unstressed 'a', 1 consonant-mash mumble ('mblmhmddhlblehbleh'), and Official's hyphenated compound vocable 'ohh mah-mah-mah-mah' vs golden's 7 split tokens ('mah' x6 + 'oh').",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            13,
+            14
+          ],
+          "golden_tokens": [
+            "yeah"
+          ],
+          "predicted_span": [
+            13,
+            13
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            30,
+            31
+          ],
+          "golden_tokens": [
+            "yeah"
+          ],
+          "predicted_span": [
+            29,
+            29
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            60,
+            61
+          ],
+          "golden_tokens": [
+            "a"
+          ],
+          "predicted_span": [
+            58,
+            58
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            64,
+            65
+          ],
+          "golden_tokens": [
+            "yeah"
+          ],
+          "predicted_span": [
+            61,
+            61
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            67,
+            68
+          ],
+          "golden_tokens": [
+            "mblmhmddhlblehbleh"
+          ],
+          "predicted_span": [
+            63,
+            63
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "replace",
+          "golden_span": [
+            69,
+            76
+          ],
+          "golden_tokens": [
+            "mah",
+            "mah",
+            "mah",
+            "mah",
+            "mah",
+            "mah",
+            "oh"
+          ],
+          "predicted_span": [
+            64,
+            66
+          ],
+          "predicted_tokens": [
+            "ohh",
+            "mah-mah-mah-mah"
+          ]
+        }
+      ]
+    },
+    {
+      "song": "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)",
+      "raw_strict_edits": 9,
+      "unified_strict_edits": 9,
+      "unified_s0_edits": 9,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 9,
+      "primary_residual_class": "live_solo_breathy_vocalizations_and_reverb_tail_echo",
+      "explanation": "Live Carnegie Hall variation: 6 unwritten quiet breathy non-lexical vocalizations ('ah-ah', 'hm-mm', 'oh-oh' x2, 'ah-ah' x3) sit below the k>=2 / >=1.4s vocable-bridge gate (which prevents false sigh insertions on raw-clean songs), 1 slurred pickup \"you're\", and 1 trailing 'alone' carrying room reverb voicing above the zero-energy phantom-elision veto.",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            53,
+            54
+          ],
+          "golden_tokens": [
+            "ah-ah"
+          ],
+          "predicted_span": [
+            53,
+            53
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            64,
+            65
+          ],
+          "golden_tokens": [
+            "hm-mm"
+          ],
+          "predicted_span": [
+            63,
+            63
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            209,
+            210
+          ],
+          "golden_tokens": [
+            "you're"
+          ],
+          "predicted_span": [
+            207,
+            207
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "insert",
+          "golden_span": [
+            263,
+            263
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            260,
+            261
+          ],
+          "predicted_tokens": [
+            "alone"
+          ]
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            267,
+            269
+          ],
+          "golden_tokens": [
+            "oh-oh",
+            "oh-oh"
+          ],
+          "predicted_span": [
+            265,
+            265
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            271,
+            274
+          ],
+          "golden_tokens": [
+            "ah-ah",
+            "ah-ah",
+            "ah-ah"
+          ],
+          "predicted_span": [
+            267,
+            267
+          ],
+          "predicted_tokens": []
+        }
+      ]
+    },
+    {
+      "song": "ear - Real Life",
+      "raw_strict_edits": 24,
+      "unified_strict_edits": 8,
+      "unified_s0_edits": 8,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 8,
+      "primary_residual_class": "orthographic_compound_tokenization_and_low_snr_clitics",
+      "explanation": "T6 dual-encoder admission recovers the entire missing final stanza (-16 edits, 24 -> 8); 4 of the 8 remaining strict edits are pure orthographic compound/ampersand splits (['con-trol', 'my', 'self', '&'] vs ['control', 'myself', 'and']), 2 are low-SNR breathy 'i love' vs 'in a' below the 3-clause referee's 0-FP landmark threshold, and 2 are unstressed 1-letter function words ('i', 'a') omitted by verbatim free ASR.",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            1,
+            2
+          ],
+          "golden_tokens": [
+            "i"
+          ],
+          "predicted_span": [
+            1,
+            1
+          ],
+          "predicted_tokens": []
+        },
+        {
+          "op": "replace",
+          "golden_span": [
+            24,
+            27
+          ],
+          "golden_tokens": [
+            "control",
+            "myself",
+            "and"
+          ],
+          "predicted_span": [
+            23,
+            27
+          ],
+          "predicted_tokens": [
+            "con-trol",
+            "my",
+            "self",
+            "&"
+          ]
+        },
+        {
+          "op": "replace",
+          "golden_span": [
+            40,
+            42
+          ],
+          "golden_tokens": [
+            "in",
+            "a"
+          ],
+          "predicted_span": [
+            40,
+            42
+          ],
+          "predicted_tokens": [
+            "i",
+            "love"
+          ]
+        },
+        {
+          "op": "delete",
+          "golden_span": [
+            59,
+            60
+          ],
+          "golden_tokens": [
+            "a"
+          ],
+          "predicted_span": [
+            59,
+            59
+          ],
+          "predicted_tokens": []
+        }
+      ]
+    },
+    {
+      "song": "Cameron Winter - The Rolling Stones",
+      "raw_strict_edits": 6,
+      "unified_strict_edits": 6,
+      "unified_s0_edits": 6,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 6,
+      "primary_residual_class": "hummed_bilabial_hook_and_legato_slurred_clitics",
+      "explanation": "3 edits come from Official printing lexical 'me and you' over a hummed bilabial 'Mm, mm, mm' coda (where continuous voiced /m/ + vowel resonance is deliberately protected against aggressive lexical-to-hum overwrites), plus 3 slurred live clitics (\"i'm\", 'and' x2) across continuous voiced vowel joins with zero junction silence.",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "insert",
+          "golden_span": [
+            125,
+            125
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            125,
+            126
+          ],
+          "predicted_tokens": [
+            "i'm"
+          ]
+        },
+        {
+          "op": "insert",
+          "golden_span": [
+            164,
+            164
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            165,
+            166
+          ],
+          "predicted_tokens": [
+            "and"
+          ]
+        },
+        {
+          "op": "insert",
+          "golden_span": [
+            191,
+            191
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            193,
+            194
+          ],
+          "predicted_tokens": [
+            "and"
+          ]
+        },
+        {
+          "op": "replace",
+          "golden_span": [
+            196,
+            199
+          ],
+          "golden_tokens": [
+            "mm",
+            "mm",
+            "mm"
+          ],
+          "predicted_span": [
+            199,
+            202
+          ],
+          "predicted_tokens": [
+            "me",
+            "and",
+            "you"
+          ]
+        }
+      ]
+    },
+    {
+      "song": "Faye Wong - Eyes On Me",
+      "raw_strict_edits": 10,
+      "unified_strict_edits": 2,
+      "unified_s0_edits": 2,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 2,
+      "primary_residual_class": "orthographic_contraction_split",
+      "explanation": "Unsung fadeout chorus lines are 100% elided (-8 edits, 10 -> 2); the sole remaining discrepancy is a 1-token vs 2-token orthographic contraction equivalence (\"you're\" vs golden 'you are' = 2 word-level Levenshtein edits for identical sung phonemes).",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "replace",
+          "golden_span": [
+            230,
+            232
+          ],
+          "golden_tokens": [
+            "you",
+            "are"
+          ],
+          "predicted_span": [
+            230,
+            231
+          ],
+          "predicted_tokens": [
+            "you're"
+          ]
+        }
+      ]
+    },
+    {
+      "song": "Sweet Trip - Milk (2021 Remaster)",
+      "raw_strict_edits": 4,
+      "unified_strict_edits": 2,
+      "unified_s0_edits": 2,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 2,
+      "primary_residual_class": "polyphonic_tail_adlib_below_t6_gate",
+      "explanation": "2 of 4 edits resolved; the 2 remaining edits are a brief 2-word tail ad-lib ('you ooh') buried inside dense shoegaze polyphony that verbatim free ASR omits and T6 properly abstains from guessing without dual-encoder lexical corroboration.",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            165,
+            167
+          ],
+          "golden_tokens": [
+            "you",
+            "ooh"
+          ],
+          "predicted_span": [
+            165,
+            165
+          ],
+          "predicted_tokens": []
+        }
+      ]
+    },
+    {
+      "song": "Dean Blunt & Elias Rønnenfelt - 1",
+      "raw_strict_edits": 1,
+      "unified_strict_edits": 2,
+      "unified_s0_edits": 2,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 2,
+      "primary_residual_class": "honest_t6_outro_vocal_vs_lead_only_golden",
+      "explanation": "Honest +1 edit regression (1 -> 2): T6 dual-encoder admission recovers a voiced, CTC-corroborated 2-word outro phrase (\"I'm following\") audible on the stem that was excluded from the lead-only reference transcript.",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "insert",
+          "golden_span": [
+            29,
+            29
+          ],
+          "golden_tokens": [],
+          "predicted_span": [
+            29,
+            31
+          ],
+          "predicted_tokens": [
+            "i'm",
+            "following"
+          ]
+        }
+      ]
+    },
+    {
+      "song": "Alvvays - Lottery Noises",
+      "raw_strict_edits": 44,
+      "unified_strict_edits": 1,
+      "unified_s0_edits": 1,
+      "unified_s1_edits": 0,
+      "unified_vocable_edits": 1,
+      "primary_residual_class": "single_pulse_vocalization_below_multi_pulse_bridge_guard",
+      "explanation": "43 of 44 edits resolved (44 -> 1, including 27/27 S1 periodic ostinato truncations/mondegreens and 16/17 S0 edits); the single remaining edit is an isolated 1-pulse 'ah' vocalization gated out by the k>=2 single-island vocable-bridge guard that protects raw-clean songs from breath/sigh FPs.",
+      "remaining_stream0_opcodes": [
+        {
+          "op": "delete",
+          "golden_span": [
+            101,
+            102
+          ],
+          "golden_tokens": [
+            "ah"
+          ],
+          "predicted_span": [
+            101,
+            101
+          ],
+          "predicted_tokens": []
+        }
+      ]
+    }
+  ]
+}

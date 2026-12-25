@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from rich.console import Console
 
@@ -316,6 +317,7 @@ class Pipeline:
             or acfg_fp.use_phase103_dedup_max_marginal
             or acfg_fp.use_phase104_lineage_coherence
             or acfg_fp.use_phase105_zero_encoder_damping
+            or acfg_fp.use_mixed_performance_lattice
         ):
             repo_root_fp = Path(__file__).resolve().parents[2]
             if stems.lead and stems.lead.exists():
@@ -441,6 +443,14 @@ class Pipeline:
                 params["phase105_zero_encoder_damping_code_sha256"] = (
                     compute_phase105_zero_encoder_damping_code_sha256()
                 )
+            if acfg_fp.use_mixed_performance_lattice:
+                from deepcuts.mixed_performance_lattice import (
+                    compute_mixed_performance_lattice_code_sha256,
+                )
+
+                params["mixed_performance_lattice_code_sha256"] = (
+                    compute_mixed_performance_lattice_code_sha256()
+                )
             if (
                 acfg_fp.use_phase95_endpoint_chooser
                 or acfg_fp.use_phase96_acoustic_stem_chooser
@@ -456,12 +466,42 @@ class Pipeline:
                 if snap_fp.exists():
                     fp_inputs.append(snap_fp)
         fp = fingerprint(fp_inputs, params)
-        if not self.forced("align") and song.is_fresh("align", fp) and song.alignment_path.exists():
+        if (
+            not self.forced("align")
+            and song.is_fresh("align", fp)
+            and song.alignment_path.exists()
+            and (
+                not acfg_fp.use_mixed_performance_lattice
+                or (song.root / "official_provenance.json").exists()
+            )
+        ):
             aln = song.load_alignment()
             self._done("align", f"{aln.aligner}/{aln.strategy}", cached=True)
             if self.cfg.singer_attribution.enabled and not song.singer_attribution_path.exists():
                 self.attribute_singers(song, stems, aln)
             return aln
+
+        mpl_res = None
+        mpl_note = ""
+        if self.cfg.align.use_mixed_performance_lattice:
+            lyrics, mpl_res, mpl_note = self._resolve_optional_mixed_performance_lattice(
+                song, lyrics, stems, stem
+            )
+            if mpl_res is not None and not lyrics.lines:
+                aln = Alignment(
+                    lines=mpl_res.lines,
+                    aligner=f"{self.cfg.align.aligner}+mixed_performance_lattice",
+                    stem=stem.name,
+                    strategy=self.cfg.align.strategy,
+                )
+                aln = self._finalize_mixed_performance_alignment(song, stems, aln, mpl_res)
+                aln.clear_ear_verified()
+                song.save_alignment(aln)
+                song.mark("align", fp)
+                self._done("align", f"{aln.aligner}/{aln.strategy}{mpl_note}")
+                if self.cfg.singer_attribution.enabled:
+                    self.attribute_singers(song, stems, aln)
+                return aln
         if self.cfg.align.use_selector:
             from deepcuts.acoustic_signals import (
                 compute_song_stem_sha256s,
@@ -656,6 +696,9 @@ class Pipeline:
                 if self.cfg.align.use_dual_lane_alignment:
                     aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
                     repair_note += dl_note
+            if mpl_res is not None:
+                aln = self._finalize_mixed_performance_alignment(song, stems, aln, mpl_res)
+                repair_note += mpl_note
             aln.clear_ear_verified()
             song.save_alignment(aln)
             song.mark("align", fp)
@@ -699,6 +742,9 @@ class Pipeline:
             if self.cfg.align.use_dual_lane_alignment:
                 aln, dl_note = self._apply_optional_dual_lane_alignment(song, stems, aln)
                 repair_note += dl_note
+        if mpl_res is not None:
+            aln = self._finalize_mixed_performance_alignment(song, stems, aln, mpl_res)
+            repair_note += mpl_note
         aln.clear_ear_verified()
         song.save_alignment(aln)
         song.mark("align", fp)
@@ -709,6 +755,242 @@ class Pipeline:
         if self.cfg.singer_attribution.enabled:
             self.attribute_singers(song, stems, aln)
         return aln
+
+    def _resolve_optional_mixed_performance_lattice(
+        self,
+        song: SongDir,
+        lyrics: Lyrics,
+        stems: StemSet,
+        stem: Path,
+    ) -> tuple[Lyrics, Any, str]:
+        """Resolve Stream-0 + Stream-1 mixed performance lattice before alignment and write
+        non-rendered `official_provenance.json` sidecar metadata.
+        """
+        import json
+
+        from deepcuts.acoustic_signals import (
+            extract_label_free_acoustic_profile,
+            resolve_alignment_vocal_pcm_16k,
+        )
+        from deepcuts.mixed_performance_lattice import (
+            compute_mixed_performance_lattice_code_sha256,
+            resolve_mixed_performance_lattice,
+        )
+        from deepcuts.phrase_repair import compute_cohere_cache_binding_key
+
+        acfg = self.cfg.align
+        vocals_prof = (
+            extract_label_free_acoustic_profile(
+                song.root,
+                stem_name=stem.name,
+                use_f0=acfg.use_f0,
+                use_ctc_posteriors=True,
+            )
+            if stem.exists()
+            else None
+        )
+        lead_prof = (
+            extract_label_free_acoustic_profile(
+                song.root,
+                stem_name="lead.wav",
+                use_f0=acfg.use_f0,
+                use_ctc_posteriors=False,
+            )
+            if (stems.lead and stems.lead.exists())
+            else None
+        )
+        backing_prof = (
+            extract_label_free_acoustic_profile(
+                song.root,
+                stem_name="backing.wav",
+                use_f0=False,
+                use_ctc_posteriors=True,
+            )
+            if (stems.backing and stems.backing.exists())
+            else None
+        )
+
+        asr_doc: dict[str, object] | None = None
+        if stem.exists():
+            try:
+                _samps, _sr, wbytes, psha, _rkind = resolve_alignment_vocal_pcm_16k(
+                    song.root, stem_name=stem.name
+                )
+            except Exception:
+                wbytes, psha = b"", ""
+
+            cache_path = song.root / "cohere_nano_cache.json"
+            if cache_path.exists():
+                try:
+                    raw_c = json.loads(cache_path.read_text(encoding="utf-8"))
+                    if isinstance(raw_c, dict):
+                        fs_doc = raw_c.get("full_song")
+                        if isinstance(fs_doc, dict):
+                            rec_psha = str(
+                                fs_doc.get("pcm_16k_sha256") or raw_c.get("pcm_16k_sha256") or ""
+                            )
+                            if (not psha or rec_psha == psha) and isinstance(
+                                fs_doc.get("cohere_verbatim_asr_10ms"), dict
+                            ):
+                                asr_doc = fs_doc["cohere_verbatim_asr_10ms"]  # type: ignore[assignment]
+                except Exception:
+                    asr_doc = None
+
+            if asr_doc is None and self.cohere_runner is not None and psha:
+                lines_toks = [[w.text for w in ln.words] for ln in lyrics.lines]
+                full_bind_sha = compute_cohere_cache_binding_key(
+                    pcm_16k_sha256=psha,
+                    lines_or_tokens=lines_toks,
+                    model_id=acfg.cohere_model_id,
+                )
+                with self._step(
+                    f"Extracting verbatim Free-ASR chunks for mixed performance lattice ({acfg.cohere_model_id})"
+                ):
+                    full_rows = self.cohere_runner.run_full_songs(  # type: ignore[attr-defined]
+                        [
+                            {
+                                "song_key": song.name,
+                                "dataset": "production_mixed_lattice",
+                                "pcm_16k_sha256": psha,
+                                "model_id": acfg.cohere_model_id,
+                                "cache_binding_sha256": full_bind_sha,
+                                "wav_16k_mono_bytes": wbytes,
+                                "lines_tokens": lines_toks,
+                            }
+                        ]
+                    )
+                full_doc = dict(full_rows[0])
+                full_doc.pop("wav_16k_mono_bytes", None)
+                full_doc["pcm_16k_sha256"] = psha
+                full_doc["model_id"] = acfg.cohere_model_id
+                full_doc["cache_binding_sha256"] = full_bind_sha
+                if isinstance(full_doc.get("cohere_verbatim_asr_10ms"), dict):
+                    asr_doc = full_doc["cohere_verbatim_asr_10ms"]  # type: ignore[assignment]
+                if not cache_path.exists():
+                    cache_payload = {
+                        "schema_version": 1,
+                        "model_id": acfg.cohere_model_id,
+                        "pcm_16k_sha256": psha,
+                        "full_song": full_doc,
+                        "windows": [],
+                    }
+                    cache_path.write_text(
+                        json.dumps(cache_payload, indent=2, ensure_ascii=False) + "\n",
+                        encoding="utf-8",
+                    )
+
+        with self._step("Resolving Stream-0 + Stream-1 mixed performance lattice"):
+            mpl_res = resolve_mixed_performance_lattice(
+                lyrics.lines,
+                vocals_prof=vocals_prof,
+                lead_prof=lead_prof,
+                backing_prof=backing_prof,
+                asr_chunks=asr_doc,
+            )
+
+        prov_payload = {
+            "song": song.name,
+            "lyrics_source": lyrics.source,
+            "mixed_performance_lattice_code_sha256": compute_mixed_performance_lattice_code_sha256(),
+            **mpl_res.official_provenance.to_dict(),
+        }
+        (song.root / "official_provenance.json").write_text(
+            json.dumps(prov_payload, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+        s0_untimed = mpl_res.to_untimed_pre_alignment_lines(
+            include_stream1=False,
+            preserve_anchors=lyrics.synced,
+        )
+        updated_lyrics = lyrics.model_copy(update={"lines": s0_untimed}, deep=True)
+        prov = mpl_res.official_provenance
+        note = (
+            f" + mixed_lattice[s0:{prov.stream0_word_count}w/{len(prov.stream0_edits)}ed, "
+            f"s1:{prov.stream1_word_count}w/{len(prov.recovered_backing_events)}ev, "
+            f"t6:{len(prov.admitted_uncovered_events)}, elided:{len(prov.elided_provenance)}]"
+        )
+        return (updated_lyrics, mpl_res, note)
+
+    def _finalize_mixed_performance_alignment(
+        self,
+        song: SongDir,
+        stems: StemSet,
+        aln: Alignment,
+        mpl_res: Any,
+    ) -> Alignment:
+        """Stamp explicit `role='lead'` / `acoustic_lane=0` on aligned Stream-0 lines and merge
+        `backing.wav`-timed Stream-1 lines (`role='backing'`, `acoustic_lane=1`) chronologically.
+        """
+        from deepcuts.errors import DeepcutsError
+        from deepcuts.intra_phrase_fusion import _count_explicit_lane_finite_overlaps
+        from deepcuts.mixed_performance_lattice import _sanitize_explicit_lane_lines
+
+        meta_dur = float(song.load_meta().duration) if song.meta_path.exists() else 0.0
+        max_end = max(
+            [
+                meta_dur,
+                *(
+                    float(w.end)
+                    for grp in (aln.lines, mpl_res.stream1_lines)
+                    for ln in grp
+                    for w in ln.words
+                    if w.end is not None
+                ),
+            ],
+            default=1.0,
+        )
+        dur_total = max(1.0, max_end)
+
+        s0_clean = (
+            _sanitize_explicit_lane_lines(aln.lines, lane=0, role="lead", dur_total=dur_total)
+            if any(ln.role != "backing" for ln in aln.lines)
+            else []
+        )
+        s1_clean = _sanitize_explicit_lane_lines(
+            mpl_res.stream1_lines,
+            lane=1,
+            role="backing",
+            dur_total=dur_total,
+        )
+        merged = sorted(
+            [*s0_clean, *s1_clean],
+            key=lambda ln_obj: (
+                float(ln_obj.start) if ln_obj.start is not None else 0.0,
+                0 if ln_obj.role != "backing" else 1,
+                float(ln_obj.end) if ln_obj.end is not None else 0.0,
+            ),
+        )
+        if _count_explicit_lane_finite_overlaps(merged) != (0, 0):
+            raise DeepcutsError(
+                f"Mixed performance lattice merge produced intra-lane overlaps on {song.name!r}"
+            )
+
+        uncovered_spans: list[tuple[float, float]] = list(aln.uncovered_vocal_spans or [])
+        if stems.vocals.exists():
+            from deepcuts.evals import find_uncovered_vocal_windows
+
+            uncovered_wins = find_uncovered_vocal_windows(
+                stems.vocals,
+                merged,
+                non_vocal_spans=aln.non_vocal_spans,
+                lead_wav=stems.lead if (stems.lead and stems.lead.exists()) else None,
+                backing_wav=stems.backing if (stems.backing and stems.backing.exists()) else None,
+            )
+            uncovered_spans = [(round(w[0], 2), round(w[1], 2)) for w in uncovered_wins]
+
+        new_aligner = (
+            aln.aligner
+            if "+mixed_performance_lattice" in aln.aligner
+            else f"{aln.aligner}+mixed_performance_lattice"
+        )
+        return aln.model_copy(
+            update={
+                "lines": merged,
+                "aligner": new_aligner,
+                "uncovered_vocal_spans": uncovered_spans,
+            }
+        )
 
     def _apply_optional_phrase_repair(
         self,
