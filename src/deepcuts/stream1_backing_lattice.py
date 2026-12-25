@@ -50,6 +50,7 @@ from deepcuts.coarse_phrase import (
     align_words_inside_span_dp,
     compute_ctc_span_character_posterior,
     compute_word_synchronous_ctc_posterior,
+    extract_sung_phrase_units,
 )
 from deepcuts.evals import _est_word_syllables
 from deepcuts.models import Line, Word
@@ -344,22 +345,22 @@ def _safe_float(val: Any, default: float, *, lo: float = -1e9, hi: float = 1e9) 
 
 
 def _sanitize_db_f64(arr: Any, nf: int | None = None) -> np.ndarray:
-    """Sanitize dB contours in `float64` across `[-180, +80]` so `+/-12 dB` shifts on `-112 dB`
-    silent frames never clip asymmetrically or emit `RuntimeWarning`.
+    """Sanitize dB contours in `float64` across wide `[-300, +300]` rails so `+/-12 dB` shifts on
+    deep-silence frames never clip asymmetrically or emit `RuntimeWarning`.
     """
     if arr is None:
-        return np.full(max(0, nf or 0), -160.0, dtype=np.float64)
+        return np.full(max(0, nf or 0), -200.0, dtype=np.float64)
     raw = np.asarray(arr, dtype=np.float64).ravel()
     if raw.size == 0:
-        return np.full(max(0, nf or 0), -160.0, dtype=np.float64)
+        return np.full(max(0, nf or 0), -200.0, dtype=np.float64)
     clean = np.clip(
-        np.nan_to_num(raw, nan=-160.0, neginf=-160.0, posinf=80.0),
-        -180.0,
-        80.0,
+        np.nan_to_num(raw, nan=-200.0, neginf=-200.0, posinf=120.0),
+        -300.0,
+        300.0,
     )
     if nf is not None:
         if len(clean) < nf:
-            clean = np.pad(clean, (0, nf - len(clean)), constant_values=-160.0)
+            clean = np.pad(clean, (0, nf - len(clean)), constant_values=-200.0)
         elif len(clean) > nf:
             clean = clean[:nf]
     return clean
@@ -509,7 +510,17 @@ def _sanitize_profile_for_downstream(
                 needs_fix = True
                 break
     if not needs_fix:
-        return prof
+        eff_probe = np.asarray(raw_eff, dtype=np.float64)
+        eq_loud, eq_breath = _resolve_floors(eff_probe, prof)
+        cur_loud = _safe_float(getattr(prof, "loud_floor_db", None), float("nan"))
+        cur_breath = _safe_float(getattr(prof, "breath_floor_db", None), float("nan"))
+        if abs(cur_loud - eq_loud) <= 1e-3 and abs(cur_breath - eq_breath) <= 1e-3:
+            return prof
+        return dataclasses.replace(
+            copy.copy(prof),
+            loud_floor_db=eq_loud,
+            breath_floor_db=eq_breath,
+        )
 
     eff_clean = _sanitize_db_f64(raw_eff, nf)
     lvl_clean = _sanitize_db_f64(raw_lvl, nf)
@@ -559,11 +570,35 @@ def _sanitize_profile_for_downstream(
     return dataclasses.replace(copy.copy(prof), **updates)
 
 
-def _resolve_floors(eff_db: np.ndarray, prof: Any) -> tuple[float, float]:
-    p85 = float(np.percentile(eff_db, 85)) if len(eff_db) > 0 else -30.0
-    loud = _safe_float(getattr(prof, "loud_floor_db", None), p85 - 14.0, lo=-170.0, hi=70.0)
-    breath = _safe_float(getattr(prof, "breath_floor_db", None), loud - 7.5, lo=-175.0, hi=70.0)
+def _resolve_floors(eff_db: np.ndarray, prof: Any = None) -> tuple[float, float]:
+    """Compute strictly affine-equivariant `(loud_floor_db, breath_floor_db)` purely from `eff_db`
+    order statistics (`floor(eff + G) == floor(eff) + G` for all `G`, with zero `-29 dB` clamp and
+    zero dependence on potentially stale/unshifted `prof.loud_floor_db`).
+    """
+    _ = prof
+    if len(eff_db) == 0:
+        return (-28.0, -35.5)
+    hi_peak = float(np.max(eff_db))
+    fg = eff_db[eff_db >= hi_peak - 36.0]
+    if len(fg) >= 4 and (len(fg) / float(len(eff_db))) < 0.08:
+        loud = float(np.percentile(fg, 85)) - 13.5
+    else:
+        loud = float(np.percentile(eff_db, 95)) - 13.5
+    breath = loud - 7.5
     return (loud, breath)
+
+
+def _resolve_backing_floors(
+    b_eff: np.ndarray,
+    v_loud_fl: float,
+    backing_prof: Any = None,
+) -> tuple[float, float]:
+    """Gain-equivariant `backing.wav` floors lower-bounded by `v_loud_fl - 12 dB` so dead-silent
+    `-100 dB` backing stems never treat dither noise as `+6 dB` active singing.
+    """
+    b_loud, _ = _resolve_floors(b_eff, backing_prof)
+    b_loud = max(b_loud, float(v_loud_fl) - 12.0)
+    return (b_loud, b_loud - 7.5)
 
 
 def _is_lead_gutted_gain_invariant(
@@ -830,32 +865,277 @@ class _OfficialBackingClause:
     words: list[Word]
     norm_tokens: tuple[str, ...]
     host_s0_line_idx: int | None
+    prev_s0_line_idx: int | None
+    next_s0_line_idx: int | None
+    line_anchor_s: float | None
+    inline_pos: str  # "standalone" | "leading" | "mid" | "trailing"
     approx_start_s: float | None
     approx_end_s: float | None
 
 
-def _is_clean_unquoted_paren_mask(line: Line, carry_depth: int = 0) -> tuple[list[bool], int]:
-    """Structural `(...)` detector that ignores quote-wrapped single-word decorations like `'\"(word,)\"'`."""
-    depth = carry_depth
-    mask: list[bool] = []
-    for w in line.words:
-        raw = str(w.text or "").strip()
-        quote_wrapped_single = (
-            len(raw) >= 4
-            and raw[0] in "\"'"
-            and raw[-1] in "\"'"
-            and "(" in raw[1:-1]
-            and ")" in raw[1:-1]
-        )
-        if quote_wrapped_single:
-            mask.append(depth > 0)
+def _is_quote_wrapped_editorial_token(raw: str) -> bool:
+    return (
+        len(raw) >= 4
+        and raw[0] in "\"'"
+        and raw[-1] == raw[0]
+        and "(" in raw[1:-1]
+        and ")" in raw[1:-1]
+    )
+
+
+def _unwrap_editorial_token_for_parens(raw: str) -> str:
+    """Strip outer `'\"(...)\"'` single-word audit wrapper while preserving any genuine inner `(` or `)`."""
+    if len(raw) >= 4 and raw[0] in "\"'" and raw[-1] == raw[0] and raw[1] == "(" and raw[-2] == ")":
+        return raw[2:-2]
+    return raw
+
+
+def _has_scrambled_editorial_roles(
+    lines: Sequence[Line],
+    paren_mask: Sequence[Sequence[bool]],
+) -> bool:
+    """Return `True` when `lines` exhibits word-cycled editorial decoration (`\"(word,)\"` wrappers
+    or mixed `lead`/`backing` roles on unparenthesized words of the same line).
+    """
+    if any(
+        _is_quote_wrapped_editorial_token(str(w.text or "").strip())
+        for ln in lines
+        for w in ln.words
+    ):
+        return True
+    for li, ln in enumerate(lines):
+        if len(ln.words) < 2:
             continue
-        opens = raw.count("(")
-        closes = raw.count(")")
-        is_b = depth > 0 or raw.startswith("(")
-        depth = max(0, depth + opens - closes)
-        mask.append(is_b)
-    return (mask, depth)
+        u_roles = {
+            getattr(w, "role", None)
+            for wi, w in enumerate(ln.words)
+            if not paren_mask[li][wi]
+            and getattr(w, "acoustic_lane", None) not in (1, "1", "backing")
+        }
+        if "backing" in u_roles and ("lead" in u_roles or None in u_roles):
+            return True
+    return False
+
+
+def _infer_balanced_unquoted_paren_mask(lines: Sequence[Line]) -> list[list[bool]]:
+    """Return per-line, per-word boolean mask (`True` inside balanced `(...)`) matching SP-1
+    `infer_balanced_parenthetical_mask` & SP-2 `_infer_balanced_parenthetical_mask`, while
+    unwrapping quote-wrapped single-word audit decorations like `'\"(word,)\"'`.
+    """
+    flat_coords: list[tuple[int, int, str]] = [
+        (li, wi, _unwrap_editorial_token_for_parens(str(w.text or "").strip()))
+        for li, ln in enumerate(lines)
+        for wi, w in enumerate(ln.words)
+    ]
+    flat_mask = [False] * len(flat_coords)
+    open_stack: list[int] = []
+
+    for flat_idx, (_li, _wi, raw) in enumerate(flat_coords):
+        for ch in raw:
+            if ch == "(":
+                open_stack.append(flat_idx)
+            elif ch == ")" and open_stack:
+                start_idx = open_stack.pop()
+                for k in range(start_idx, flat_idx + 1):
+                    flat_mask[k] = True
+
+    for unclosed_idx in open_stack:
+        origin_li = flat_coords[unclosed_idx][0]
+        for k in range(unclosed_idx, len(flat_coords)):
+            if flat_coords[k][0] != origin_li:
+                break
+            flat_mask[k] = True
+
+    out: list[list[bool]] = [[False] * len(ln.words) for ln in lines]
+    for flag, (li, wi, _raw) in zip(flat_mask, flat_coords, strict=True):
+        out[li][wi] = flag
+    return out
+
+
+def _is_stream1_counter_vocal_word(
+    w: Word,
+    ln: Line,
+    *,
+    in_parens: bool,
+    allow_role_tag: bool = True,
+) -> bool:
+    """Exact Stream-1 counter-vocal predicate shared with SP-1 `flatten_lines_to_streams` and
+    SP-2 `split_official_streams` (zero magic word-count cutoffs), while ignoring word-by-word
+    editorial role-coloring scrambles (`AGENTS.md` §4).
+    """
+    w_lane = getattr(w, "acoustic_lane", None)
+    if w_lane in (1, "1", "backing"):
+        return True
+    if in_parens:
+        return True
+    if not allow_role_tag:
+        return False
+    w_role = getattr(w, "role", None)
+    ln_role = getattr(ln, "role", None)
+    if w_role == "backing":
+        return True
+    return bool(w_role is None and ln_role == "backing")
+
+
+def _word_span_if_timed(words: Sequence[Word]) -> tuple[float | None, float | None]:
+    bs = [
+        float(w.start)
+        for w in words
+        if w.start is not None
+        and w.end is not None
+        and math.isfinite(float(w.start))
+        and math.isfinite(float(w.end))
+        and float(w.end) > float(w.start)
+    ]
+    be = [
+        float(w.end)
+        for w in words
+        if w.start is not None
+        and w.end is not None
+        and math.isfinite(float(w.start))
+        and math.isfinite(float(w.end))
+        and float(w.end) > float(w.start)
+    ]
+    if bs and be and len(bs) == len(words):
+        return (min(bs), max(be))
+    return (None, None)
+
+
+def _split_lines_by_stream1_markers(
+    lines: Sequence[Line],
+) -> tuple[
+    list[Line],
+    list[tuple[int, list[Word], tuple[str, ...], int | None, int | None, str, float | None]],
+]:
+    """Split `lines` into `(s0_lines, raw_s1_records)` using SP-1/SP-2 balanced-paren + role/lane rules.
+
+    Each `raw_s1_record` is `(orig_line_idx, back_words, norm_tokens, inline_s0_idx, prev_s0_idx, inline_pos, anchor_s)`.
+    """
+    clean_s0: list[Line] = []
+    raw_s1: list[
+        tuple[int, list[Word], tuple[str, ...], int | None, int | None, str, float | None]
+    ] = []
+    paren_mask = _infer_balanced_unquoted_paren_mask(lines)
+    allow_role = not _has_scrambled_editorial_roles(lines, paren_mask)
+
+    for li, ln in enumerate(lines):
+        if not ln.words:
+            continue
+        pmask = paren_mask[li]
+        flags = [
+            _is_stream1_counter_vocal_word(w, ln, in_parens=pmask[wi], allow_role_tag=allow_role)
+            for wi, w in enumerate(ln.words)
+        ]
+        lead_ws = [
+            w.model_copy(deep=True) for w, is_b in zip(ln.words, flags, strict=True) if not is_b
+        ]
+        anc_s = (
+            float(ln.anchor)
+            if (ln.anchor is not None and math.isfinite(float(ln.anchor)))
+            else None
+        )
+
+        inline_host_idx: int | None = None
+        if lead_ws:
+            s0_role = "lead" if getattr(ln, "role", None) == "mixed" else getattr(ln, "role", None)
+            inline_host_idx = len(clean_s0)
+            clean_s0.append(
+                ln.model_copy(
+                    update={"words": lead_ws, "role": s0_role, "review_alt_words": None},
+                    deep=True,
+                )
+            )
+        prev_s0_idx = (len(clean_s0) - 1) if clean_s0 else None
+
+        # Extract contiguous Stream-1 runs within `ln` (preserving 1-word and multi-word clauses alike!)
+        wi = 0
+        m = len(ln.words)
+        while wi < m:
+            if not flags[wi]:
+                wi += 1
+                continue
+            wj = wi + 1
+            while wj < m and flags[wj]:
+                wj += 1
+            run_ws = [ln.words[k].model_copy(deep=True) for k in range(wi, wj)]
+            btoks = tuple(
+                _norm_lexical_token(w.text) for w in run_ws if _norm_lexical_token(w.text)
+            )
+            if btoks:
+                if inline_host_idx is None:
+                    pos = "standalone"
+                elif wi == 0:
+                    pos = "leading"
+                elif wj == m:
+                    pos = "trailing"
+                else:
+                    pos = "mid"
+                raw_s1.append((li, run_ws, btoks, inline_host_idx, prev_s0_idx, pos, anc_s))
+            wi = wj
+
+    return (clean_s0, raw_s1)
+
+
+def _match_s0_lines_monotonically(
+    src_s0_lines: Sequence[Line],
+    dst_s0_lines: Sequence[Line],
+) -> dict[int, int]:
+    """Monotonic line-level DP mapping indices in `src_s0_lines` -> indices in `dst_s0_lines`."""
+    n_a = len(src_s0_lines)
+    n_b = len(dst_s0_lines)
+    if n_a == 0 or n_b == 0:
+        return {}
+    a_toks = [
+        [_norm_lexical_token(w.text) for w in ln.words if _norm_lexical_token(w.text)]
+        for ln in src_s0_lines
+    ]
+    b_toks = [
+        [_norm_lexical_token(w.text) for w in ln.words if _norm_lexical_token(w.text)]
+        for ln in dst_s0_lines
+    ]
+    sim = np.zeros((n_a, n_b), dtype=np.float64)
+    for ia in range(n_a):
+        at = a_toks[ia]
+        if not at:
+            continue
+        a_st = src_s0_lines[ia].start
+        for jb in range(n_b):
+            bt = b_toks[jb]
+            if not bt:
+                continue
+            sm = difflib.SequenceMatcher(a=at, b=bt, autojunk=False)
+            matched = sum(blk.size for blk in sm.get_matching_blocks())
+            if matched == 0:
+                continue
+            cov = matched / float(max(1, min(len(at), len(bt))))
+            if cov < 0.40:
+                continue
+            sc = matched + 0.5 * cov
+            b_st = dst_s0_lines[jb].start
+            if a_st is not None and b_st is not None:
+                sc -= min(1.5, 0.08 * abs(float(a_st) - float(b_st)))
+            sim[ia, jb] = max(0.01, sc)
+
+    dp = np.zeros((n_a + 1, n_b + 1), dtype=np.float64)
+    for ia in range(n_a - 1, -1, -1):
+        for jb in range(n_b - 1, -1, -1):
+            best_v = max(dp[ia + 1, jb], dp[ia, jb + 1])
+            if sim[ia, jb] > 0.0:
+                best_v = max(best_v, sim[ia, jb] + dp[ia + 1, jb + 1])
+            dp[ia, jb] = best_v
+
+    mapping: dict[int, int] = {}
+    ia, jb = 0, 0
+    while ia < n_a and jb < n_b:
+        if sim[ia, jb] > 0.0 and abs(dp[ia, jb] - (sim[ia, jb] + dp[ia + 1, jb + 1])) <= 1e-9:
+            mapping[ia] = jb
+            ia += 1
+            jb += 1
+        elif dp[ia + 1, jb] >= dp[ia, jb + 1]:
+            ia += 1
+        else:
+            jb += 1
+    return mapping
 
 
 def _extract_stream0_and_official_backing(
@@ -865,35 +1145,117 @@ def _extract_stream0_and_official_backing(
 ) -> tuple[list[Line], list[_OfficialBackingClause]]:
     """Decompose inputs into clean `Stream 0` lead lines and Official `Stream 1` backing clauses.
 
-    - When `stream0_lines` already had Stream-1 tokens stripped relative to `official_lines`
-      (standard post-SP-2 flow), extracts Official Stream-1 clauses purely by normalized lexical
-      sequence difference (`official_lines \\ stream0_lines`), 100% blind to parens, punctuation,
-      `role`, and `audio_route`.
-    - When `stream0_lines` still embeds inline unquoted parenthetical counter-vocal clauses
-      (direct unsplit caller flow), separates inline parenthetical backing clauses cleanly.
+    - Aligns 100% with SP-1 `flatten_lines_to_streams` and SP-2 `split_official_streams` (balanced
+      cross-line `(...)` + `role=='backing'` + `acoustic_lane==1`, preserving 1-word and multi-word
+      clauses with zero magic word-count cutoffs).
+    - Supports unsplit Mode B (`official_lines == stream0_lines`), pre-split Mode A (`stream0_lines`
+      from `split_official_streams` or SP-2 `resolve_stream0_lead_spine`, with timed or untimed
+      `official_lines`), AND editorial-decorated Mode A (`_decorate_editorial` fuzzer where parens
+      and roles are randomized across both inputs).
     """
-    off_flat: list[tuple[int, int, Word, str]] = []
-    for li, ln in enumerate(official_lines):
-        for wi, w in enumerate(ln.words):
-            nt = _norm_lexical_token(w.text)
-            if nt:
-                off_flat.append((li, wi, w, nt))
+    _ = dur_total
+    off_toks = [
+        nt for ln in official_lines for w in ln.words if (nt := _norm_lexical_token(w.text))
+    ]
+    s0_toks = [nt for ln in stream0_lines for w in ln.words if (nt := _norm_lexical_token(w.text))]
 
-    s0_flat: list[tuple[int, int, Word, str]] = []
-    for li, ln in enumerate(stream0_lines):
-        for wi, w in enumerate(ln.words):
-            nt = _norm_lexical_token(w.text)
-            if nt:
-                s0_flat.append((li, wi, w, nt))
+    off_s0_marker, off_raw_s1 = _split_lines_by_stream1_markers(official_lines)
+    _s0_only_marker, s0_contaminated_s1 = _split_lines_by_stream1_markers(stream0_lines)
+    off_paren_mask = _infer_balanced_unquoted_paren_mask(official_lines)
+    off_scrambled_roles = _has_scrambled_editorial_roles(official_lines, off_paren_mask)
+    off_has_timings = any(
+        w.start is not None and w.end is not None for ln in official_lines for w in ln.words
+    )
+    s0_has_timings = any(
+        w.start is not None and w.end is not None for ln in stream0_lines for w in ln.words
+    )
 
-    off_toks = [x[3] for x in off_flat]
-    s0_toks = [x[3] for x in s0_flat]
+    # Mode B: unsplit input (`stream0_lines` has the same normalized token sequence as `official_lines`)
+    if off_toks == s0_toks:
+        if s0_has_timings and not off_has_timings and not s0_contaminated_s1:
+            return ([ln.model_copy(deep=True) for ln in stream0_lines if ln.words], [])
+        n_s0 = len(off_s0_marker)
+        clauses_b: list[_OfficialBackingClause] = []
+        for _li, run_ws, btoks, inline_idx, prev_idx, pos, anc_s in off_raw_s1:
+            s_t, e_t = _word_span_if_timed(run_ws)
+            if inline_idx is not None:
+                next_idx = (inline_idx + 1) if (inline_idx + 1 < n_s0) else None
+            else:
+                cand_next = 0 if prev_idx is None else (prev_idx + 1)
+                next_idx = cand_next if cand_next < n_s0 else None
+            clauses_b.append(
+                _OfficialBackingClause(
+                    words=run_ws,
+                    norm_tokens=btoks,
+                    host_s0_line_idx=inline_idx,
+                    prev_s0_line_idx=prev_idx,
+                    next_s0_line_idx=next_idx,
+                    line_anchor_s=anc_s,
+                    inline_pos=pos,
+                    approx_start_s=s_t,
+                    approx_end_s=e_t,
+                )
+            )
+        return (off_s0_marker, clauses_b)
 
-    # Mode A: stream0_lines has already stripped counter-vocal tokens relative to official_lines.
-    # Match official_lines monotonically to stream0_lines via line-level DP so cross-line shared words
-    # (e.g. "shot" in both lead and backing ostinato) never scramble clause boundaries, while staying
-    # 100% blind to parentheses, quotes, brackets, punctuation, `role`, and `audio_route`.
-    if off_toks != s0_toks and len(off_toks) > len(s0_toks):
+    # Mode A1: clean pre-split `stream0_lines` (`stream0_lines` itself has 0 Stream-1 markers, while
+    # `official_lines` carries structural `(...)` / `role=='backing'` / `acoustic_lane==1` Stream-1 clauses).
+    # Covers both `split_official_streams` and post-SP-2 `resolve_stream0_lead_spine` without ever
+    # leaking SP-2 Stream-0 deletions into Stream 1!
+    clean_s0 = [ln.model_copy(deep=True) for ln in stream0_lines if ln.words]
+    n_clean_s0 = len(clean_s0)
+    if not s0_contaminated_s1 and not off_scrambled_roles:
+        if not off_raw_s1:
+            return (clean_s0, [])
+        s0_map = _match_s0_lines_monotonically(off_s0_marker, clean_s0)
+
+        def _map_prev(src_idx: int | None) -> int | None:
+            if src_idx is None:
+                return None
+            for k in range(src_idx, -1, -1):
+                if k in s0_map:
+                    return s0_map[k]
+            return None
+
+        def _map_next(src_idx: int | None) -> int | None:
+            if src_idx is None:
+                return None
+            for k in range(src_idx, len(off_s0_marker)):
+                if k in s0_map:
+                    return s0_map[k]
+            return None
+
+        clauses_a1: list[_OfficialBackingClause] = []
+        for _li, run_ws, btoks, inline_idx, prev_idx, pos, anc_s in off_raw_s1:
+            s_t, e_t = _word_span_if_timed(run_ws)
+            mapped_host = s0_map.get(inline_idx) if inline_idx is not None else None
+            mapped_prev = mapped_host if mapped_host is not None else _map_prev(prev_idx)
+            if mapped_host is not None:
+                mapped_next = (mapped_host + 1) if (mapped_host + 1 < n_clean_s0) else None
+            else:
+                src_next = 0 if prev_idx is None else (prev_idx + 1)
+                mapped_next = _map_next(src_next) if src_next < len(off_s0_marker) else None
+                if mapped_next is None and mapped_prev is not None and mapped_prev + 1 < n_clean_s0:
+                    mapped_next = mapped_prev + 1
+            clauses_a1.append(
+                _OfficialBackingClause(
+                    words=run_ws,
+                    norm_tokens=btoks,
+                    host_s0_line_idx=mapped_host,
+                    prev_s0_line_idx=mapped_prev,
+                    next_s0_line_idx=mapped_next,
+                    line_anchor_s=anc_s,
+                    inline_pos=pos if mapped_host is not None else "standalone",
+                    approx_start_s=s_t,
+                    approx_end_s=e_t,
+                )
+            )
+        return (clean_s0, clauses_a1)
+
+    # Mode A2: Editorial-audit fuzzed or unmarked pre-split inputs (`official_lines \ stream0_lines`
+    # purely by normalized lexical sequence difference, 100% blind to parens, quotes, brackets,
+    # punctuation, `role`, and `audio_route`, keeping 1-word and multi-word clauses alike).
+    if len(off_toks) > len(s0_toks):
         off_line_entries: list[tuple[int, list[tuple[Word, str]]]] = []
         for li, ln in enumerate(official_lines):
             pairs = [(w, nt) for w in ln.words if (nt := _norm_lexical_token(w.text))]
@@ -901,70 +1263,33 @@ def _extract_stream0_and_official_backing(
                 off_line_entries.append((li, pairs))
 
         s0_line_entries: list[tuple[int, list[tuple[Word, str]]]] = []
-        for lj, ln in enumerate(stream0_lines):
+        for lj, ln in enumerate(clean_s0):
             pairs = [(w, nt) for w in ln.words if (nt := _norm_lexical_token(w.text))]
             if pairs:
                 s0_line_entries.append((lj, pairs))
 
-        n_o = len(off_line_entries)
-        n_s = len(s0_line_entries)
-        sim_mat = np.zeros((n_o, n_s), dtype=np.float64)
-        for io, (li_o, opairs) in enumerate(off_line_entries):
-            ot = [x[1] for x in opairs]
-            os_start = official_lines[li_o].start
-            for js, (lj_s, spairs) in enumerate(s0_line_entries):
-                st = [x[1] for x in spairs]
-                sm_l = difflib.SequenceMatcher(a=ot, b=st, autojunk=False)
-                matched = sum(blk.size for blk in sm_l.get_matching_blocks())
-                if matched == 0:
-                    continue
-                # Fraction of stream0 line covered inside official line
-                cov_s = matched / float(max(1, len(st)))
-                if cov_s < 0.45:
-                    continue
-                sc = matched + 0.5 * cov_s
-                ss_start = stream0_lines[lj_s].start
-                if os_start is not None and ss_start is not None:
-                    sc -= min(1.5, 0.08 * abs(float(os_start) - float(ss_start)))
-                sim_mat[io, js] = max(0.01, sc)
+        matched_s0_for_off = _match_s0_lines_monotonically(
+            [official_lines[li] for li, _ in off_line_entries],
+            [clean_s0[lj] for lj, _ in s0_line_entries],
+        )
 
-        dp_l = np.zeros((n_o + 1, n_s + 1), dtype=np.float64)
-        for io in range(n_o - 1, -1, -1):
-            for js in range(n_s - 1, -1, -1):
-                best_v = max(dp_l[io + 1, js], dp_l[io, js + 1])
-                if sim_mat[io, js] > 0.0:
-                    best_v = max(best_v, sim_mat[io, js] + dp_l[io + 1, js + 1])
-                dp_l[io, js] = best_v
-
-        matched_s0_for_off: dict[int, int] = {}
-        io, js = 0, 0
-        while io < n_o and js < n_s:
-            if (
-                sim_mat[io, js] > 0.0
-                and abs(dp_l[io, js] - (sim_mat[io, js] + dp_l[io + 1, js + 1])) <= 1e-9
-            ):
-                matched_s0_for_off[io] = js
-                io += 1
-                js += 1
-            elif dp_l[io + 1, js] >= dp_l[io, js + 1]:
-                io += 1
-            else:
-                js += 1
-
-        clauses: list[_OfficialBackingClause] = []
-        last_s0_orig_idx: int | None = None
+        clauses_a2: list[_OfficialBackingClause] = []
+        last_s0_idx: int | None = None
         for io, (li_o, opairs) in enumerate(off_line_entries):
             ot = [x[1] for x in opairs]
             off_ln = official_lines[li_o]
+            anc_s = (
+                float(off_ln.anchor)
+                if (off_ln.anchor is not None and math.isfinite(float(off_ln.anchor)))
+                else None
+            )
             if io in matched_s0_for_off:
                 js = matched_s0_for_off[io]
                 lj_s, spairs = s0_line_entries[js]
-                last_s0_orig_idx = lj_s
+                last_s0_idx = lj_s
                 st = [x[1] for x in spairs]
                 if ot == st:
                     continue
-                # When both words carry timestamps, include rounded start time to disambiguate
-                # identical repeated call-and-response words within the same line (e.g. "Run away, (run away)")
                 has_both_ts = all(p[0].start is not None for p in opairs) and all(
                     p[0].start is not None for p in spairs
                 )
@@ -976,247 +1301,596 @@ def _extract_stream0_and_official_backing(
                         sm_w = difflib.SequenceMatcher(a=ot, b=st, autojunk=False)
                 else:
                     sm_w = difflib.SequenceMatcher(a=ot, b=st, autojunk=False)
+                next_idx = (lj_s + 1) if (lj_s + 1 < n_clean_s0) else None
                 for tag, i1, i2, _j1, _j2 in sm_w.get_opcodes():
                     if tag != "delete":
                         continue
                     del_toks = tuple(ot[i1:i2])
                     if not del_toks:
                         continue
-                    is_echo_1w = len(del_toks) == 1 and (
-                        (i1 > 0 and ot[i1 - 1] == del_toks[0])
-                        or (i2 < len(ot) and ot[i2] == del_toks[0])
-                    )
-                    if len(del_toks) == 1 and not is_echo_1w:
-                        continue
                     ws_objs = [opairs[k][0].model_copy(deep=True) for k in range(i1, i2)]
-                    _emit_clause_from_words(
-                        ws_objs,
-                        del_toks,
-                        lj_s,
-                        off_ln,
-                        stream0_lines,
-                        dur_total,
-                        clauses,
+                    s_t, e_t = _word_span_if_timed(ws_objs)
+                    pos = "leading" if i1 == 0 else ("trailing" if i2 == len(ot) else "mid")
+                    clauses_a2.append(
+                        _OfficialBackingClause(
+                            words=ws_objs,
+                            norm_tokens=del_toks,
+                            host_s0_line_idx=lj_s,
+                            prev_s0_line_idx=lj_s,
+                            next_s0_line_idx=next_idx,
+                            line_anchor_s=anc_s,
+                            inline_pos=pos,
+                            approx_start_s=s_t,
+                            approx_end_s=e_t,
+                        )
                     )
             else:
                 del_toks = tuple(ot)
-                if len(del_toks) >= 2:
+                if del_toks:
                     ws_objs = [p[0].model_copy(deep=True) for p in opairs]
-                    _emit_clause_from_words(
-                        ws_objs,
-                        del_toks,
-                        last_s0_orig_idx,
-                        off_ln,
-                        stream0_lines,
-                        dur_total,
-                        clauses,
+                    s_t, e_t = _word_span_if_timed(ws_objs)
+                    next_idx = None
+                    for io_next in range(io + 1, len(off_line_entries)):
+                        if io_next in matched_s0_for_off:
+                            next_idx = s0_line_entries[matched_s0_for_off[io_next]][0]
+                            break
+                    if (
+                        next_idx is None
+                        and last_s0_idx is not None
+                        and last_s0_idx + 1 < n_clean_s0
+                    ):
+                        next_idx = last_s0_idx + 1
+                    clauses_a2.append(
+                        _OfficialBackingClause(
+                            words=ws_objs,
+                            norm_tokens=del_toks,
+                            host_s0_line_idx=None,
+                            prev_s0_line_idx=last_s0_idx,
+                            next_s0_line_idx=next_idx,
+                            line_anchor_s=anc_s,
+                            inline_pos="standalone",
+                            approx_start_s=s_t,
+                            approx_end_s=e_t,
+                        )
                     )
-        clean_s0 = [ln.model_copy(deep=True) for ln in stream0_lines if ln.words]
-        return (clean_s0, clauses)
+        return (clean_s0, clauses_a2)
 
-    # Mode B: stream0_lines has identical tokens to official_lines (unsplit input)
-    clean_s0 = []
-    clauses = []
-    carry_depth = 0
-    # First check multi-line parenthetical span balance across the whole document
-    total_unquoted_opens = 0
-    total_unquoted_closes = 0
-    for ln in stream0_lines:
-        for w in ln.words:
-            raw = str(w.text or "").strip()
-            if not (len(raw) >= 4 and raw[0] in "\"'" and raw[-1] in "\"'"):
-                total_unquoted_opens += raw.count("(")
-                total_unquoted_closes += raw.count(")")
-    allow_multiline_paren = (
-        total_unquoted_opens > 0 and total_unquoted_opens == total_unquoted_closes
-    )
-
-    for li, ln in enumerate(stream0_lines):
-        if not ln.words:
-            continue
-        mask, next_depth = _is_clean_unquoted_paren_mask(
-            ln, carry_depth if allow_multiline_paren else 0
-        )
-        carry_depth = next_depth if allow_multiline_paren else 0
-        # Full-line single standalone parenthetical (e.g. Radiation L10) stays in Stream 0 unless part
-        # of a multi-line parenthetical block or repeated ostinato cluster (handled below)
-        all_paren = all(mask)
-        is_part_of_paren_run = all_paren and (
-            (li > 0 and any(_is_clean_unquoted_paren_mask(stream0_lines[li - 1])[0]))
-            or (
-                li + 1 < len(stream0_lines)
-                and any(_is_clean_unquoted_paren_mask(stream0_lines[li + 1])[0])
-            )
-        )
-        if all_paren and not is_part_of_paren_run:
-            # Check if this standalone parenthetical line is an explicit short counter-vocal hook
-            # repeated elsewhere in the song (like Play "(no matter whatchu say)" or "(They better be your fight)")
-            ln_toks = tuple(
-                _norm_lexical_token(w.text) for w in ln.words if _norm_lexical_token(w.text)
-            )
-            is_short_callout = 2 <= len(ln_toks) <= 7
-            # On Radiation L10 "(I bet you think this song is about you, don't you?)" (11 words), len > 7 -> stays lead!
-            if not is_short_callout:
-                clean_s0.append(ln.model_copy(deep=True))
-                continue
-
-        lead_ws = [
-            w.model_copy(deep=True) for w, is_b in zip(ln.words, mask, strict=True) if not is_b
-        ]
-        back_ws = [w.model_copy(deep=True) for w, is_b in zip(ln.words, mask, strict=True) if is_b]
-        host_idx: int | None = None
-        if lead_ws:
-            s0_cp = ln.model_copy(deep=True)
-            s0_cp.words = lead_ws
-            host_idx = len(clean_s0)
-            clean_s0.append(s0_cp)
-        elif clean_s0:
-            host_idx = len(clean_s0) - 1
-
-        if back_ws:
-            btoks = tuple(
-                _norm_lexical_token(w.text) for w in back_ws if _norm_lexical_token(w.text)
-            )
-            if btoks:
-                bs = [
-                    float(w.start)
-                    for w in back_ws
-                    if w.start is not None and math.isfinite(float(w.start))
-                ]
-                be = [
-                    float(w.end)
-                    for w in back_ws
-                    if w.end is not None and math.isfinite(float(w.end))
-                ]
-                s_est = (
-                    min(bs) if bs else (clean_s0[host_idx].start if host_idx is not None else None)
-                )
-                e_est = (
-                    max(be) if be else (clean_s0[host_idx].end if host_idx is not None else None)
-                )
-                clauses.append(
-                    _OfficialBackingClause(
-                        words=back_ws,
-                        norm_tokens=btoks,
-                        host_s0_line_idx=host_idx,
-                        approx_start_s=s_est,
-                        approx_end_s=e_est,
-                    )
-                )
-    return (clean_s0, clauses)
-
-
-def _emit_clause_from_words(
-    ws_objs: list[Word],
-    toks: tuple[str, ...],
-    host_s0_idx: int | None,
-    off_ln: Line,
-    stream0_lines: Sequence[Line],
-    dur_total: float,
-    out_clauses: list[_OfficialBackingClause],
-) -> None:
-    bs = [float(w.start) for w in ws_objs if w.start is not None and math.isfinite(float(w.start))]
-    be = [float(w.end) for w in ws_objs if w.end is not None and math.isfinite(float(w.end))]
-    s_est: float | None = min(bs) if bs else None
-    e_est: float | None = max(be) if be else None
-    if s_est is None:
-        if host_s0_idx is not None and 0 <= host_s0_idx < len(stream0_lines):
-            h_ln = stream0_lines[host_s0_idx]
-            s_est = h_ln.end if h_ln.end is not None else h_ln.anchor
-            if s_est is not None:
-                e_est = min(dur_total, s_est + max(0.6, 0.35 * len(toks)))
-        elif off_ln.anchor is not None:
-            s_est = float(off_ln.anchor)
-            e_est = min(dur_total, s_est + max(0.6, 0.35 * len(toks)))
-
-    out_clauses.append(
-        _OfficialBackingClause(
-            words=ws_objs,
-            norm_tokens=toks,
-            host_s0_line_idx=host_s0_idx,
-            approx_start_s=s_est,
-            approx_end_s=e_est,
-        )
-    )
+    return (clean_s0, [])
 
 
 # ==============================================================================
-# Ensure Stream-0 Lines Carry Valid Finite Word Timestamps
+# Global Monotonic DP-LCS Scaffolding for Untimed Stream-0 & Stream-1 Clauses
 # ==============================================================================
+
+
+def _match_earliest_monotonic_lcs(
+    ref_tokens: Sequence[str],
+    asr_tokens: Sequence[str],
+) -> dict[int, int]:
+    """Return lexicographically-earliest maximum-cardinality monotonic DP-LCS mapping `ref_i -> asr_j`.
+
+    Breaking ties toward the earliest `asr_j` ensures an earlier stanza never skips its own local
+    utterance to steal an uncovered repeated final stanza `30s` later.
+    """
+    n_r = len(ref_tokens)
+    n_a = len(asr_tokens)
+    if n_r == 0 or n_a == 0:
+        return {}
+    dp = np.zeros((n_r + 1, n_a + 1), dtype=np.int32)
+    for i in range(n_r - 1, -1, -1):
+        rt = ref_tokens[i]
+        for j in range(n_a - 1, -1, -1):
+            best = dp[i + 1, j] if dp[i + 1, j] >= dp[i, j + 1] else dp[i, j + 1]
+            if rt == asr_tokens[j]:
+                cand = 1 + dp[i + 1, j + 1]
+                if cand > best:
+                    best = cand
+            dp[i, j] = best
+
+    out: dict[int, int] = {}
+    i, j = 0, 0
+    while i < n_r and j < n_a:
+        if ref_tokens[i] == asr_tokens[j] and dp[i, j] == 1 + dp[i + 1, j + 1]:
+            out[i] = j
+            i += 1
+            j += 1
+        elif dp[i, j + 1] >= dp[i + 1, j]:
+            j += 1
+        else:
+            i += 1
+    return out
 
 
 def _ensure_timed_lines(
     lines: Sequence[Line],
     prof: TrackAcousticProfile,
+    clean_chunks: Sequence[dict[str, Any]],
     dur_total: float,
+    *,
+    fallback_prof: TrackAcousticProfile | None = None,
 ) -> list[Line]:
     """Ensure every line has finite `0 <= start < end <= dur_total` (`>= 50ms`) word intervals.
 
-    Preserves existing valid word timestamps untouched; estimates monotonic spans from `Line.anchor`
-    or uniform partitioning only when untimed LRC/plain lines are passed directly.
+    Preserves existing valid word timestamps untouched; scaffolds untimed LRC or anchor-free lines
+    via global monotonic DP-LCS against `clean_chunks` + `Line.anchor` + neighbor interpolation so
+    lines never drift `> lcs_time_window_s` from their acoustic realization.
     """
     out: list[Line] = [ln.model_copy(deep=True) for ln in lines if ln.words]
     if not out:
         return []
 
-    all_timed = all(
-        all(
+    def _line_is_timed(ln_obj: Line) -> bool:
+        return all(
             w.start is not None
             and w.end is not None
             and math.isfinite(float(w.start))
             and math.isfinite(float(w.end))
             and float(w.end) > float(w.start)
-            for w in ln.words
+            for w in ln_obj.words
         )
-        for ln in out
-    )
-    if all_timed:
+
+    if all(_line_is_timed(ln) for ln in out):
         return out
 
-    tau_syl = 0.28
-    n_lns = len(out)
+    # Global monotonic DP-LCS against `clean_chunks` for untimed lines
+    valid_asr: list[tuple[str, float, float]] = []
+    for ch in clean_chunks:
+        cs, ce = ch.get("start"), ch.get("end")
+        nt = _norm_lexical_token(str(ch.get("text", "")))
+        if cs is not None and ce is not None and nt:
+            valid_asr.append((nt, float(cs), max(float(cs) + 0.04, float(ce))))
+
+    flat_ref: list[tuple[int, int, str]] = []
     for li, ln in enumerate(out):
-        has_ln_times = all(
-            w.start is not None
-            and w.end is not None
-            and math.isfinite(float(w.start))
-            and math.isfinite(float(w.end))
-            and float(w.end) > float(w.start)
-            for w in ln.words
+        for wi, w in enumerate(ln.words):
+            nt = _norm_lexical_token(w.text)
+            if nt:
+                flat_ref.append((li, wi, nt))
+
+    line_asr_bounds: dict[int, tuple[float, float]] = {}
+    if flat_ref and valid_asr:
+        ref_to_asr = _match_earliest_monotonic_lcs(
+            [x[2] for x in flat_ref],
+            [x[0] for x in valid_asr],
         )
-        if has_ln_times:
+        by_line: dict[int, list[tuple[float, float]]] = {}
+        for r_idx, a_idx in ref_to_asr.items():
+            li = flat_ref[r_idx][0]
+            _, cs_f, ce_f = valid_asr[a_idx]
+            anc = out[li].anchor
+            if anc is not None and math.isfinite(float(anc)):
+                anc_f = float(anc)
+                if cs_f < anc_f - 4.5 or cs_f > anc_f + 18.0:
+                    continue
+            by_line.setdefault(li, []).append((cs_f, ce_f))
+        for li, spans in by_line.items():
+            line_asr_bounds[li] = (min(s for s, _ in spans), max(e for _, e in spans))
+
+    # Build known coarse `[span_lo, span_hi]` anchors per line, using `extract_sung_phrase_units`
+    # to cover contiguous melisma tails and snap unmatched lines onto real vocal islands!
+    try:
+        sung_units = extract_sung_phrase_units(prof) if prof.num_frames >= 20 else []
+    except (AttributeError, IndexError, TypeError, ValueError):
+        sung_units = []
+
+    n_lns = len(out)
+    tau_syl = 0.28
+    known_bounds: dict[int, tuple[float, float]] = {}
+    for li, ln in enumerate(out):
+        if _line_is_timed(ln):
+            known_bounds[li] = (float(ln.start), float(ln.end))  # type: ignore[arg-type]
+        elif li in line_asr_bounds:
+            a_s0, a_e1 = line_asr_bounds[li]
+            syls = sum(max(1, _est_word_syllables(w.text)) for w in ln.words)
+            exp_d = max(0.30, 0.26 * syls)
+            if (
+                ln.anchor is not None
+                and math.isfinite(float(ln.anchor))
+                and abs(a_s0 - float(ln.anchor)) <= 1.5
+            ):
+                a_s0 = min(a_s0, float(ln.anchor))
+            next_asr_s = min(
+                (line_asr_bounds[k][0] for k in range(li + 1, n_lns) if k in line_asr_bounds),
+                default=dur_total,
+            )
+            e_ext = max(a_e1, a_s0 + min(exp_d, 0.10 * len(ln.words)))
+            for u in sung_units:
+                if u.start_s <= a_e1 + 0.20 and u.end_s > e_ext:
+                    e_ext = min(next_asr_s - 0.08, a_e1 + 1.40, max(e_ext, u.end_s))
+                    break
+            known_bounds[li] = (max(0.0, a_s0), min(dur_total, max(a_s0 + 0.10, e_ext)))
+        elif ln.anchor is not None and math.isfinite(float(ln.anchor)):
+            a0 = max(0.0, min(dur_total - 0.10, float(ln.anchor)))
+            syls = sum(max(1, _est_word_syllables(w.text)) for w in ln.words)
+            known_bounds[li] = (a0, min(dur_total, a0 + max(0.35, syls * tau_syl + 0.25)))
+
+    line_spans: list[tuple[float, float]] = [(0.0, 0.5)] * n_lns
+    idx = 0
+    while idx < n_lns:
+        if idx in known_bounds:
+            line_spans[idx] = known_bounds[idx]
+            idx += 1
             continue
-        prev_e = (
-            float(out[li - 1].end)
-            if (li > 0 and out[li - 1].end is not None)
-            else (dur_total * li / max(1, n_lns))
-        )
-        next_anch: float | None = None
-        for k_ahead in range(li + 1, n_lns):
-            if out[k_ahead].start is not None:
-                next_anch = float(out[k_ahead].start)  # type: ignore[arg-type]
-                break
-            if out[k_ahead].anchor is not None:
-                next_anch = float(out[k_ahead].anchor)  # type: ignore[arg-type]
-                break
-        hi_lim = min(dur_total, next_anch - 0.04) if next_anch is not None else dur_total
-        s0 = float(ln.anchor) if ln.anchor is not None else max(prev_e + 0.04, 0.0)
-        s0 = max(0.0, min(s0, max(0.0, hi_lim - 0.08 * len(ln.words))))
-        syls = sum(max(1, _est_word_syllables(w.text)) for w in ln.words)
-        e1 = min(hi_lim, max(s0 + 0.08 * len(ln.words), s0 + syls * tau_syl + 0.35))
-        if e1 <= s0 + 0.05 * len(ln.words):
-            e1 = min(dur_total, s0 + 0.06 * len(ln.words))
-        step = max(0.055, (e1 - s0) / max(1, len(ln.words)))
+        j_end = idx + 1
+        while j_end < n_lns and j_end not in known_bounds:
+            j_end += 1
+        lo_t = (line_spans[idx - 1][1] + 0.04) if idx > 0 else 0.0
+        hi_t = (known_bounds[j_end][0] - 0.04) if j_end < n_lns else dur_total
+        hi_t = max(lo_t + 0.10 * (j_end - idx), min(dur_total, hi_t))
+        gap_units = [u for u in sung_units if u.end_s > lo_t + 0.05 and u.start_s < hi_t - 0.05]
+        if gap_units and len(gap_units) >= (j_end - idx):
+            for k_rel, k_abs in enumerate(range(idx, j_end)):
+                u_pick = gap_units[
+                    min(len(gap_units) - 1, int(k_rel * len(gap_units) / (j_end - idx)))
+                ]
+                s_u = max(lo_t, u_pick.start_s)
+                e_u = min(hi_t, max(s_u + 0.10 * len(out[k_abs].words), u_pick.end_s))
+                line_spans[k_abs] = (s_u, e_u)
+                lo_t = min(hi_t, e_u + 0.02)
+        else:
+            if gap_units:
+                lo_t = max(lo_t, min(hi_t - 0.15 * (j_end - idx), gap_units[0].start_s))
+                hi_t = min(hi_t, max(lo_t + 0.15 * (j_end - idx), gap_units[-1].end_s))
+            weights = [
+                max(1, sum(max(1, _est_word_syllables(w.text)) for w in out[k].words))
+                for k in range(idx, j_end)
+            ]
+            tot_w = float(max(1, sum(weights)))
+            cur_s = lo_t
+            avail = max(0.10 * (j_end - idx), hi_t - lo_t)
+            for k_rel, k_abs in enumerate(range(idx, j_end)):
+                share = avail * (weights[k_rel] / tot_w)
+                e_s = min(dur_total, cur_s + max(0.08 * len(out[k_abs].words), share * 0.92))
+                line_spans[k_abs] = (cur_s, e_s)
+                cur_s = min(dur_total - 0.05, cur_s + share)
+        idx = j_end
+
+    # Align untimed lines monotonically within their scaffolded `[s0, e1]` bounds
+    cursor_t = 0.0
+    for li, ln in enumerate(out):
+        if _line_is_timed(ln):
+            cursor_t = max(cursor_t, float(ln.end))  # type: ignore[arg-type]
+            continue
+        raw_s0, raw_e1 = line_spans[li]
+        next_lo = line_spans[li + 1][0] if (li + 1 < n_lns) else dur_total
+        s0 = max(cursor_t, min(raw_s0, max(cursor_t, dur_total - 0.06 * len(ln.words))))
+        hi_lim = min(dur_total, max(s0 + 0.08 * len(ln.words), next_lo - 0.02))
+        e1 = min(hi_lim, max(s0 + 0.08 * len(ln.words), raw_e1))
+        step = max(0.05, (e1 - s0) / max(1, len(ln.words)))
         for wi, w in enumerate(ln.words):
             w.start = round(s0 + wi * step, 3)
             w.end = round(min(dur_total, s0 + (wi + 1) * step), 3)
-        dp_cand = align_words_inside_span_dp(ln, s0, min(hi_lim, e1 + 1.2), prof, tau_syl)
-        if dp_cand is not None:
+        syls_ln = max(1, sum(max(1, _est_word_syllables(w.text)) for w in ln.words))
+        min_phys_dur = min(max(0.16, 0.80 * (e1 - s0)), 0.18 * syls_ln)
+        span_hi_dp = min(hi_lim, max(e1, s0 + 0.35 * len(ln.words) + 0.4))
+        dp_cand = align_words_inside_span_dp(ln, s0, span_hi_dp, prof, tau_syl)
+        if (
+            (
+                dp_cand is None
+                or dp_cand.start is None
+                or dp_cand.end is None
+                or (float(dp_cand.end) - float(dp_cand.start)) < min_phys_dur
+            )
+            and fallback_prof is not None
+            and fallback_prof is not prof
+        ):
+            dp_cand = align_words_inside_span_dp(ln, s0, span_hi_dp, fallback_prof, tau_syl)
+        if (
+            dp_cand is not None
+            and dp_cand.start is not None
+            and dp_cand.end is not None
+            and (float(dp_cand.end) - float(dp_cand.start)) >= min_phys_dur
+        ):
             for wi, dw in enumerate(dp_cand.words):
                 if dw.start is not None and dw.end is not None and dw.end > dw.start:
                     ln.words[wi].start = dw.start
                     ln.words[wi].end = dw.end
-    return out
+        if ln.end is not None:
+            cursor_t = max(cursor_t, float(ln.end) + 0.01)
+    return _sanitize_lane_lines(out, dur_total)
+
+
+def _anchor_untimed_backing_clauses(
+    clauses: list[_OfficialBackingClause],
+    timed_s0: Sequence[Line],
+    vocals_prof: TrackAcousticProfile,
+    lead_prof: TrackAcousticProfile | None,
+    backing_prof: TrackAcousticProfile | None,
+    is_gutted: bool,
+    clean_chunks: Sequence[dict[str, Any]],
+    dur_total: float,
+    cfg: Stream1LatticeConfig,
+) -> list[_OfficialBackingClause]:
+    """Populate `[approx_start_s, approx_end_s]` for Official Stream-1 clauses whose words lacked
+    input timestamps (`w.start is None`), placing consecutive standalone clauses monotonically
+    inside `[prev_s0.end .. next_s0.start]` via local ASR DP-LCS, `Line.anchor`, active
+    `backing_prof` CTC island matching, and word-proportional partitioning.
+    """
+    if not clauses or all(
+        c.approx_start_s is not None and c.approx_end_s is not None for c in clauses
+    ):
+        return clauses
+
+    n_s0 = len(timed_s0)
+    b_eff: np.ndarray | None = None
+    b_lvl: np.ndarray | None = None
+    l_lvl: np.ndarray | None = None
+    b_loud_fl = -30.0
+    b_q_soft: np.ndarray | None = None
+    b_fs = 0.02
+    b_nf = 0
+    v_eff_for_fl = _sanitize_db_f64(vocals_prof.eff_db, vocals_prof.num_frames)
+    v_loud_ref, _ = _resolve_floors(v_eff_for_fl, vocals_prof)
+    if backing_prof is not None and backing_prof.num_frames >= 20:
+        b_fs = float(backing_prof.frame_s)
+        b_nf = backing_prof.num_frames
+        b_eff = _sanitize_db_f64(backing_prof.eff_db, b_nf)
+        b_lvl = _sanitize_db_f64(backing_prof.levels_db, b_nf)
+        b_loud_fl, _ = _resolve_backing_floors(b_eff, v_loud_ref, backing_prof)
+        if lead_prof is not None and lead_prof.num_frames > 0:
+            l_lvl = _resample_db_to_grid(
+                _sanitize_db_f64(lead_prof.levels_db, lead_prof.num_frames),
+                float(lead_prof.frame_s),
+                b_nf,
+                b_fs,
+            )
+        b_ctc = _sanitize_ctc_map_f64(backing_prof.ctc_char_log_posteriors, b_nf)
+        b_bs = _build_blank_stripped_matrices(b_ctc, b_nf, cfg.tau_blank)
+        if b_bs is not None:
+            b_q_soft = b_bs[2]
+    _ = vocals_prof
+
+    valid_asr: list[tuple[str, float, float]] = []
+    for ch in clean_chunks:
+        cs, ce = ch.get("start"), ch.get("end")
+        nt = _norm_lexical_token(str(ch.get("text", "")))
+        if cs is not None and ce is not None and nt:
+            valid_asr.append((nt, float(cs), max(float(cs) + 0.04, float(ce))))
+
+    # 1. Handle inline untimed clauses attached to a mixed Stream-0 host line
+    for cl in clauses:
+        if cl.approx_start_s is not None and cl.approx_end_s is not None:
+            continue
+        if cl.host_s0_line_idx is None or not (0 <= cl.host_s0_line_idx < n_s0):
+            continue
+        h_ln = timed_s0[cl.host_s0_line_idx]
+        h_s = float(h_ln.start) if h_ln.start is not None else 0.0
+        h_e = float(h_ln.end) if h_ln.end is not None else min(dur_total, h_s + 1.5)
+        prev_e = (
+            float(timed_s0[cl.host_s0_line_idx - 1].end)  # type: ignore[arg-type]
+            if (cl.host_s0_line_idx > 0 and timed_s0[cl.host_s0_line_idx - 1].end is not None)
+            else 0.0
+        )
+        next_s = (
+            float(timed_s0[cl.next_s0_line_idx].start)  # type: ignore[arg-type]
+            if (
+                cl.next_s0_line_idx is not None
+                and 0 <= cl.next_s0_line_idx < n_s0
+                and timed_s0[cl.next_s0_line_idx].start is not None
+            )
+            else dur_total
+        )
+        est_d = max(0.45, 0.36 * len(cl.norm_tokens))
+        if cl.inline_pos == "leading":
+            s0 = max(prev_e, h_s - est_d)
+            e1 = max(s0 + 0.20, min(h_e, s0 + est_d))
+        elif cl.inline_pos == "mid":
+            mid_t = 0.5 * (h_s + h_e)
+            s0 = max(h_s, mid_t - 0.5 * est_d)
+            e1 = min(max(h_e, s0 + 0.25), s0 + est_d)
+        else:
+            win_lo = max(h_s, h_e - 0.85)
+            win_hi = min(dur_total, max(h_e + 0.45, min(next_s - 0.04, h_e + 2.8)))
+            s0 = h_e
+            e1 = min(dur_total, max(s0 + 0.25, min(win_hi, s0 + est_d)))
+            if b_eff is not None and not is_gutted and win_hi > win_lo + 0.25:
+                fa = max(0, min(b_nf - 2, int(round(win_lo / b_fs))))
+                fb = max(fa + 2, min(b_nf, int(round(win_hi / b_fs))))
+                act = np.round(b_eff[fa:fb] - b_loud_fl, 4) >= -0.5
+                if bool(np.any(act)):
+                    idxs = np.flatnonzero(act)
+                    s0 = round((fa + int(idxs[0])) * b_fs, 3)
+                    e1 = round(min(dur_total, max(s0 + 0.25, (fa + int(idxs[-1]) + 1) * b_fs)), 3)
+        cl.approx_start_s = round(s0, 3)
+        cl.approx_end_s = round(max(s0 + 0.15, e1), 3)
+
+    # 2. Handle contiguous runs of untimed standalone clauses sharing `(prev_s0_line_idx, next_s0_line_idx)`
+    ci = 0
+    n_cl = len(clauses)
+    while ci < n_cl:
+        cl0 = clauses[ci]
+        if cl0.host_s0_line_idx is not None or (
+            cl0.approx_start_s is not None and cl0.approx_end_s is not None
+        ):
+            ci += 1
+            continue
+        grp_key = (cl0.prev_s0_line_idx, cl0.next_s0_line_idx)
+        cj = ci + 1
+        while (
+            cj < n_cl
+            and clauses[cj].host_s0_line_idx is None
+            and clauses[cj].approx_start_s is None
+            and (clauses[cj].prev_s0_line_idx, clauses[cj].next_s0_line_idx) == grp_key
+        ):
+            cj += 1
+
+        run = clauses[ci:cj]
+        prev_idx, next_idx = grp_key
+        gap_lo = (
+            (float(timed_s0[prev_idx].end) + 0.04)  # type: ignore[arg-type]
+            if (
+                prev_idx is not None and 0 <= prev_idx < n_s0 and timed_s0[prev_idx].end is not None
+            )
+            else 0.0
+        )
+        gap_hi = (
+            (float(timed_s0[next_idx].start) - 0.04)  # type: ignore[arg-type]
+            if (
+                next_idx is not None
+                and 0 <= next_idx < n_s0
+                and timed_s0[next_idx].start is not None
+            )
+            else dur_total
+        )
+        if gap_hi <= gap_lo + 0.25 * len(run):
+            gap_hi = min(dur_total, gap_lo + max(1.2, 1.4 * len(run)))
+
+        # Tier A: Local monotonic DP-LCS against `clean_chunks` inside `[gap_lo - 0.6, gap_hi + 0.6]`
+        gap_asr = [
+            item for item in valid_asr if gap_lo - 0.6 <= 0.5 * (item[1] + item[2]) <= gap_hi + 0.6
+        ]
+        run_spans: list[tuple[float, float] | None] = [None] * len(run)
+        if gap_asr:
+            flat_run: list[tuple[int, str]] = [
+                (g_i, tok) for g_i, c_obj in enumerate(run) for tok in c_obj.norm_tokens
+            ]
+            lcs_map = _match_earliest_monotonic_lcs(
+                [x[1] for x in flat_run],
+                [x[0] for x in gap_asr],
+            )
+            by_g: dict[int, list[tuple[float, float]]] = {}
+            for r_i, a_j in lcs_map.items():
+                g_i = flat_run[r_i][0]
+                _, cs_f, ce_f = gap_asr[a_j]
+                if (
+                    run[g_i].line_anchor_s is not None
+                    and abs(cs_f - float(run[g_i].line_anchor_s)) > 16.0
+                ):  # type: ignore[arg-type]
+                    continue
+                by_g.setdefault(g_i, []).append((cs_f, ce_f))
+            for g_i, sp_list in by_g.items():
+                s_a = max(gap_lo - 0.3, min(s for s, _ in sp_list))
+                e_a = min(gap_hi + 0.3, max(e for _, e in sp_list))
+                run_spans[g_i] = (s_a, max(s_a + 0.20, e_a))
+
+        # Tier B: LRC `Line.anchor` when available on unanchored clauses
+        for g_i, c_obj in enumerate(run):
+            if run_spans[g_i] is None and c_obj.line_anchor_s is not None:
+                anc = float(c_obj.line_anchor_s)
+                if gap_lo - 3.0 <= anc <= gap_hi + 3.0:
+                    s_a = max(0.0, anc)
+                    e_a = min(dur_total, max(s_a + 0.35, s_a + 0.38 * len(c_obj.norm_tokens) + 0.3))
+                    run_spans[g_i] = (s_a, e_a)
+
+        # Tier C: Active independent `backing_prof` CTC island match (for small unanchored gaps) + proportional fill
+        g_idx = 0
+        while g_idx < len(run):
+            if run_spans[g_idx] is not None:
+                g_idx += 1
+                continue
+            g_end = g_idx + 1
+            while g_end < len(run) and run_spans[g_end] is None:
+                g_end += 1
+            sub_lo = (
+                (run_spans[g_idx - 1][1] + 0.04)
+                if g_idx > 0 and run_spans[g_idx - 1] is not None
+                else gap_lo
+            )
+            sub_hi = (
+                (run_spans[g_end][0] - 0.04)
+                if g_end < len(run) and run_spans[g_end] is not None
+                else gap_hi
+            )
+            sub_hi = max(sub_lo + 0.25 * (g_end - g_idx), min(dur_total, sub_hi))
+
+            matched_island = False
+            if (
+                (g_end - g_idx) == 1
+                and b_eff is not None
+                and b_q_soft is not None
+                and not is_gutted
+                and sub_hi - sub_lo >= 1.0
+            ):
+                c_single = run[g_idx]
+                alpha_str = "".join(_alpha_key(t) for t in c_single.norm_tokens)
+                if len(alpha_str) >= 4:
+                    col: list[int] = []
+                    for ch in alpha_str:
+                        ci_c = ord(ch) - ord("a")
+                        if not col or col[-1] != ci_c:
+                            col.append(ci_c)
+                    cpos = tuple(ix for ix, ci_c in enumerate(col) if ci_c not in _VOWEL_IDX)
+                    tmpl_c = SongPhraseTemplate(
+                        tokens=c_single.norm_tokens,
+                        alpha_str=alpha_str,
+                        collapsed_indices=tuple(col),
+                        consonant_positions=cpos,
+                        syllable_count=max(1, len(c_single.norm_tokens)),
+                        occurrence_spans=(),
+                    )
+                    fa_s = max(0, min(b_nf - 4, int(round(sub_lo / b_fs))))
+                    fb_s = max(fa_s + 4, min(b_nf, int(round(sub_hi / b_fs))))
+                    act_b = np.round(b_eff[fa_s:fb_s] - b_loud_fl, 4) >= -0.5
+                    if l_lvl is not None and b_lvl is not None:
+                        act_b = act_b & (np.round(b_lvl[fa_s:fb_s] - l_lvl[fa_s:fb_s], 4) >= 3.0)
+                    br_f = max(3, int(round(0.28 / b_fs)))
+                    k_i = 0
+                    best_isl: tuple[float, float] | None = None
+                    best_isl_sc = 0.0
+                    while k_i < len(act_b):
+                        if not act_b[k_i]:
+                            k_i += 1
+                            continue
+                        k_j = k_i + 1
+                        while k_j < len(act_b) and (
+                            act_b[k_j] or bool(np.any(act_b[k_j : min(len(act_b), k_j + br_f)]))
+                        ):
+                            k_j += 1
+                        isl_dur = (k_j - k_i) * b_fs
+                        if (
+                            max(0.35, 0.055 * len(alpha_str))
+                            <= isl_dur
+                            <= 0.32 * len(alpha_str) + 1.0
+                        ):
+                            sc_i, _mc_i = _score_template_on_q_soft(
+                                tmpl_c, b_q_soft[:, fa_s + k_i : fa_s + k_j]
+                            )
+                            if sc_i > best_isl_sc:
+                                best_isl_sc = sc_i
+                                best_isl = (
+                                    round((fa_s + k_i) * b_fs, 3),
+                                    round((fa_s + k_j) * b_fs, 3),
+                                )
+                        k_i = k_j
+                    if best_isl is not None and best_isl_sc >= 0.16:
+                        run_spans[g_idx] = best_isl
+                        matched_island = True
+
+            if not matched_island:
+                # When an unanchored standalone backing run sits inside a wide gap (>8s, e.g. after a
+                # lead-dominant vocable bridge), trim `sub_lo` forward to the first active independent
+                # backing frame so ostinato/backing placement doesn't start in pre-entrance silence!
+                if b_eff is not None and not is_gutted and (sub_hi - sub_lo) > 8.0:
+                    fa_t = max(0, min(b_nf - 4, int(round(sub_lo / b_fs))))
+                    fb_t = max(fa_t + 4, min(b_nf, int(round(sub_hi / b_fs))))
+                    ind_b = np.round(b_eff[fa_t:fb_t] - b_loud_fl, 4) >= 0.0
+                    if l_lvl is not None and b_lvl is not None:
+                        ind_b = ind_b & (np.round(b_lvl[fa_t:fb_t] - l_lvl[fa_t:fb_t], 4) >= -2.0)
+                    if bool(np.any(ind_b)):
+                        first_b_s = round((fa_t + int(np.flatnonzero(ind_b)[0])) * b_fs, 3)
+                        if first_b_s < sub_hi - 0.5 * (g_end - g_idx):
+                            sub_lo = max(sub_lo, first_b_s - 0.20)
+                wts = [max(1, len(run[k].norm_tokens)) for k in range(g_idx, g_end)]
+                tot_wt = float(max(1, sum(wts)))
+                avail = max(0.20 * (g_end - g_idx), sub_hi - sub_lo)
+                cur_p = sub_lo
+                for k_rel, k_abs in enumerate(range(g_idx, g_end)):
+                    sh = avail * (wts[k_rel] / tot_wt)
+                    run_spans[k_abs] = (
+                        round(cur_p, 3),
+                        round(min(dur_total, max(cur_p + 0.20, cur_p + 0.88 * sh)), 3),
+                    )
+                    cur_p = min(dur_total - 0.05, cur_p + sh)
+            g_idx = g_end
+
+        for g_i, c_obj in enumerate(run):
+            sp = run_spans[g_i]
+            if sp is not None:
+                c_obj.approx_start_s = round(sp[0], 3)
+                c_obj.approx_end_s = round(max(sp[0] + 0.15, sp[1]), 3)
+        ci = cj
+
+    return clauses
 
 
 # ==============================================================================
@@ -1254,7 +1928,7 @@ def _detect_and_resolve_periodic_ostinato(
 
     b_eff = _sanitize_db_f64(backing_prof.eff_db, nf)
     b_lvl = _sanitize_db_f64(backing_prof.levels_db, nf)
-    b_loud_fl, b_breath_fl = _resolve_floors(b_eff, backing_prof)
+    b_loud_fl, b_breath_fl = _resolve_backing_floors(b_eff, voc_loud_fl, backing_prof)
     l_lvl = (
         _resample_db_to_grid(
             _sanitize_db_f64(lead_prof.levels_db),
@@ -1334,10 +2008,15 @@ def _detect_and_resolve_periodic_ostinato(
         cfg.min_ostinato_period_s,
         min(cfg.max_ostinato_period_s, (vamp_hi - raw_t0) / max(4.0, float(len(vamp_cluster)))),
     )
+    pe_t0 = (
+        max(raw_t0 + 1.5, vamp_hi - 85.0)
+        if (vamp_hi - raw_t0) > 95.0
+        else min(vamp_hi - 4.0, raw_t0 + 1.5)
+    )
     pe = detect_vocal_period_s(
         backing_prof,
-        min(vamp_hi - 4.0, raw_t0 + 1.5),
-        max(raw_t0 + 8.0, vamp_hi - 0.4),
+        pe_t0,
+        max(pe_t0 + 6.5, vamp_hi - 0.4),
         min_period_s=cfg.min_ostinato_period_s,
         max_period_s=cfg.max_ostinato_period_s,
         expected_period_s=exp_p,
@@ -1355,7 +2034,6 @@ def _detect_and_resolve_periodic_ostinato(
     alpha_sum = np.sum(raw_p, axis=0)
     b_ons = _sanitize_aux_f64(backing_prof.onset_strength, nf, default=0.0, lo=0.0, hi=50.0)
     b_wcp = _sanitize_aux_f64(backing_prof.word_changepoint_score, nf, default=0.0, lo=0.0, hi=50.0)
-    b_sib = _sanitize_aux_f64(backing_prof.sibilant_ratio, nf, default=0.0, lo=0.0, hi=1.0)
 
     # Discover phase-locked cycle onset lattice {t_0, ..., t_{K-1}} directly from backing_prof
     # (masking out synchronous unison lead->backing bleed frames when unmasked backing anchors exist)
@@ -1406,28 +2084,35 @@ def _detect_and_resolve_periodic_ostinato(
             if r_snr >= -1.0 and (c_snr >= -1.0 or (raw_t0 - 1.2 <= tm_i <= raw_t1 + 1.5))
         ]
         if len(active_indices) >= cfg.min_ostinato_cycles:
-            i0, i1 = active_indices[0], active_indices[-1]
-            sub = cands_m[i0 : i1 + 1]
-            tot_sc = sum(x[3] for x in sub) - 0.80 * len(sub)
-            if tot_sc > best_grid_sc:
-                best_grid_sc = tot_sc
-                cycle_starts = [round(x[0], 3) for x in sub]
+            act_runs: list[list[int]] = [[active_indices[0]]]
+            for a_idx in active_indices[1:]:
+                if a_idx - act_runs[-1][-1] <= 2:
+                    act_runs[-1].append(a_idx)
+                else:
+                    act_runs.append([a_idx])
+            for r_grp in act_runs:
+                if len(r_grp) < cfg.min_ostinato_cycles:
+                    continue
+                i0, i1 = r_grp[0], r_grp[-1]
+                sub = cands_m[i0 : i1 + 1]
+                tot_sc = sum(x[3] for x in sub) - 0.80 * len(sub)
+                if tot_sc > best_grid_sc:
+                    best_grid_sc = tot_sc
+                    cycle_starts = [round(x[0], 3) for x in sub]
 
     if len(cycle_starts) < cfg.min_ostinato_cycles:
         return ([], [], set(), None, [])
 
-    # If all Official clauses already share a single identical text AND match cycle count with zero
-    # truncated-tail divergence, check whether ostinato pooling changes anything; otherwise pool!
-    win_f = max(16, int(round(min(3.85, 0.82 * period_s) / fs)))
+    # Pass 1: Phoneme-agnostic cycle SNR, solo-backing weights, and active vocal duration/tail energy
+    win_f = max(16, int(round(min(3.85, 0.85 * period_s) / fs)))
     head_f = max(8, int(round(0.45 * period_s / fs)))
-    tail_f0 = max(head_f, int(round(0.47 * period_s / fs)))
-    tail_f1 = max(tail_f0 + 4, min(win_f, int(round(0.76 * period_s / fs))))
+    init_tail_f0 = max(head_f, int(round(0.47 * period_s / fs)))
+    init_tail_f1 = max(init_tail_f0 + 4, min(win_f, int(round(0.82 * period_s / fs))))
 
     cycle_weights: list[float] = []
     cycle_bl_diffs: list[float] = []
-    tail_diagnostics: list[tuple[float, float, float]] = []
-    idx_s = ord("s") - ord("a")
-    idx_h = ord("h") - ord("a")
+    cycle_act_ends: list[int] = []
+    init_energy_diags: list[tuple[float, float]] = []
 
     for tm in cycle_starts:
         ca = max(0, min(nf - 4, int(round(tm / fs))))
@@ -1441,36 +2126,35 @@ def _detect_and_resolve_periodic_ostinato(
         wm = sig * solo_mult * max(0.05, unmasked_frac) * max(0.10, min(1.5, (snr85 + 6.0) / 14.0))
         cycle_weights.append(wm)
 
+        act_bar = (~bleed_locked[ca:cb]) & (np.round(b_eff[ca:cb] - b_breath_fl, 4) >= -2.0)
+        act_idxs = np.flatnonzero(act_bar)
+        cycle_act_ends.append(int(act_idxs[-1]) + 1 if len(act_idxs) > 0 else head_f)
+
         hd_end = min(nf, ca + head_f)
         hd_sl = b_eff[ca:hd_end]
         hd_unm = ~bleed_locked[ca:hd_end]
-        tl_a = min(nf - 1, ca + tail_f0)
-        tl_b = min(nf, max(tl_a + 1, ca + tail_f1))
-        tl_sl = b_eff[tl_a:tl_b]
-        tl_unm = ~bleed_locked[tl_a:tl_b]
+        tl_a0 = min(nf - 1, ca + init_tail_f0)
+        tl_b0 = min(nf, max(tl_a0 + 1, ca + init_tail_f1))
+        tl_sl0 = b_eff[tl_a0:tl_b0]
+        tl_unm0 = ~bleed_locked[tl_a0:tl_b0]
         hd_vals = hd_sl[hd_unm] if bool(np.any(hd_unm)) else hd_sl
-        tl_vals = tl_sl[tl_unm] if bool(np.any(tl_unm)) else np.array([b_breath_fl - 30.0])
+        tl_vals0 = tl_sl0[tl_unm0] if bool(np.any(tl_unm0)) else np.array([b_breath_fl - 30.0])
         hd_p85 = float(np.percentile(hd_vals, 85)) if len(hd_vals) else b_breath_fl
-        tl_p80 = float(np.percentile(tl_vals, 80)) if len(tl_vals) else b_breath_fl
-        rel_drop = round(tl_p80 - hd_p85, 4)
+        tl_p80_0 = float(np.percentile(tl_vals0, 80)) if len(tl_vals0) else b_breath_fl
+        rel_drop_0 = round(tl_p80_0 - hd_p85, 4)
+        aud_frac_0 = (
+            float(np.mean(tl_unm0 & (np.round(tl_sl0 - b_breath_fl, 4) >= -2.0)))
+            if len(tl_sl0)
+            else 0.0
+        )
+        init_energy_diags.append((rel_drop_0, aud_frac_0))
 
-        aud_mask = tl_unm & (np.round(tl_sl - b_breath_fl, 4) >= -2.0)
-        if bool(np.any(aud_mask)):
-            sib_sl = b_sib[tl_a:tl_b]
-            aud_sib = float(np.max(sib_sl[aud_mask]))
-            sh_sl = raw_p[idx_s, tl_a:tl_b] + raw_p[idx_h, tl_a:tl_b]
-            aud_sh = float(np.max(sh_sl[aud_mask]))
-        else:
-            aud_sib = 0.0
-            aud_sh = 0.0
-        tail_diagnostics.append((rel_drop, aud_sib, aud_sh))
-
-    # Build unmasked-weighted pooled CTC log-posteriors & pooled bar TrackAcousticProfile
+    # Build unmasked-weighted pooled CTC log-posteriors (100% phoneme-agnostic)
     w_head = np.asarray(cycle_weights, dtype=np.float64)
     w_tail = np.asarray(
         [
-            wm * (2.5 if (sib >= 0.075 and rd >= -24.5) else 0.15)
-            for wm, (rd, sib, _sh) in zip(cycle_weights, tail_diagnostics, strict=True)
+            wm * (2.5 if (af >= 0.25 and rd >= -20.0) else 0.20)
+            for wm, (rd, af) in zip(cycle_weights, init_energy_diags, strict=True)
         ],
         dtype=np.float64,
     )
@@ -1497,7 +2181,6 @@ def _detect_and_resolve_periodic_ostinato(
         if 3 <= len(var_toks) <= 9:
             cand_phrase_toks.add(var_toks)
         elif len(var_toks) >= 10:
-            # Handle 2-cycle joined parentheticals like "(I want you to take a shot, I want you to take a shot)"
             half = len(var_toks) // 2
             if 3 <= half <= 9:
                 cand_phrase_toks.add(var_toks[:half])
@@ -1505,7 +2188,7 @@ def _detect_and_resolve_periodic_ostinato(
     if not cand_phrase_toks:
         return ([], [], set(), None, [])
 
-    # Pool local verbatim ASR 3-gram & bigram votes inside the ostinato vamp window
+    # Pool local verbatim ASR 3-gram votes inside the ostinato vamp window
     vamp_asr_alphas = [
         _alpha_key(str(ch.get("text", "")))
         for ch in asr_clean_chunks
@@ -1514,7 +2197,7 @@ def _detect_and_resolve_periodic_ostinato(
         and _alpha_key(str(ch.get("text", "")))
     ]
 
-    # Prefer full-length candidates (`>= max_len - 1` words) first, then find best truncated prefix
+    # Resolve `best_full_toks` FIRST, then `best_trunc_toks` SECOND
     max_cand_words = max(len(t) for t in cand_phrase_toks)
     full_candidates = [t for t in sorted(cand_phrase_toks) if len(t) >= max(4, max_cand_words - 1)]
     if not full_candidates:
@@ -1535,11 +2218,10 @@ def _detect_and_resolve_periodic_ostinato(
 
     best_full_toks = max(full_candidates, key=_score_ostinato_candidate)
 
-    # Identify best truncated prefix sub-clause (e.g. "I want you to take" vs "I want you to")
-    # scored on pooled head `[0 .. head_f + 8]`!
-    prefix_candidates: list[tuple[str, ...]] = [
+    raw_prefixes: list[tuple[str, ...]] = [
         best_full_toks[:k] for k in range(max(2, len(best_full_toks) - 3), len(best_full_toks))
     ]
+    prefix_candidates = [p for p in raw_prefixes if p[-1] not in ("a", "an", "the")] or raw_prefixes
     best_trunc_toks = (
         max(
             prefix_candidates,
@@ -1554,11 +2236,72 @@ def _detect_and_resolve_periodic_ostinato(
         else best_full_toks
     )
 
+    # Pass 2: Derive template-specific newly required suffix consonants from `best_full_toks[len(best_trunc_toks):]`
+    # (zero hardcoded phonemes!) and score each cycle on its adaptive tail window `[tail_f0 : tail_f1]`!
+    suffix_toks = best_full_toks[len(best_trunc_toks) :]
+    prev_boundary_cons = (
+        {
+            ord(c) - ord("a")
+            for c in _alpha_key(best_trunc_toks[-1])
+            if (ord(c) - ord("a")) not in _VOWEL_IDX
+        }
+        if best_trunc_toks
+        else set()
+    )
+    suf_all_chars = tuple(
+        dict.fromkeys(ord(c) - ord("a") for t in suffix_toks for c in _alpha_key(t))
+    )
+    suf_cons = tuple(ci for ci in suf_all_chars if ci not in _VOWEL_IDX)
+    suf_target_idxs = (
+        tuple(ci for ci in suf_cons if ci not in prev_boundary_cons) or suf_cons or suf_all_chars
+    )
+
+    vamp_full_end_f = max(12, min(win_f, int(round(float(np.percentile(cycle_act_ends, 80))))))
+    tail_f1 = max(12, min(win_f, vamp_full_end_f + 2))
+    tail_f0 = max(6, min(tail_f1 - 4, int(round(0.56 * tail_f1))))
+
+    tail_diagnostics: list[tuple[float, float]] = []
+    for tm in cycle_starts:
+        ca = max(0, min(nf - 4, int(round(tm / fs))))
+        hd_end = min(nf, min(ca + head_f, ca + tail_f0))
+        hd_sl = b_eff[ca : max(ca + 2, hd_end)]
+        hd_unm = ~bleed_locked[ca : max(ca + 2, hd_end)]
+        tl_a = min(nf - 1, ca + tail_f0)
+        tl_b = min(nf, max(tl_a + 1, ca + tail_f1))
+        tl_sl = b_eff[tl_a:tl_b]
+        tl_unm = ~bleed_locked[tl_a:tl_b]
+        hd_vals = hd_sl[hd_unm] if bool(np.any(hd_unm)) else hd_sl
+        tl_vals = tl_sl[tl_unm] if bool(np.any(tl_unm)) else np.array([b_breath_fl - 30.0])
+        hd_p85 = float(np.percentile(hd_vals, 85)) if len(hd_vals) else b_breath_fl
+        tl_p80 = float(np.percentile(tl_vals, 80)) if len(tl_vals) else b_breath_fl
+        rel_drop = round(tl_p80 - hd_p85, 4)
+
+        aud_mask = tl_unm & (np.round(tl_sl - b_breath_fl, 4) >= -2.0)
+        if bool(np.any(aud_mask)) and suf_target_idxs:
+            q_peaks = np.max(q_soft[list(suf_target_idxs), tl_a:tl_b][:, aud_mask], axis=1)
+            suf_q_min = float(np.min(q_peaks))
+        elif not suf_target_idxs:
+            suf_q_min = 1.0
+        else:
+            suf_q_min = 0.0
+        tail_diagnostics.append((rel_drop, suf_q_min))
+
+    # Non-truncation guard: if Official lyrics contain NO shorter/truncated variant AND every cycle
+    # maintains consistent active vocal duration and tail energy, never invent false truncations!
+    has_shorter_official_variant = any(len(v) < len(best_full_toks) for v in cand_phrase_toks)
+    rel_drops_all = [rd for rd, _ in tail_diagnostics]
+    uniform_full_vamp = (
+        not has_shorter_official_variant
+        and min(cycle_act_ends) >= 0.78 * vamp_full_end_f
+        and (max(rel_drops_all) - min(rel_drops_all)) <= 10.0
+        and all(qm >= 0.032 for _, qm in tail_diagnostics)
+    )
+
     # Align canonical relative word offsets over the articulated core (excluding final sustained hold
     # so phrase-final vowel sustain doesn't stretch interior 1-syllable words late!)
     best_full_cycle_idx = max(
         range(len(cycle_starts)),
-        key=lambda i: cycle_weights[i] * (2.0 if tail_diagnostics[i][1] >= 0.075 else 0.4),
+        key=lambda i: cycle_weights[i] * (2.0 if tail_diagnostics[i][1] >= 0.05 else 0.4),
     )
     ref_cs = cycle_starts[best_full_cycle_idx]
     n_full_w = len(best_full_toks)
@@ -1614,10 +2357,11 @@ def _detect_and_resolve_periodic_ostinato(
 
     out_lines: list[Line] = []
     out_events: list[Stream1BackingEvent] = []
+    min_suf_q = min(0.032, 0.052 * float(cfg.ostinato_tail_full_threshold))
     for idx_c, tm in enumerate(cycle_starts):
-        rd, sib, sh = tail_diagnostics[idx_c]
-        tail_ev = 0.60 * min(1.0, sib / 0.08) + 0.40 * min(1.0, sh / 0.05)
-        is_full = bool(tail_ev >= cfg.ostinato_tail_full_threshold and rd >= -24.5)
+        rd, suf_q_min = tail_diagnostics[idx_c]
+        tail_ev = min(1.0, suf_q_min / max(1e-4, min_suf_q))
+        is_full = bool(uniform_full_vamp or (suf_q_min >= min_suf_q and rd >= -24.5))
         next_lim = (
             (cycle_starts[idx_c + 1] - 0.06)
             if (idx_c + 1 < len(cycle_starts))
@@ -1711,7 +2455,7 @@ def _resolve_non_ostinato_official_clauses(
     b_loud_fl = -30.0
     if backing_prof is not None and backing_prof.num_frames > 0:
         raw_b = _sanitize_db_f64(backing_prof.eff_db, backing_prof.num_frames)
-        b_loud_fl, _ = _resolve_floors(raw_b, backing_prof)
+        b_loud_fl, _ = _resolve_backing_floors(raw_b, voc_loud_fl, backing_prof)
         b_eff = _resample_db_to_grid(raw_b, float(backing_prof.frame_s), nf_v, fs_v)
     l_eff: np.ndarray | None = None
     if lead_prof is not None and lead_prof.num_frames > 0:
@@ -1734,11 +2478,11 @@ def _resolve_non_ostinato_official_clauses(
             else None
         )
         next_s0_start = (
-            float(stream0_lines[cl.host_s0_line_idx + 1].start)  # type: ignore[arg-type]
+            float(stream0_lines[cl.next_s0_line_idx].start)  # type: ignore[arg-type]
             if (
-                cl.host_s0_line_idx is not None
-                and cl.host_s0_line_idx + 1 < len(stream0_lines)
-                and stream0_lines[cl.host_s0_line_idx + 1].start is not None
+                cl.next_s0_line_idx is not None
+                and 0 <= cl.next_s0_line_idx < len(stream0_lines)
+                and stream0_lines[cl.next_s0_line_idx].start is not None
             )
             else dur_total
         )
@@ -1914,7 +2658,7 @@ def _rescue_echo_displaced_stream0_calls(
     l_loud_fl, _ = _resolve_floors(_sanitize_db_f64(lead_prof.eff_db), lead_prof)
 
     raw_b_eff = _sanitize_db_f64(backing_prof.eff_db, backing_prof.num_frames)
-    b_loud_fl, _ = _resolve_floors(raw_b_eff, backing_prof)
+    b_loud_fl, _ = _resolve_backing_floors(raw_b_eff, v_loud_fl, backing_prof)
     b_eff = _resample_db_to_grid(raw_b_eff, float(backing_prof.frame_s), nf, fs)
 
     v_ctc = _sanitize_ctc_map_f64(vocals_prof.ctc_char_log_posteriors, nf)
@@ -2042,9 +2786,12 @@ def _scan_and_decode_backing_callouts(
     if fs <= 0.0:
         return ([], [], [])
 
+    v_loud_ref_scan, _ = _resolve_floors(
+        _sanitize_db_f64(vocals_prof.eff_db, vocals_prof.num_frames), vocals_prof
+    )
     b_eff = _sanitize_db_f64(backing_prof.eff_db, nf)
     b_lvl = _sanitize_db_f64(backing_prof.levels_db, nf)
-    b_loud_fl, b_breath_fl = _resolve_floors(b_eff, backing_prof)
+    b_loud_fl, _b_breath_fl = _resolve_backing_floors(b_eff, v_loud_ref_scan, backing_prof)
     b_sbr = _sanitize_aux_f64(backing_prof.sbr_weights, nf, default=0.5, lo=0.0, hi=1.0)
     b_coh = _sanitize_aux_f64(backing_prof.cross_stem_coherence, nf, default=0.0, lo=0.0, hi=1.0)
     b_flux = _sanitize_aux_f64(backing_prof.articulatory_flux, nf, default=0.0, lo=0.0, hi=100.0)
@@ -2446,18 +3193,20 @@ def _compute_time_windowed_lcs_matches(
     timed_lines: Sequence[tuple[float, float, Line]],
     clean_chunks: Sequence[dict[str, Any]],
     max_time_drift_s: float,
-) -> tuple[set[int], list[float]]:
+) -> tuple[set[int], list[float], list[bool]]:
     """Time-windowed monotonic DP matching between existing lines and `clean_chunks`.
 
     Prevents an existing stanza at `t ~ 75s` from stealing identical chorus words sung `30s`
     later at `t ~ 108s` in an uncovered final stanza, while tracking each existing line's local
-    (`+-1.5s`) ASR token coverage to distinguish true repeated stanzas from displaced lines.
+    (`+-1.5s`) ASR token coverage and whether its final word matched ASR.
     """
     ref_entries: list[tuple[int, str, float, float]] = []
+    last_ref_idx_by_line: dict[int, int] = {}
     for l_idx, (ls, le, ln) in enumerate(timed_lines):
         for w in ln.words:
             nt = _norm_lexical_token(w.text)
             if nt:
+                last_ref_idx_by_line[l_idx] = len(ref_entries)
                 ref_entries.append((l_idx, nt, ls, le))
 
     asr_entries: list[tuple[int, str, float]] = []
@@ -2470,7 +3219,7 @@ def _compute_time_windowed_lcs_matches(
     n_r = len(ref_entries)
     n_a = len(asr_entries)
     if n_r == 0 or n_a == 0:
-        return (set(), [0.0] * len(timed_lines))
+        return (set(), [0.0] * len(timed_lines), [False] * len(timed_lines))
 
     # Standard monotonic DP-LCS gated by `ls - max_time_drift_s <= mid_asr <= le + max_time_drift_s`
     dp = np.zeros((n_r + 1, n_a + 1), dtype=np.int32)
@@ -2488,6 +3237,7 @@ def _compute_time_windowed_lcs_matches(
             dp[i, j] = best
 
     used_chunk_indices: set[int] = set()
+    matched_ref_indices: set[int] = set()
     line_local_hits = [0] * len(timed_lines)
     i, j = 0, 0
     while i < n_r and j < n_a:
@@ -2499,20 +3249,24 @@ def _compute_time_windowed_lcs_matches(
             and dp[i, j] == 1 + dp[i + 1, j + 1]
         ):
             used_chunk_indices.add(ci)
+            matched_ref_indices.add(i)
             if ls - 1.50 <= mid <= le + 1.50:
                 line_local_hits[li] += 1
             i += 1
             j += 1
-        elif dp[i + 1, j] >= dp[i, j + 1]:
-            i += 1
-        else:
+        elif dp[i, j + 1] >= dp[i + 1, j]:
             j += 1
+        else:
+            i += 1
 
     line_word_totals = [
         max(1, sum(1 for w in ln.words if _norm_lexical_token(w.text))) for _, _, ln in timed_lines
     ]
     line_cov = [line_local_hits[k] / float(line_word_totals[k]) for k in range(len(timed_lines))]
-    return (used_chunk_indices, line_cov)
+    line_tail_matched = [
+        last_ref_idx_by_line.get(k, -1) in matched_ref_indices for k in range(len(timed_lines))
+    ]
+    return (used_chunk_indices, line_cov, line_tail_matched)
 
 
 def _has_displaced_neighbor_spillover(
@@ -2623,7 +3377,7 @@ def _admit_high_gate_uncovered_lexical_islands(
         else:
             merged_cov[-1] = (merged_cov[-1][0], max(merged_cov[-1][1], ce))
 
-    used_chunks, line_cov = _compute_time_windowed_lcs_matches(
+    used_chunks, line_cov, line_tail_matched = _compute_time_windowed_lcs_matches(
         timed_s0, asr_clean_chunks, cfg.lcs_time_window_s
     )
     used_midpoints = [
@@ -2709,6 +3463,38 @@ def _admit_high_gate_uncovered_lexical_islands(
             raw_ts0 = float(cl[0]["start"])
             raw_ts1 = max(raw_ts0 + 0.08, float(cl[-1]["end"]))
             if (raw_ts1 - raw_ts0) < (0.55 if is_single else 0.34):
+                continue
+
+            # Require genuine human breath-break separation from bounding existing lines so trailing
+            # melisma releases (`< 350ms` after preceding line) or tight interior transitions
+            # (`< 450ms` clearance inside a sandwiched inter-line gap) are never split off as extra lines!
+            is_interior_gap = hard_prev_e > 0.0 and hard_next_s < dur_total
+            min_prev_breath_s = 0.45 if is_interior_gap else 0.36
+            min_next_breath_s = 0.45 if is_interior_gap else 0.32
+            if hard_prev_e > 0.0 and (raw_ts0 - hard_prev_e) < min_prev_breath_s:
+                continue
+            if hard_next_s < dur_total and (hard_next_s - raw_ts1) < min_next_breath_s:
+                continue
+
+            # Zero-duplication guard: inside an inter-line gap (not a multi-line song-final stanza),
+            # if an immediately bounding Official line (`abs(k_i - idx_next) <= 2` within `10s`) had
+            # low ASR coverage (`line_cov < 0.45`, meaning ASR misheard that already-present Official
+            # line under different words), never insert ASR's mishearing as a duplicate extra line!
+            if len(clusters) == 1 and any(
+                line_cov[k_i] < 0.45
+                and (
+                    abs(k_i - idx_next) <= 2
+                    or (timed_s0[k_i][1] >= raw_ts0 - 8.0 and timed_s0[k_i][0] <= raw_ts1 + 8.0)
+                )
+                for k_i in range(max(0, idx_next - 2), min(len(timed_s0), idx_next + 2))
+            ):
+                continue
+            if (
+                len(clusters) == 1
+                and 0 < idx_next <= len(timed_s0)
+                and not line_tail_matched[idx_next - 1]
+                and 0.0 <= (raw_ts0 - timed_s0[idx_next - 1][1]) <= 1.60
+            ):
                 continue
 
             # Sandwich guard against misheard interior fragments of an existing line
@@ -3044,7 +3830,18 @@ def resolve_stream1_and_uncovered_islands(
     base_s0, off_s1_clauses = _extract_stream0_and_official_backing(
         official_lines, stream0_lines, dur_total
     )
-    timed_s0 = _ensure_timed_lines(base_s0, lead_prof or vocals_prof, dur_total)
+    # A pure backing-only track/section with zero Stream-0 lead lines (`not base_s0`) naturally has
+    # a silent `lead.wav` and must NOT be flagged as gutted lead separation!
+    if not base_s0:
+        is_gutted = False
+    s0_align_prof = vocals_prof if (is_gutted or lead_prof is None) else lead_prof
+    timed_s0 = _ensure_timed_lines(
+        base_s0,
+        s0_align_prof,
+        clean_chunks,
+        dur_total,
+        fallback_prof=vocals_prof,
+    )
 
     # 2. Build editorial-invariant Song Phrase Inventory `H_song`
     h_song = build_song_phrase_inventory(official_lines, timed_s0)
@@ -3057,6 +3854,18 @@ def resolve_stream1_and_uncovered_islands(
         backing_prof,
         is_gutted,
         h_song,
+        config,
+    )
+    # Anchor any untimed Official Stream-1 clauses inside their true `[prev_s0.end .. next_s0.start]` spans
+    off_s1_clauses = _anchor_untimed_backing_clauses(
+        off_s1_clauses,
+        timed_s0,
+        vocals_prof,
+        lead_prof,
+        backing_prof,
+        is_gutted,
+        clean_chunks,
+        dur_total,
         config,
     )
     # Refresh `H_song` occurrence spans if any Stream-0 call was re-anchored

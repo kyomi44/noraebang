@@ -761,3 +761,345 @@ def test_nan_inf_dirty_profile_and_untimed_input_resilience() -> None:
         )
     _assert_lane_contracts(res.lines, dur)
     assert isinstance(Stream1LatticeConfig(), Stream1LatticeConfig)
+
+
+def test_non_sibilant_ostinato_alternating_and_uniform_clean_vamp() -> None:
+    """Defect 1 regression: Non-sibilant suffix `'take a ride'` recovers `[True, False] * 3` without
+    any `'s'`/`'h'` dependency, and a 100% clean 6-bar `'(Hold on to your love)'` ostinato never
+    falsely truncates `'love'`.
+    """
+    period_s = 3.80
+    n_cycles = 6
+    dur = 30.0
+    fs = 0.02
+
+    # Part A: Alternating non-sibilant ostinato ("i want you to take a ride" vs "i want you to take")
+    v_a = _make_blank_profile(dur)
+    l_a = _make_blank_profile(dur)
+    b_a = _make_blank_profile(dur)
+    off_a: list[Line] = []
+    s0_a: list[Line] = []
+    for m in range(n_cycles):
+        c_start = 2.0 + m * period_s
+        if m % 2 == 0:
+            _paint_phrase_ctc_and_acoustics(
+                b_a,
+                phrase="i want you to take a ride",
+                t0=c_start,
+                t1=c_start + 3.15,
+                char_prob=0.80,
+            )
+            _paint_phrase_ctc_and_acoustics(
+                v_a,
+                phrase="i want you to take a ride",
+                t0=c_start,
+                t1=c_start + 3.15,
+                char_prob=0.80,
+            )
+        else:
+            _paint_phrase_ctc_and_acoustics(
+                b_a, phrase="i want you to take", t0=c_start, t1=c_start + 1.65, char_prob=0.80
+            )
+            _paint_phrase_ctc_and_acoustics(
+                v_a, phrase="i want you to take", t0=c_start, t1=c_start + 1.65, char_prob=0.80
+            )
+        for k_f in range(int(period_s / fs)):
+            f_idx = min(len(b_a["eff_db"]) - 1, int(round(c_start / fs)) + k_f)
+            b_a["shape_db"] = b_a.get("shape_db") or [(0.0,) * 8 for _ in range(len(b_a["eff_db"]))]
+            ang = 2.0 * math.pi * (k_f / max(1.0, period_s / fs))
+            b_a["shape_db"][f_idx] = tuple(2.5 * math.sin(ang + 0.4 * b) for b in range(8))
+        off_a.append(
+            _timed_line(
+                "(I want you to take a ride)" if m % 2 == 0 else "(I won't shoot you down)",
+                c_start,
+                c_start + 2.7,
+            )
+        )
+
+    res_a = resolve_stream1_and_uncovered_islands(
+        off_a,
+        s0_a,
+        vocals_prof=_finalize_profile(v_a),
+        lead_prof=_finalize_profile(l_a),
+        backing_prof=_finalize_profile(b_a),
+    )
+    assert [ln.text for ln in res_a.stream1_lines] == [
+        "(I want you to take a ride)",
+        "(I want you to take)",
+        "(I want you to take a ride)",
+        "(I want you to take)",
+        "(I want you to take a ride)",
+        "(I want you to take)",
+    ]
+
+    # Part B: Clean 6-cycle ostinato "(Hold on to your love)" x6 -> zero false deletions!
+    v_b = _make_blank_profile(dur)
+    l_b = _make_blank_profile(dur)
+    b_b = _make_blank_profile(dur)
+    off_b: list[Line] = []
+    for m in range(n_cycles):
+        c_start = 2.0 + m * period_s
+        _paint_phrase_ctc_and_acoustics(
+            b_b, phrase="hold on to your love", t0=c_start, t1=c_start + 2.50, char_prob=0.85
+        )
+        _paint_phrase_ctc_and_acoustics(
+            v_b, phrase="hold on to your love", t0=c_start, t1=c_start + 2.50, char_prob=0.85
+        )
+        for k_f in range(int(period_s / fs)):
+            f_idx = min(len(b_b["eff_db"]) - 1, int(round(c_start / fs)) + k_f)
+            b_b["shape_db"] = b_b.get("shape_db") or [(0.0,) * 8 for _ in range(len(b_b["eff_db"]))]
+            ang = 2.0 * math.pi * (k_f / max(1.0, period_s / fs))
+            b_b["shape_db"][f_idx] = tuple(2.5 * math.sin(ang + 0.4 * b) for b in range(8))
+        off_b.append(_timed_line("(Hold on to your love)", c_start, c_start + 2.50))
+
+    res_b = resolve_stream1_and_uncovered_islands(
+        off_b,
+        [],
+        vocals_prof=_finalize_profile(v_b),
+        lead_prof=_finalize_profile(l_b),
+        backing_prof=_finalize_profile(b_b),
+    )
+    assert [ln.text for ln in res_b.stream1_lines] == ["(Hold on to your love)"] * 6
+    assert all(not ev.is_truncated_cycle for ev in res_b.recovered_backing_events)
+
+
+def test_untimed_official_with_presplit_stream0_and_one_word_parentheticals() -> None:
+    """Defects 2 & 4 regression: Untimed `official_lines` (`w.start=None`) + pre-split timed
+    `stream0_lines` preserves 1-word inline (`'Walk away (yeah)'`), 1-word standalone (`'(Ooh)'`,
+    cross-line `'Baby)'`), and `>7`-word standalone parentheticals, anchors standalone blocks inside
+    `[prev_s0.end .. next_s0.start]`, and triggers zero duplicate `T6` Stream-0 insertions.
+    """
+    dur = 36.0
+    v_buf = _make_blank_profile(dur)
+    l_buf = _make_blank_profile(dur)
+    b_buf = _make_blank_profile(dur)
+
+    # S0 line 0 at [2.0..4.0s] with inline 1-word "(yeah)" at [4.2..4.9s]
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase="walk away", t0=2.0, t1=4.0)
+    _paint_phrase_ctc_and_acoustics(l_buf, phrase="walk away", t0=2.0, t1=4.0)
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase="yeah", t0=4.2, t1=4.9)
+    _paint_phrase_ctc_and_acoustics(b_buf, phrase="yeah", t0=4.2, t1=4.9)
+
+    # Cross-line standalone backing block "(Ooh stay / right here / Baby)" at [12.0..18.5s] inside [4.0..24.0s] gap!
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase="ooh stay", t0=12.0, t1=14.0, char_prob=0.82)
+    _paint_phrase_ctc_and_acoustics(b_buf, phrase="ooh stay", t0=12.0, t1=14.0, char_prob=0.82)
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase="right here", t0=14.5, t1=16.5, char_prob=0.82)
+    _paint_phrase_ctc_and_acoustics(b_buf, phrase="right here", t0=14.5, t1=16.5, char_prob=0.82)
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase="baby", t0=17.0, t1=18.5, char_prob=0.82)
+    _paint_phrase_ctc_and_acoustics(b_buf, phrase="baby", t0=17.0, t1=18.5, char_prob=0.82)
+
+    # S0 line 1 at [24.0..26.5s], followed by 9-word standalone parenthetical at [28.0..33.0s]
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase="back on track", t0=24.0, t1=26.5)
+    _paint_phrase_ctc_and_acoustics(l_buf, phrase="back on track", t0=24.0, t1=26.5)
+    long_p = "i bet you think this song is about you"
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase=long_p, t0=28.0, t1=33.0)
+    _paint_phrase_ctc_and_acoustics(b_buf, phrase=long_p, t0=28.0, t1=33.0)
+
+    untimed_off = [
+        Line(words=[Word(text="Walk"), Word(text="away"), Word(text="(yeah)")]),
+        Line(words=[Word(text="(Ooh"), Word(text="stay")]),
+        Line(words=[Word(text="right"), Word(text="here")]),
+        Line(words=[Word(text="Baby)")]),
+        Line(words=[Word(text="Back"), Word(text="on"), Word(text="track")]),
+        Line(
+            words=[
+                Word(text="(I"),
+                Word(text="bet"),
+                Word(text="you"),
+                Word(text="think"),
+                Word(text="this"),
+                Word(text="song"),
+                Word(text="is"),
+                Word(text="about"),
+                Word(text="you)"),
+            ]
+        ),
+    ]
+    presplit_s0 = [
+        _timed_line("Walk away", 2.0, 4.0),
+        _timed_line("Back on track", 24.0, 26.5),
+    ]
+    asr_chunks = [
+        {"text": "Walk", "start": 2.0, "end": 2.9},
+        {"text": "away", "start": 2.9, "end": 4.0},
+        {"text": "Ooh", "start": 12.0, "end": 12.9},
+        {"text": "stay", "start": 13.0, "end": 14.0},
+        {"text": "right", "start": 14.5, "end": 15.4},
+        {"text": "here", "start": 15.5, "end": 16.5},
+        {"text": "Baby", "start": 17.0, "end": 18.5},
+        {"text": "Back", "start": 24.0, "end": 24.8},
+        {"text": "on", "start": 24.8, "end": 25.4},
+        {"text": "track", "start": 25.4, "end": 26.5},
+    ]
+
+    res = resolve_stream1_and_uncovered_islands(
+        untimed_off,
+        presplit_s0,
+        vocals_prof=_finalize_profile(v_buf),
+        lead_prof=_finalize_profile(l_buf),
+        backing_prof=_finalize_profile(b_buf),
+        asr_chunks=asr_chunks,
+    )
+    # Zero false T6 re-insertions of the [12.0..18.5s] backing lines into Stream 0!
+    assert res.uncovered_lexical_lines == []
+    s1_flat = [w.text.lower().strip("()") for ln in res.stream1_lines for w in ln.words]
+    assert s1_flat == [
+        "yeah",
+        "ooh",
+        "stay",
+        "right",
+        "here",
+        "baby",
+        "i",
+        "bet",
+        "you",
+        "think",
+        "this",
+        "song",
+        "is",
+        "about",
+        "you",
+    ]
+    _assert_lane_contracts(res.lines, dur)
+
+
+def test_untimed_anchorfree_dp_lcs_scaffold_zero_t6_duplication_and_stale_floor_gain() -> None:
+    """Defect 3 regression: Anchor-free untimed lines after a long 22s instrumental intro scaffold
+    onto `asr_chunks` via global monotonic DP-LCS with 0 duplicate `T6` insertions, and remain
+    bit-exact under +/-12 dB gain shifts even when `prof.loud_floor_db` is left stale/unshifted.
+    """
+    dur = 40.0
+    v_buf = _make_blank_profile(dur)
+    # Long 22s instrumental intro before lines 0 & 1 at [22.0..31.0s] (uniform dur*li/N would place L0 at 0s -> >20s error!)
+    _paint_phrase_ctc_and_acoustics(
+        v_buf, phrase="silver morning light", t0=22.0, t1=25.6, char_prob=0.82
+    )
+    _paint_phrase_ctc_and_acoustics(
+        v_buf, phrase="shining across the water", t0=27.0, t1=31.2, char_prob=0.82
+    )
+
+    untimed_clean = [
+        Line(words=[Word(text="Silver"), Word(text="morning"), Word(text="light")]),
+        Line(
+            words=[Word(text="Shining"), Word(text="across"), Word(text="the"), Word(text="water")]
+        ),
+    ]
+    asr_chunks = [
+        {"text": "Silver", "start": 22.0, "end": 23.1},
+        {"text": "morning", "start": 23.1, "end": 24.3},
+        {"text": "light", "start": 24.3, "end": 25.6},
+        {"text": "Shining", "start": 27.0, "end": 28.1},
+        {"text": "across", "start": 28.1, "end": 29.2},
+        {"text": "the", "start": 29.2, "end": 29.7},
+        {"text": "water", "start": 29.7, "end": 31.2},
+    ]
+
+    vp = _finalize_profile(v_buf)
+    res = resolve_stream1_and_uncovered_islands(
+        untimed_clean,
+        untimed_clean,
+        vocals_prof=vp,
+        asr_chunks=asr_chunks,
+    )
+    assert res.uncovered_lexical_lines == []
+    assert [ln.text for ln in res.lines] == [
+        "Silver morning light",
+        "Shining across the water",
+    ]
+    assert 21.8 <= float(res.lines[0].start) <= 22.4
+
+    # Shift eff_db & levels_db by +/-12 dB WITHOUT shifting loud_floor_db / breath_floor_db!
+    base_sig = [(w.text, w.start, w.end) for ln in res.lines for w in ln.words]
+    for g_db in (-12.0, +12.0):
+        g32 = np.float32(g_db)
+        vp_stale = dataclasses.replace(
+            copy.copy(vp),
+            eff_db=(np.asarray(vp.eff_db, dtype=np.float32) + g32).astype(float).tolist(),
+            levels_db=(np.asarray(vp.levels_db, dtype=np.float32) + g32).astype(float).tolist(),
+            # Deliberately leave loud_floor_db and breath_floor_db UNSHIFTED!
+        )
+        res_g = resolve_stream1_and_uncovered_islands(
+            untimed_clean,
+            untimed_clean,
+            vocals_prof=vp_stale,
+            asr_chunks=asr_chunks,
+        )
+        assert [(w.text, w.start, w.end) for ln in res_g.lines for w in ln.words] == base_sig
+
+
+def test_editorial_invariance_one_word_lines_and_presplit_zero_paren_timings() -> None:
+    """Editorial decoration invariance holds on 1-word lead lines + parenthetical backing lines in
+    both Mode A and Mode B, and pre-split timed `stream0_lines` preserves timestamps when paired
+    with untimed 0-paren `official_lines`.
+    """
+    dur = 18.0
+    v_buf = _make_blank_profile(dur)
+    l_buf = _make_blank_profile(dur)
+    b_buf = _make_blank_profile(dur)
+
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase="wait", t0=2.0, t1=2.9)
+    _paint_phrase_ctc_and_acoustics(l_buf, phrase="wait", t0=2.0, t1=2.9)
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase="carry me home", t0=4.5, t1=7.2)
+    _paint_phrase_ctc_and_acoustics(l_buf, phrase="carry me home", t0=4.5, t1=7.2)
+    _paint_phrase_ctc_and_acoustics(v_buf, phrase="carry me", t0=9.5, t1=11.1)
+    _paint_phrase_ctc_and_acoustics(b_buf, phrase="carry me", t0=9.5, t1=11.1)
+
+    vp = _finalize_profile(v_buf)
+    lp = _finalize_profile(l_buf)
+    bp = _finalize_profile(b_buf)
+
+    s0_in = [
+        _timed_line("Wait", 2.0, 2.9),
+        _timed_line("Carry me home", 4.5, 7.2),
+    ]
+    off_in = [
+        _timed_line("Wait", 2.0, 2.9),
+        _timed_line("Carry me home", 4.5, 7.2),
+        _timed_line("(Carry me)", 9.5, 11.1),
+    ]
+
+    for mode_s0 in (s0_in, off_in):
+        base = resolve_stream1_and_uncovered_islands(
+            off_in, mode_s0, vocals_prof=vp, lead_prof=lp, backing_prof=bp
+        )
+        dec = resolve_stream1_and_uncovered_islands(
+            _decorate_editorial(off_in, seed=2),
+            _decorate_editorial(mode_s0, seed=5),
+            vocals_prof=vp,
+            lead_prof=lp,
+            backing_prof=bp,
+        )
+        base_s0 = [
+            (w.text.lower().strip("\"'()[],.?!"), w.start, w.end)
+            for ln in base.stream0_lines
+            for w in ln.words
+        ]
+        dec_s0 = [
+            (w.text.lower().strip("\"'()[],.?!"), w.start, w.end)
+            for ln in dec.stream0_lines
+            for w in ln.words
+        ]
+        base_s1 = [
+            (w.text.lower().strip("\"'()[],.?!"), w.start, w.end)
+            for ln in base.stream1_lines
+            for w in ln.words
+        ]
+        dec_s1 = [
+            (w.text.lower().strip("\"'()[],.?!"), w.start, w.end)
+            for ln in dec.stream1_lines
+            for w in ln.words
+        ]
+        assert dec_s0 == base_s0
+        assert dec_s1 == base_s1
+
+    # Zero-paren untimed official_lines + timed pre-split stream0_lines preserves exact word timings
+    untimed_zero_paren = [
+        Line(words=[Word(text="Wait")]),
+        Line(words=[Word(text="Carry"), Word(text="me"), Word(text="home")]),
+    ]
+    res_presplit = resolve_stream1_and_uncovered_islands(
+        untimed_zero_paren, s0_in, vocals_prof=vp, lead_prof=lp, backing_prof=bp
+    )
+    assert [(w.text, w.start, w.end) for ln in res_presplit.stream0_lines for w in ln.words] == [
+        (w.text, w.start, w.end) for ln in s0_in for w in ln.words
+    ]
