@@ -247,6 +247,10 @@ class AlignConfig(BaseModel):
         "evals/models/phase105_zero_encoder_damping_frozen.json"
     )
     """Path to the self-contained SHA-256-verified FrozenPhase105ZeroEncoderDampingBundle JSON used when `use_phase105_zero_encoder_damping=True`."""
+    use_phase113_symmetric_backbone: bool = False
+    """Phase 11.3 (opt-in `8/8`-retrospective-qualified challenger pending prospective ear-check; `False` retains active `Phase 10.5 + Mixed Performance Lattice` default): Strictly base-blind, `±12 dB` stale-floor gain-invariant multi-partner CTC DP symmetric `1D->2D` backbone (`L2_v1_dpFix_a50`) composed with Phase 11.1 `Pillar B` Voiced-Sustain Protector/Extender (`0` new decoder hyperparameters)."""
+    phase113_symmetric_backbone_model: str = "evals/models/phase113_symmetric_backbone_frozen.json"
+    """Path to the self-contained SHA-256-verified FrozenPhase113SymmetricBackboneBundle JSON used when `use_phase113_symmetric_backbone=True`."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
     use_mixed_performance_lattice: bool = True

@@ -156,6 +156,13 @@ OPTIONAL_PHASE105_ARM_NAMES: tuple[str, ...] = (
     "anchor_free_p105_zero_encoder_damping",
 )
 
+# Phase 11.3 (`L2_v1_dpFix_a50 + Phase 11.1 Pillar B`, `8/8` retrospective Subtraction-Gate
+# survivor) sealed as prospective challenger arms without changing `FRONTIER_PROSPECTIVE_ARM`.
+OPTIONAL_PHASE113_ARM_NAMES: tuple[str, ...] = (
+    "p113_symmetric_backbone",
+    "anchor_free_p113_symmetric_backbone",
+)
+
 # Phase 11.0 unified pre-alignment Stream-0 + Stream-1 mixed performance lattice + Phase 10.5 fine
 # word-level timing, promoted to `FRONTIER_PROSPECTIVE_ARM` after prospective Batch #21+ ear-check on
 # *Alvvays — Bored in Bristol*.
@@ -223,6 +230,7 @@ def _known_frozen_arm_names() -> frozenset[str]:
             *OPTIONAL_PHASE103_ARM_NAMES,
             *OPTIONAL_PHASE104_ARM_NAMES,
             *OPTIONAL_PHASE105_ARM_NAMES,
+            *OPTIONAL_PHASE113_ARM_NAMES,
             *OPTIONAL_MIXED_PERFORMANCE_LATTICE_ARM_NAMES,
         )
     )
@@ -585,6 +593,130 @@ def _load_and_run_optional_phase105_arms(
     return (extra_arms, extra_provenance, extra_telemetry)
 
 
+def _load_and_run_optional_phase113_arms(
+    *,
+    repo_root: Path,
+    song_root: Path,
+    p82ab_lines: list,
+    af_p82ab_lines: list,
+    full_nano_lines: list,
+    asr_doc: dict[str, object] | None,
+    sel_wins: list[dict[str, object]],
+    af_sel_wins: list[dict[str, object]],
+    prof: object,
+    lines_621a: list,
+    af_lines_621a: list,
+    lines_72ab: list,
+    af_lines_72ab: list,
+    cold_lines: list,
+    anchored_lines: list | None,
+    has_machine_anchors: bool,
+    lead_levels_db: list[float] | None,
+    backing_levels_db: list[float] | None,
+    stem_frame_s: float,
+) -> tuple[dict[str, list[dict[str, object]]], dict[str, object], dict[str, object]]:
+    """Load and execute sealed Phase 11.3 `8/8`-retrospective-qualified challenger arms
+    (`p113_symmetric_backbone` + `anchor_free_p113_symmetric_backbone`) without changing
+    `FRONTIER_PROSPECTIVE_ARM`.
+    """
+    from deepcuts.dual_lane import count_dual_lane_overlaps
+    from deepcuts.errors import DeepcutsError
+    from deepcuts.phase105_zero_encoder_damping import (
+        FrozenPhase105ZeroEncoderDampingBundle,
+        compute_phase105_zero_encoder_damping_code_sha256,
+    )
+    from deepcuts.phase113_symmetric_backbone import (
+        FrozenPhase113SymmetricBackboneBundle,
+        compute_phase113_symmetric_backbone_code_sha256,
+        compute_phase113_transitive_code_sha256,
+        run_canonical_phase113_symmetric_backbone,
+    )
+
+    p105_path = repo_root / "evals" / "models" / "phase105_zero_encoder_damping_frozen.json"
+    p105_bundle, _ = _load_frozen_bundle_cached(
+        FrozenPhase105ZeroEncoderDampingBundle.load,
+        p105_path,
+        compute_phase105_zero_encoder_damping_code_sha256,
+        verify_code_sha=True,
+    )
+    p113_path = repo_root / "evals" / "models" / "phase113_symmetric_backbone_frozen.json"
+    p113_bundle, p113_bundle_sha = _load_frozen_bundle_cached(
+        FrozenPhase113SymmetricBackboneBundle.load,
+        p113_path,
+        compute_phase113_symmetric_backbone_code_sha256,
+        verify_code_sha=True,
+    )
+    p113_arm = run_canonical_phase113_symmetric_backbone(
+        p82ab_lines,
+        full_nano_lines,
+        asr_doc,
+        sel_wins,
+        prof,
+        p105_bundle,
+        p113_bundle,
+        lines_621a=lines_621a,
+        lines_72ab=lines_72ab,
+        cold_lines=cold_lines,
+        anchored_lines=anchored_lines,
+        has_machine_anchors=has_machine_anchors,
+        lead_levels_db=lead_levels_db,
+        backing_levels_db=backing_levels_db,
+        stem_frame_s=stem_frame_s,
+        song_dir_root=song_root,
+    )
+    if count_dual_lane_overlaps(p113_arm.lines) != (0, 0):
+        raise DeepcutsError("Invalid Phase 11.3 challenger arm with overlapping timings.")
+
+    af_p113_arm = run_canonical_phase113_symmetric_backbone(
+        af_p82ab_lines,
+        full_nano_lines,
+        asr_doc,
+        af_sel_wins,
+        prof,
+        p105_bundle,
+        p113_bundle,
+        lines_621a=af_lines_621a,
+        lines_72ab=af_lines_72ab,
+        cold_lines=cold_lines,
+        anchored_lines=None,
+        has_machine_anchors=False,
+        lead_levels_db=lead_levels_db,
+        backing_levels_db=backing_levels_db,
+        stem_frame_s=stem_frame_s,
+        song_dir_root=song_root,
+    )
+    if count_dual_lane_overlaps(af_p113_arm.lines) != (0, 0):
+        raise DeepcutsError(
+            "Invalid Anchor-Free Phase 11.3 challenger arm with overlapping timings."
+        )
+
+    extra_arms = {
+        "p113_symmetric_backbone": _lines_dump(p113_arm.lines),
+        "anchor_free_p113_symmetric_backbone": _lines_dump(af_p113_arm.lines),
+    }
+    extra_provenance: dict[str, object] = {
+        "phase113_symmetric_backbone_bundle_sha256": p113_bundle_sha,
+        "phase113_code_sha256": p113_bundle.phase113_code_sha256,
+        "phase113_transitive_code_sha256": compute_phase113_transitive_code_sha256(),
+        "phase113_challenger_governance": {
+            "promoted_arm": str(p113_bundle.promoted_arm),
+            "status": str(p113_bundle.promotion_status),
+            "config": p113_bundle.config.to_json_dict(),
+        },
+    }
+    extra_telemetry: dict[str, object] = {
+        "p113_changed_words_count": p113_arm.changed_words_count,
+        "p113_changed_starts_count": p113_arm.changed_starts_count,
+        "p113_changed_ends_count": p113_arm.changed_ends_count,
+        "p113_pillar_b_edits_count": p113_arm.pillar_b_edits_count,
+        "anchor_free_p113_changed_words_count": af_p113_arm.changed_words_count,
+        "anchor_free_p113_changed_starts_count": af_p113_arm.changed_starts_count,
+        "anchor_free_p113_changed_ends_count": af_p113_arm.changed_ends_count,
+        "anchor_free_p113_pillar_b_edits_count": af_p113_arm.pillar_b_edits_count,
+    }
+    return (extra_arms, extra_provenance, extra_telemetry)
+
+
 def _match_zero_mutation_stream0_coords(
     official_lines: list,
     mpl_res: object,
@@ -729,6 +861,7 @@ def _realign_mutated_stream0_with_phase105(
     s0_cfg.align.use_selector = True
     s0_cfg.align.use_phase621_production_recipe = True
     s0_cfg.align.use_phase105_zero_encoder_damping = True
+    s0_cfg.align.use_phase113_symmetric_backbone = False
     s0_cfg.align.use_mixed_performance_lattice = False
     s0_cfg.align.use_phase101_mbr_lattice = False
     s0_cfg.align.use_phase103_dedup_max_marginal = False
@@ -2175,6 +2308,27 @@ def freeze_unseen_song(
         backing_levels_db=p101_back_lvl,
         stem_frame_s=p101_stem_fs,
     )
+    opt_p113_arms, opt_p113_prov, opt_p113_tel = _load_and_run_optional_phase113_arms(
+        repo_root=REPO_ROOT,
+        song_root=song.root,
+        p82ab_lines=p72ab_plus_p82ab_arm.lines,
+        af_p82ab_lines=af_p72ab_plus_p82ab_arm.lines,
+        full_nano_lines=full_nano_lines,
+        asr_doc=asr_doc,
+        sel_wins=p98_99_sel_wins,
+        af_sel_wins=af_p621_sel_wins,
+        prof=prof,
+        lines_621a=p621a.lines,
+        af_lines_621a=af_p621a.lines,
+        lines_72ab=p72ab_arm.lines,
+        af_lines_72ab=af_p72ab_arm.lines,
+        cold_lines=cold_aln.lines,
+        anchored_lines=anc_aln.lines if has_mach_anc else None,
+        has_machine_anchors=has_mach_anc,
+        lead_levels_db=p101_lead_lvl,
+        backing_levels_db=p101_back_lvl,
+        stem_frame_s=p101_stem_fs,
+    )
     opt_mpl_arms, opt_mpl_prov, opt_mpl_tel, opt_mpl_sidecar = (
         _load_and_run_optional_mixed_performance_lattice_arm(
             official_lines=lyrics.lines,
@@ -2339,6 +2493,7 @@ def freeze_unseen_song(
             **opt_p103_tel,
             **opt_p104_tel,
             **opt_p105_tel,
+            **opt_p113_tel,
             **opt_mpl_tel,
         },
         "phase72_challenger_telemetry": {
@@ -2398,6 +2553,7 @@ def freeze_unseen_song(
             **opt_p103_prov,
             **opt_p104_prov,
             **opt_p105_prov,
+            **opt_p113_prov,
             **opt_mpl_prov,
         },
         "cohere_compute_and_windowing": {
@@ -2498,6 +2654,7 @@ def freeze_unseen_song(
             **opt_p103_arms,
             **opt_p104_arms,
             **opt_p105_arms,
+            **opt_p113_arms,
             **opt_mpl_arms,
         },
     }
