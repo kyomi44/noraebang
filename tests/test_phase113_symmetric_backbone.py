@@ -973,6 +973,206 @@ def test_phase113_corrupt_profile_and_empty_inputs_runtime_warning_clean() -> No
         assert _lines_preserve_explicit_lane_non_enlargement(sd["base"], res_dirty.lines)
 
 
+def test_phase113_inner_oof_l2_strict_zero_leakage_1d_and_2d() -> None:
+    """Prove 0.000000000 1D AND 2D (span & seam) leakage into held-out inner bucket `val_b` under +1.210s perturbation."""
+    from deepcuts.clean_evidence_viterbi import partition_inner_artist_folds
+
+    corpus_specs = [
+        ("artist_a - song1", 0.00),
+        ("artist_a - song2", 0.12),
+        ("artist_b - song1", 0.24),
+        ("artist_b - song2", 0.36),
+        ("artist_c - song1", 0.48),
+        ("artist_c - song2", 0.60),
+    ]
+    recs_abs: dict[str, dict[str, Any]] = {}
+    recs_rel: dict[str, dict[str, Any]] = {}
+    sym_map: dict[str, dict[str, Any]] = {}
+    aux_map: dict[str, dict[str, Any]] = {}
+    for s_nm, sh in corpus_specs:
+        sd = _make_synthetic_song(shift_s=sh)
+        ra, rr, _ = build_phase103_dedup_mbr_lattice_features(
+            sd["base"],
+            sd["nano"],
+            sd["asr_doc"],
+            sd["sel_wins"],
+            sd["prof"],
+            lines_621a=sd["base"],
+            lines_72ab=sd["base"],
+            cold_lines=sd["cold"],
+            has_machine_anchors=False,
+            lead_levels_db=sd["lead_db"],
+            backing_levels_db=sd["back_db"],
+            stem_frame_s=sd["stem_fs"],
+            truth_lines=sd["truth"],
+        )
+        recs_abs[s_nm] = ra
+        recs_rel[s_nm] = rr
+        sym_map[s_nm] = build_phase113_symmetric_features(
+            ra,
+            sd["prof"],
+            lead_levels_db=sd["lead_db"],
+            backing_levels_db=sd["back_db"],
+            stem_frame_s=sd["stem_fs"],
+        )
+        aux_map[s_nm] = {
+            "prof": sd["prof"],
+            "lead_db": sd["lead_db"],
+            "back_db": sd["back_db"],
+            "stem_fs": sd["stem_fs"],
+        }
+
+    tr_songs = [s for s, _ in corpus_specs]
+    artist_fn = lambda s: s.split(" - ")[0].strip().lower()  # noqa: E731
+    in_folds = partition_inner_artist_folds(tr_songs, artist_fn, n_folds=3)
+    assert len(in_folds) == 3
+    val_bucket0 = list(in_folds[0][1])
+    in_tr_bucket0 = list(in_folds[0][0])
+
+    _, _, oof_ref = fit_phase113_sym_abs_1d2d_heads(
+        recs_abs,
+        recs_rel,
+        sym_map,
+        tr_songs,
+        artist_fn=artist_fn,
+        inner_oof_folds=3,
+        alpha_sym_abs=0.50,
+        seeds=1,
+        inner_seeds=1,
+        aux_by_song=aux_map,
+        return_inner_oof_l2=True,
+    )
+
+    # 1. Perturb ONLY `val_bucket0` truth targets by +1.210s -> 1D AND 2D (span & seam) on `val_bucket0` MUST stay 0.000000!
+    recs_val_pert = {k: copy.deepcopy(v) for k, v in recs_abs.items()}
+    for sv in val_bucket0:
+        recs_val_pert[sv]["T"] = recs_val_pert[sv]["T"] + 1.210
+
+    _, _, oof_val_pert = fit_phase113_sym_abs_1d2d_heads(
+        recs_val_pert,
+        recs_rel,
+        sym_map,
+        tr_songs,
+        artist_fn=artist_fn,
+        inner_oof_folds=3,
+        alpha_sym_abs=0.50,
+        seeds=1,
+        inner_seeds=1,
+        aux_by_song=aux_map,
+        return_inner_oof_l2=True,
+    )
+    for sv in val_bucket0:
+        for k1 in ("S_good", "E_good", "S_harm", "E_harm", "S_new_sev", "E_new_sev"):
+            assert (
+                float(np.max(np.abs(oof_ref[sv]["p_marg"][k1] - oof_val_pert[sv]["p_marg"][k1])))
+                == 0.0
+            ), f"1D leakage detected on {sv} {k1}!"
+        for k2 in ("sp_g", "sp_h", "sm_g", "sm_h"):
+            ref_a = oof_ref[sv]["ss_preds"][k2]
+            prt_a = oof_val_pert[sv]["ss_preds"][k2]
+            if len(ref_a) > 0:
+                assert float(np.max(np.abs(ref_a - prt_a))) == 0.0, (
+                    f"2D leakage detected on {sv} {k2}!"
+                )
+
+    # 2. Positive control: perturb `in_tr_bucket0` truth by +1.210s -> `val_bucket0` 1D & 2D MUST shift (> 0.0)!
+    recs_tr_pert = {k: copy.deepcopy(v) for k, v in recs_abs.items()}
+    for st in in_tr_bucket0:
+        recs_tr_pert[st]["T"] = recs_tr_pert[st]["T"] + 1.210
+    _, _, oof_tr_pert = fit_phase113_sym_abs_1d2d_heads(
+        recs_tr_pert,
+        recs_rel,
+        sym_map,
+        tr_songs,
+        artist_fn=artist_fn,
+        inner_oof_folds=3,
+        alpha_sym_abs=0.50,
+        seeds=1,
+        inner_seeds=1,
+        aux_by_song=aux_map,
+        return_inner_oof_l2=True,
+    )
+    pos_1d = max(
+        float(np.max(np.abs(oof_ref[sv]["p_marg"]["S_good"] - oof_tr_pert[sv]["p_marg"]["S_good"])))
+        for sv in val_bucket0
+    )
+    pos_2d_sp = max(
+        float(np.max(np.abs(oof_ref[sv]["ss_preds"]["sp_g"] - oof_tr_pert[sv]["ss_preds"]["sp_g"])))
+        for sv in val_bucket0
+    )
+    pos_2d_sm = max(
+        float(np.max(np.abs(oof_ref[sv]["ss_preds"]["sm_g"] - oof_tr_pert[sv]["ss_preds"]["sm_g"])))
+        for sv in val_bucket0
+    )
+    assert pos_1d > 0.0 and pos_2d_sp > 0.0 and pos_2d_sm > 0.0
+
+    # 3. `inner_fold_recs` branch check: perturbing outer `recs_abs` AND `in_fold_recs[other]` for
+    #    `val_bucket0` MUST NOT leak into `tr_oof_l2[val_bucket0]` (1D or 2D)!
+    in_recs_ref = [
+        (
+            {k: copy.deepcopy(v) for k, v in recs_abs.items()},
+            recs_rel,
+            sym_map,
+        )
+        for _ in range(len(in_folds))
+    ]
+    _, _, oof_in_ref = fit_phase113_sym_abs_1d2d_heads(
+        recs_abs,
+        recs_rel,
+        sym_map,
+        tr_songs,
+        artist_fn=artist_fn,
+        inner_oof_folds=3,
+        alpha_sym_abs=0.50,
+        seeds=1,
+        inner_seeds=1,
+        inner_fold_recs=in_recs_ref,
+        aux_by_song=aux_map,
+        return_inner_oof_l2=True,
+    )
+    recs_outer_pert = {k: copy.deepcopy(v) for k, v in recs_abs.items()}
+    for s_all in tr_songs:
+        recs_outer_pert[s_all]["T"] = recs_outer_pert[s_all]["T"] + 1.210
+    in_recs_pert = [
+        (
+            {k: copy.deepcopy(v) for k, v in r_a.items()},
+            r_r,
+            sy_m,
+        )
+        for r_a, r_r, sy_m in in_recs_ref
+    ]
+    for h_i in range(len(in_folds)):
+        for sv in val_bucket0:
+            in_recs_pert[h_i][0][sv]["T"] = in_recs_pert[h_i][0][sv]["T"] + 1.210
+    _, _, oof_in_pert = fit_phase113_sym_abs_1d2d_heads(
+        recs_outer_pert,
+        recs_rel,
+        sym_map,
+        tr_songs,
+        artist_fn=artist_fn,
+        inner_oof_folds=3,
+        alpha_sym_abs=0.50,
+        seeds=1,
+        inner_seeds=1,
+        inner_fold_recs=in_recs_pert,
+        aux_by_song=aux_map,
+        return_inner_oof_l2=True,
+    )
+    for sv in val_bucket0:
+        for k1 in ("S_good", "E_good", "S_harm", "E_harm", "S_new_sev", "E_new_sev"):
+            assert (
+                float(np.max(np.abs(oof_in_ref[sv]["p_marg"][k1] - oof_in_pert[sv]["p_marg"][k1])))
+                == 0.0
+            ), f"inner_fold_recs 1D leakage detected on {sv} {k1}!"
+        for k2 in ("sp_g", "sp_h", "sm_g", "sm_h"):
+            ref_a = oof_in_ref[sv]["ss_preds"][k2]
+            prt_a = oof_in_pert[sv]["ss_preds"][k2]
+            if len(ref_a) > 0:
+                assert float(np.max(np.abs(ref_a - prt_a))) == 0.0, (
+                    f"inner_fold_recs 2D leakage detected on {sv} {k2}!"
+                )
+
+
 def test_committed_phase113_ledger_and_readme_hermetic_parity() -> None:
     try:
         from run_phase113_symmetric_backbone_benchmark import (

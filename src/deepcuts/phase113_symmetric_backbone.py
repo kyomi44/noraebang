@@ -6,8 +6,10 @@ Phase 10.5, Phase 11.1 Pillar B, and Phase 11.2 (`AGENTS.md` §4):
 1. **Multi-Partner Base-Blind CTC DP Fix (`dpFix`, `+0` extra feature dims) & Opt-In `abandoned_sustain_post_log` (`+1` dim):**
    - Fixes Phase 11.2's single-partner `0.85s`-clamped CTC DP bug in `build_phase113_symmetric_features`
      on BOTH Start and End candidates using strictly base-blind, row-order-invariant multi-partner
-     `max(_word_ctc_dp)` across symmetric cluster medians (`med_sym`, `med_indep`, sorted cluster reps,
-     and closest duration-prior candidate, with `sym_dur_prior` capped at `2.00s` instead of `0.85s`).
+     `max(_word_ctc_dp)` with `sym_dur_prior` capped at `2.00s` instead of `0.85s`: End candidates
+     evaluate `[med_s_sym, med_s_indep, *sorted(sym_s_reps), closest_dur_prior(comp_s)]` while Start
+     candidates evaluate `[med_e_sym, med_e_indep, closest_dur_prior(comp_e)]` (deliberately omitting
+     outlier end cluster reps so gap-stuffed tails cannot distort Start DP).
    - Preserves exact `42` Start / `48` End raw dims (`66` / `74` full contrast dims) by default, with
      clean opt-in `+1` End feature `abandoned_sustain_post_log` (`enable_abandoned_sustain_feat=True`
      -> `49` raw / `77` full dims) for standalone `0+0` release protection.
@@ -1616,8 +1618,22 @@ def fit_phase113_sym_abs_1d2d_heads(
         return built
 
     a_sym = float(np.clip(alpha_sym_abs, 0.0, 1.0))
+    buckets: list[list[str]] = [list(val_b) for _in_tr, val_b in in_folds]
     ss_pair_oof: dict[str, dict[str, Any]] = {}
     pm_inner_val_oof: dict[str, dict[str, np.ndarray]] = {}
+    pair_1d_models: list[
+        tuple[
+            tuple[EndpointEnsembleHead, EndpointEnsembleHead],
+            tuple[
+                EndpointEnsembleHead,
+                EndpointEnsembleHead,
+                EndpointEnsembleHead,
+                EndpointEnsembleHead,
+            ]
+            | None,
+            tuple[EndpointEnsembleHead, EndpointEnsembleHead] | None,
+        ]
+    ] = []
 
     for hold_idx, (in_tr, val_b) in enumerate(in_folds):
         if inner_fold_recs is not None:
@@ -1637,6 +1653,7 @@ def fit_phase113_sym_abs_1d2d_heads(
             mh_sub, svh_sub = fit_phase101_marginal_and_severe_heads(
                 dict(ra_h), dict(rr_h), list(in_tr), seeds=inner_seeds
             )
+        pair_1d_models.append((sym_sub, mh_sub, svh_sub))
 
         for sv in val_b:
             if precomputed_inner_p101 is not None and sv in precomputed_inner_p101:
@@ -1715,30 +1732,153 @@ def fit_phase113_sym_abs_1d2d_heads(
     if not return_inner_oof_l2:
         return (full_sym_abs, full_sym_pair)
 
-    # Strict inner-OOF 2D predictions on train_songs for calibrating de-coupled M_pair
+    # Strict zero-leakage inner-OOF 2D cross-fitting matching Phase 10's 3-bucket `single_1d_h`
+    # pattern: for each held-out `val_b`, 1D & 2D heads are trained strictly on `other_idxs` / `in_tr`
+    # using `ra_h, rr_h, sy_h` — NEVER touching `val_b` targets or features!
     tr_oof_l2: dict[str, dict[str, Any]] = {}
-    for hold_idx, (in_tr, val_b) in enumerate(in_folds):
-        if inner_fold_recs is not None:
-            ra_h, _rr_h, _sy_h = inner_fold_recs[hold_idx]
-        else:
-            ra_h = recs_abs
-        sub_sp_h, sub_sm_h = fit_phase101_span_and_seam_heads(
-            ss_pair_oof, list(in_tr), seeds=inner_seeds
+    if len(buckets) >= 3:
+        shared_single_1d = (
+            [
+                (
+                    fit_phase113_sym_abs_heads(
+                        recs_abs,
+                        sym_by_song,
+                        b_i,
+                        enable_abandoned_sustain_feat=enable_abandoned_sustain_feat,
+                        seeds=inner_seeds,
+                    ),
+                    *fit_phase101_marginal_and_severe_heads(
+                        dict(recs_abs), dict(recs_rel), list(b_i), seeds=inner_seeds
+                    ),
+                )
+                for b_i in buckets
+            ]
+            if inner_fold_recs is None
+            else None
         )
-        for sv in val_b:
-            ss_val = _get_ss(sv, ra_h[sv], pm_inner_val_oof[sv])
-            tr_oof_l2[sv] = {
-                "p_marg": pm_inner_val_oof[sv],
-                "ss_meta": {
-                    "span_meta": ss_val["span_meta"],
-                    "span_slices": ss_val["span_slices"],
-                    "seam_meta": ss_val["seam_meta"],
-                    "seam_slices": ss_val["seam_slices"],
-                },
-                "ss_preds": predict_phase101_span_and_seam_probabilities(
-                    sub_sp_h, sub_sm_h, ss_val
-                ),
+        for hold_idx, (in_tr, val_b) in enumerate(in_folds):
+            if inner_fold_recs is not None:
+                ra_h, rr_h, sy_h = inner_fold_recs[hold_idx]
+            else:
+                ra_h, rr_h, sy_h = recs_abs, recs_rel, sym_by_song
+            other_idxs = [j for j in range(len(buckets)) if j != hold_idx]
+            single_1d_h = (
+                {j: shared_single_1d[j] for j in other_idxs}
+                if shared_single_1d is not None
+                else {
+                    j: (
+                        fit_phase113_sym_abs_heads(
+                            ra_h,
+                            sy_h,
+                            buckets[j],
+                            enable_abandoned_sustain_feat=enable_abandoned_sustain_feat,
+                            seeds=inner_seeds,
+                        ),
+                        *fit_phase101_marginal_and_severe_heads(
+                            dict(ra_h), dict(rr_h), list(buckets[j]), seeds=inner_seeds
+                        ),
+                    )
+                    for j in other_idxs
+                }
+            )
+            ss_sub: dict[str, dict[str, Any]] = {}
+            for j_idx in other_idxs:
+                src_idxs = [k_idx for k_idx in other_idxs if k_idx != j_idx]
+                for s in buckets[j_idx]:
+                    if len(src_idxs) == 1:
+                        sym_s, mh_s, svh_s = single_1d_h[src_idxs[0]]
+                        pm_sub = predict_phase113_sym_abs_marginal_probabilities(
+                            sym_s,
+                            mh_s,
+                            svh_s,
+                            ra_h[s],
+                            rr_h[s],
+                            sy_h[s],
+                            alpha_sym_abs=a_sym,
+                            enable_abandoned_sustain_feat=enable_abandoned_sustain_feat,
+                        )
+                    else:
+                        pm_list = [
+                            predict_phase113_sym_abs_marginal_probabilities(
+                                single_1d_h[k_i][0],
+                                single_1d_h[k_i][1],
+                                single_1d_h[k_i][2],
+                                ra_h[s],
+                                rr_h[s],
+                                sy_h[s],
+                                alpha_sym_abs=a_sym,
+                                enable_abandoned_sustain_feat=enable_abandoned_sustain_feat,
+                            )
+                            for k_i in src_idxs
+                        ]
+                        pm_sub = {
+                            k_p: np.mean([d[k_p] for d in pm_list], axis=0).astype(np.float32)
+                            for k_p in pm_list[0]
+                        }
+                    ss_sub[s] = _get_ss(s, ra_h[s], pm_sub)
+            sub_sp_h, sub_sm_h = fit_phase101_span_and_seam_heads(
+                ss_sub, list(in_tr), seeds=inner_seeds
+            )
+            for sv in val_b:
+                ss_val = _get_ss(sv, ra_h[sv], pm_inner_val_oof[sv])
+                tr_oof_l2[sv] = {
+                    "p_marg": pm_inner_val_oof[sv],
+                    "ss_meta": {
+                        "span_meta": ss_val["span_meta"],
+                        "span_slices": ss_val["span_slices"],
+                        "seam_meta": ss_val["seam_meta"],
+                        "seam_slices": ss_val["seam_slices"],
+                    },
+                    "ss_preds": predict_phase101_span_and_seam_probabilities(
+                        sub_sp_h, sub_sm_h, ss_val
+                    ),
+                }
+    else:
+        # 2-bucket unit-test fallback: fit 2D head strictly on `in_tr` (zero `val_b` exposure!)
+        for hold_idx, (in_tr, val_b) in enumerate(in_folds):
+            if inner_fold_recs is not None:
+                ra_h, rr_h, sy_h = inner_fold_recs[hold_idx]
+            else:
+                ra_h, rr_h, sy_h = recs_abs, recs_rel, sym_by_song
+            sym_tr, mh_tr, svh_tr = pair_1d_models[hold_idx]
+            if mh_tr is None or svh_tr is None:
+                mh_tr, svh_tr = fit_phase101_marginal_and_severe_heads(
+                    dict(ra_h), dict(rr_h), list(in_tr), seeds=inner_seeds
+                )
+            ss_sub2 = {
+                s: _get_ss(
+                    s,
+                    ra_h[s],
+                    predict_phase113_sym_abs_marginal_probabilities(
+                        sym_tr,
+                        mh_tr,
+                        svh_tr,
+                        ra_h[s],
+                        rr_h[s],
+                        sy_h[s],
+                        alpha_sym_abs=a_sym,
+                        enable_abandoned_sustain_feat=enable_abandoned_sustain_feat,
+                    ),
+                )
+                for s in in_tr
             }
+            sub_sp_h, sub_sm_h = fit_phase101_span_and_seam_heads(
+                ss_sub2, list(in_tr), seeds=inner_seeds
+            )
+            for sv in val_b:
+                ss_val = _get_ss(sv, ra_h[sv], pm_inner_val_oof[sv])
+                tr_oof_l2[sv] = {
+                    "p_marg": pm_inner_val_oof[sv],
+                    "ss_meta": {
+                        "span_meta": ss_val["span_meta"],
+                        "span_slices": ss_val["span_slices"],
+                        "seam_meta": ss_val["seam_meta"],
+                        "seam_slices": ss_val["seam_slices"],
+                    },
+                    "ss_preds": predict_phase101_span_and_seam_probabilities(
+                        sub_sp_h, sub_sm_h, ss_val
+                    ),
+                }
     return (full_sym_abs, full_sym_pair, tr_oof_l2)
 
 

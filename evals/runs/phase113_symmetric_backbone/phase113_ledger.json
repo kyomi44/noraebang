@@ -1,15 +1,55 @@
 {
   "schema_version": 1,
   "phase": "phase11_3_symmetric_backbone",
-  "phase113_code_sha256": "6d2207be4bdeea385f01c06ef0b4ec0dcb6171e2d93c962255f41a1dd2e326aa",
-  "phase113_transitive_code_sha256": "4a43725e8c27b248e039693b91a1b7fd22ef5f616b57964faee21935f0cdc010",
-  "promoted_arm": "p113_dpfix_nested_int_pb",
+  "phase113_code_sha256": "4c6e3db66fcddea17e4b0f664afed86dddc2d779f8bdc57ead1f6955311f0428",
+  "phase113_transitive_code_sha256": "0ba7fb4d358c8da9b787a7fcf888287d147a3c52c558f5ec0a7ba5666f22d1c0",
+  "promoted_arm": "p113_dpfix_pb",
   "promotion_status": "retrospective_8of8_passed_subtraction_gate_survivor",
+  "promotion_governance_note": {
+    "promoted_arm": "p113_dpfix_pb",
+    "deployed_default_config_equivalent_to_dpfix_pb": true,
+    "all_int17_selected_ops": {
+      "no_int": "ABSTAIN",
+      "int": "ABSTAIN"
+    },
+    "all_int17_grid_summary": {
+      "no_int": {
+        "ABSTAIN": "cw=591, sev=0, lb=23 (lb_exc=0)",
+        "SE_w20": "cw=589, sev=0, lb=24 (lb_exc=1)",
+        "SE_w35": "cw=587, sev=0, lb=26 (lb_exc=3)",
+        "SE_w50": "cw=586, sev=2, lb=26 (lb_exc=3)"
+      },
+      "int": {
+        "ABSTAIN": "cw=591, sev=0, lb=23 (lb_exc=0)",
+        "SE_w20": "cw=589, sev=2, lb=25 (lb_exc=2)",
+        "SE_w35": "cw=589, sev=2, lb=26 (lb_exc=3)",
+        "SE_w50": "cw=584, sev=2, lb=27 (lb_exc=4)"
+      }
+    },
+    "active_outer_folds_by_nested_arm": {
+      "no_int": {
+        "dean blunt & elias rønnenfelt": "SE_w20",
+        "faye wong": "SE_w35",
+        "lcd soundsystem": "SE_w20"
+      },
+      "int": {
+        "alvvays": "SE_w20"
+      }
+    },
+    "outer_delta_vs_dpfix_pb": {
+      "int17_total_delta": 0,
+      "jam20_total_delta": 0,
+      "all37_total_delta": 0,
+      "int17_changed_songs": {},
+      "jam20_changed_songs": {}
+    },
+    "explanation": "Under strict zero-leakage inner-OOF 2D cross-fitting (`tr_oof_l2`), neither nested `M_pair` arm strictly beat `p113_dpfix_pb` on both `Int-17` and `All-37` with `8/8` gate clearance (`all_int17` selected `no_int=ABSTAIN`, `int=ABSTAIN`; active outer folds `no_int={'dean blunt & elias rønnenfelt': 'SE_w20', 'faye wong': 'SE_w35', 'lcd soundsystem': 'SE_w20'}`, `int={'alvvays': 'SE_w20'}`). Step 2 of the pre-registered Priority Ladder therefore promoted zero-new-hyperparam `p113_dpfix_pb` (`L2_v1_dpFix_a50 + Phase 11.1 Pillar B`), cleanly subtracting `M_pair`."
+  },
   "subtraction_gate_verdict": {
     "lever2_dpfix_1d2d": "PROMOTED",
     "abandoned_sustain_feat": "SUBTRACTED_OPT_IN_ABLATION",
     "decoupled_mpair_no_int": "SUBTRACTED_OPT_IN_ABLATION",
-    "decoupled_mpair_int": "PROMOTED_NESTED_ABSTAINED_ON_ALL17",
+    "decoupled_mpair_int": "SUBTRACTED_OPT_IN_ABLATION",
     "phase111_pillar_b_composition": "PROMOTED"
   },
   "subtraction_gate_by_arm": {
@@ -206,45 +246,45 @@
     "all_int17_dpfix_mpair_no_int_op": "ABSTAIN",
     "all_int17_dpfix_mpair_no_int_diag": {
       "ABSTAIN": {
-        "inner_oof_corr_words": 597,
+        "inner_oof_corr_words": 591,
         "inner_oof_sev_total": 0,
-        "inner_oof_lines_broken_vs_621a": 26,
-        "inner_oof_lb_l2_baseline": 26,
+        "inner_oof_lines_broken_vs_621a": 23,
+        "inner_oof_lb_l2_baseline": 23,
         "inner_oof_lb_excess": 0
       },
       "SE_w20": {
-        "inner_oof_corr_words": 594,
+        "inner_oof_corr_words": 589,
         "inner_oof_sev_total": 0,
-        "inner_oof_lines_broken_vs_621a": 27,
-        "inner_oof_lb_l2_baseline": 26,
+        "inner_oof_lines_broken_vs_621a": 24,
+        "inner_oof_lb_l2_baseline": 23,
         "inner_oof_lb_excess": 1
       },
       "SE_w35": {
-        "inner_oof_corr_words": 593,
+        "inner_oof_corr_words": 587,
         "inner_oof_sev_total": 0,
-        "inner_oof_lines_broken_vs_621a": 28,
-        "inner_oof_lb_l2_baseline": 26,
-        "inner_oof_lb_excess": 2
+        "inner_oof_lines_broken_vs_621a": 26,
+        "inner_oof_lb_l2_baseline": 23,
+        "inner_oof_lb_excess": 3
       },
       "SE_w50": {
-        "inner_oof_corr_words": 593,
-        "inner_oof_sev_total": 0,
-        "inner_oof_lines_broken_vs_621a": 28,
-        "inner_oof_lb_l2_baseline": 26,
-        "inner_oof_lb_excess": 2
+        "inner_oof_corr_words": 586,
+        "inner_oof_sev_total": 2,
+        "inner_oof_lines_broken_vs_621a": 26,
+        "inner_oof_lb_l2_baseline": 23,
+        "inner_oof_lb_excess": 3
       }
     },
     "selected_dpfix_mpair_no_int_by_fold": {
       "alvvays": "ABSTAIN",
-      "belle & sebastian": "SE_w35",
+      "belle & sebastian": "ABSTAIN",
       "black country, new road": "ABSTAIN",
       "cameron winter": "ABSTAIN",
-      "dean blunt & elias rønnenfelt": "ABSTAIN",
-      "ear": "SE_w20",
+      "dean blunt & elias rønnenfelt": "SE_w20",
+      "ear": "ABSTAIN",
       "faye wong": "SE_w35",
       "fine": "ABSTAIN",
       "james k": "ABSTAIN",
-      "lcd soundsystem": "ABSTAIN",
+      "lcd soundsystem": "SE_w20",
       "lucy (cooper b. handy)": "ABSTAIN",
       "standing on the corner": "ABSTAIN",
       "sweet trip": "ABSTAIN"
@@ -252,45 +292,45 @@
     "all_int17_dpfix_mpair_int_op": "ABSTAIN",
     "all_int17_dpfix_mpair_int_diag": {
       "ABSTAIN": {
-        "inner_oof_corr_words": 597,
+        "inner_oof_corr_words": 591,
         "inner_oof_sev_total": 0,
-        "inner_oof_lines_broken_vs_621a": 26,
-        "inner_oof_lb_l2_baseline": 26,
+        "inner_oof_lines_broken_vs_621a": 23,
+        "inner_oof_lb_l2_baseline": 23,
         "inner_oof_lb_excess": 0
       },
       "SE_w20": {
-        "inner_oof_corr_words": 594,
+        "inner_oof_corr_words": 589,
         "inner_oof_sev_total": 2,
-        "inner_oof_lines_broken_vs_621a": 27,
-        "inner_oof_lb_l2_baseline": 26,
-        "inner_oof_lb_excess": 1
+        "inner_oof_lines_broken_vs_621a": 25,
+        "inner_oof_lb_l2_baseline": 23,
+        "inner_oof_lb_excess": 2
       },
       "SE_w35": {
-        "inner_oof_corr_words": 594,
+        "inner_oof_corr_words": 589,
         "inner_oof_sev_total": 2,
-        "inner_oof_lines_broken_vs_621a": 29,
-        "inner_oof_lb_l2_baseline": 26,
+        "inner_oof_lines_broken_vs_621a": 26,
+        "inner_oof_lb_l2_baseline": 23,
         "inner_oof_lb_excess": 3
       },
       "SE_w50": {
-        "inner_oof_corr_words": 591,
+        "inner_oof_corr_words": 584,
         "inner_oof_sev_total": 2,
-        "inner_oof_lines_broken_vs_621a": 29,
-        "inner_oof_lb_l2_baseline": 26,
-        "inner_oof_lb_excess": 3
+        "inner_oof_lines_broken_vs_621a": 27,
+        "inner_oof_lb_l2_baseline": 23,
+        "inner_oof_lb_excess": 4
       }
     },
     "selected_dpfix_mpair_int_by_fold": {
-      "alvvays": "ABSTAIN",
-      "belle & sebastian": "SE_w20",
-      "black country, new road": "SE_w35",
+      "alvvays": "SE_w20",
+      "belle & sebastian": "ABSTAIN",
+      "black country, new road": "ABSTAIN",
       "cameron winter": "ABSTAIN",
       "dean blunt & elias rønnenfelt": "ABSTAIN",
       "ear": "ABSTAIN",
-      "faye wong": "SE_w20",
+      "faye wong": "ABSTAIN",
       "fine": "ABSTAIN",
-      "james k": "SE_w50",
-      "lcd soundsystem": "SE_w20",
+      "james k": "ABSTAIN",
+      "lcd soundsystem": "ABSTAIN",
       "lucy (cooper b. handy)": "ABSTAIN",
       "standing on the corner": "ABSTAIN",
       "sweet trip": "ABSTAIN"
@@ -1694,9 +1734,9 @@
     },
     "p113_dpfix_nested_noint_standalone": {
       "label": "p113_dpfix_nested_noint_standalone",
-      "int17_corr_words": 559,
-      "int17_pure_timing_words": 343,
-      "int17_delta_vs_p105": -10,
+      "int17_corr_words": 561,
+      "int17_pure_timing_words": 345,
+      "int17_delta_vs_p105": -8,
       "int17_new_sev_vs_621a": [
         0,
         0
@@ -1718,8 +1758,8 @@
         4
       ],
       "int17_songs_wtl_vs_p105": [
-        7,
-        8,
+        5,
+        10,
         2
       ],
       "int17_max_song_reg_vs_p0": 2,
@@ -1748,16 +1788,16 @@
         2
       ],
       "jam20_max_song_reg_vs_p105": 3,
-      "all37_corr_words": 1454,
-      "all37_delta_vs_p105": -30,
-      "all37_delta_vs_p112_pb": -7,
+      "all37_corr_words": 1456,
+      "all37_delta_vs_p105": -28,
+      "all37_delta_vs_p112_pb": -5,
       "all37_new_sev_vs_p105": [
         0,
         1
       ],
       "all37_songs_wtl_vs_p105": [
-        18,
-        15,
+        16,
+        17,
         4
       ],
       "north_star_song_dist_int17": {
@@ -1857,8 +1897,8 @@
           18
         ],
         "LCD Soundsystem - Christmas Will Break Your Heart": [
-          11,
-          11
+          12,
+          12
         ],
         "LUCY (Cooper B. Handy) - Radiation": [
           11,
@@ -1881,8 +1921,8 @@
           9
         ],
         "ear - The Most Dear and The Future": [
-          7,
-          7
+          8,
+          8
         ],
         "james K - Play": [
           84,
@@ -1895,9 +1935,7 @@
         "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": -2,
         "Faye Wong - Eyes On Me": -3,
         "Fine - Losing Tennessee": 1,
-        "LCD Soundsystem - Christmas Will Break Your Heart": -1,
         "Sweet Trip - Dsco": -3,
-        "ear - The Most Dear and The Future": -1,
         "james K - Play": -1
       },
       "per_song_jam20": {
@@ -1940,9 +1978,9 @@
     },
     "p113_dpfix_nested_int_standalone": {
       "label": "p113_dpfix_nested_int_standalone",
-      "int17_corr_words": 558,
-      "int17_pure_timing_words": 342,
-      "int17_delta_vs_p105": -11,
+      "int17_corr_words": 559,
+      "int17_pure_timing_words": 343,
+      "int17_delta_vs_p105": -10,
       "int17_new_sev_vs_621a": [
         0,
         0
@@ -1964,8 +2002,8 @@
         4
       ],
       "int17_songs_wtl_vs_p105": [
-        5,
-        10,
+        6,
+        9,
         2
       ],
       "int17_max_song_reg_vs_p0": 2,
@@ -1994,16 +2032,16 @@
         2
       ],
       "jam20_max_song_reg_vs_p105": 3,
-      "all37_corr_words": 1453,
-      "all37_delta_vs_p105": -31,
-      "all37_delta_vs_p112_pb": -8,
+      "all37_corr_words": 1454,
+      "all37_delta_vs_p105": -30,
+      "all37_delta_vs_p112_pb": -7,
       "all37_new_sev_vs_p105": [
         0,
         1
       ],
       "all37_songs_wtl_vs_p105": [
-        16,
         17,
+        16,
         4
       ],
       "north_star_song_dist_int17": {
@@ -2031,8 +2069,8 @@
         "bucket_11_plus": 32
       },
       "nostem_audit": {
-        "int17_corr_words": 552,
-        "int17_pure_timing_words": 336,
+        "int17_corr_words": 553,
+        "int17_pure_timing_words": 337,
         "int17_new_sev_vs_621a": [
           0,
           0
@@ -2062,7 +2100,7 @@
           0,
           1
         ],
-        "all37_corr_words": 1439
+        "all37_corr_words": 1440
       },
       "non_enlarging_ok_37": true,
       "per_song_int17": {
@@ -2103,8 +2141,8 @@
           18
         ],
         "LCD Soundsystem - Christmas Will Break Your Heart": [
-          12,
-          12
+          11,
+          11
         ],
         "LUCY (Cooper B. Handy) - Radiation": [
           11,
@@ -2131,8 +2169,8 @@
           8
         ],
         "james K - Play": [
-          82,
-          79
+          84,
+          81
         ]
       },
       "per_song_int17_delta_vs_p105": {
@@ -2141,8 +2179,9 @@
         "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": -2,
         "Faye Wong - Eyes On Me": -4,
         "Fine - Losing Tennessee": 1,
+        "LCD Soundsystem - Christmas Will Break Your Heart": -1,
         "Sweet Trip - Dsco": -3,
-        "james K - Play": -3
+        "james K - Play": -1
       },
       "per_song_jam20": {
         "Avercage - Embers": 84,
@@ -2672,6 +2711,252 @@
     },
     "p113_dpfix_nested_noint_pb": {
       "label": "p113_dpfix_nested_noint_pb (+ Nested ni + PB)",
+      "int17_corr_words": 558,
+      "int17_pure_timing_words": 342,
+      "int17_delta_vs_p105": -11,
+      "int17_new_sev_vs_621a": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_622": [
+        0,
+        0
+      ],
+      "int17_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "int17_lines_fixed_broken_vs_621a": [
+        38,
+        24
+      ],
+      "int17_lines_fixed_broken_vs_p105": [
+        8,
+        4
+      ],
+      "int17_songs_wtl_vs_p105": [
+        7,
+        8,
+        2
+      ],
+      "int17_max_song_reg_vs_p0": 2,
+      "int17_max_song_reg_vs_p105": 1,
+      "jam20_corr_words": 892,
+      "jam20_delta_vs_p105": -23,
+      "jam20_new_sev_vs_621a": [
+        0,
+        1
+      ],
+      "jam20_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "jam20_lines_fixed_broken_vs_621a": [
+        104,
+        3
+      ],
+      "jam20_lines_fixed_broken_vs_p105": [
+        12,
+        8
+      ],
+      "jam20_songs_wtl_vs_p105": [
+        11,
+        7,
+        2
+      ],
+      "jam20_max_song_reg_vs_p105": 3,
+      "all37_corr_words": 1450,
+      "all37_delta_vs_p105": -34,
+      "all37_delta_vs_p112_pb": -11,
+      "all37_new_sev_vs_p105": [
+        0,
+        0
+      ],
+      "all37_songs_wtl_vs_p105": [
+        18,
+        15,
+        4
+      ],
+      "north_star_song_dist_int17": {
+        "zero_corr": 0,
+        "matched_zero": 1,
+        "le_2": 0,
+        "le_5": 0,
+        "bucket_6_10": 3,
+        "bucket_11_plus": 14
+      },
+      "north_star_song_dist_jam20": {
+        "zero_corr": 0,
+        "matched_zero": 0,
+        "le_2": 0,
+        "le_5": 0,
+        "bucket_6_10": 3,
+        "bucket_11_plus": 17
+      },
+      "north_star_song_dist_all37": {
+        "zero_corr": 0,
+        "matched_zero": 1,
+        "le_2": 0,
+        "le_5": 0,
+        "bucket_6_10": 6,
+        "bucket_11_plus": 31
+      },
+      "nostem_audit": {
+        "int17_corr_words": 549,
+        "int17_pure_timing_words": 333,
+        "int17_new_sev_vs_621a": [
+          0,
+          0
+        ],
+        "int17_new_sev_vs_622": [
+          0,
+          0
+        ],
+        "int17_new_sev_vs_p105": [
+          0,
+          0
+        ],
+        "int17_new_sev_vs_p105_nostem": [
+          0,
+          0
+        ],
+        "jam20_corr_words": 886,
+        "jam20_new_sev_vs_621a": [
+          0,
+          1
+        ],
+        "jam20_new_sev_vs_p105": [
+          0,
+          0
+        ],
+        "jam20_new_sev_vs_p105_nostem": [
+          0,
+          1
+        ],
+        "all37_corr_words": 1435
+      },
+      "non_enlarging_ok_37": true,
+      "per_song_int17": {
+        "Alvvays - Lottery Noises": [
+          163,
+          0
+        ],
+        "Belle & Sebastian - Sleep the Clock Around": [
+          27,
+          4
+        ],
+        "Black Country, New Road - Salem Sisters": [
+          45,
+          34
+        ],
+        "Cameron Winter - Drinking Age": [
+          24,
+          24
+        ],
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
+          27,
+          27
+        ],
+        "Cameron Winter - The Rolling Stones": [
+          19,
+          19
+        ],
+        "Dean Blunt & Elias Rønnenfelt - 1": [
+          17,
+          17
+        ],
+        "Faye Wong - Eyes On Me": [
+          24,
+          24
+        ],
+        "Fine - Losing Tennessee": [
+          18,
+          18
+        ],
+        "LCD Soundsystem - Christmas Will Break Your Heart": [
+          11,
+          11
+        ],
+        "LUCY (Cooper B. Handy) - Radiation": [
+          10,
+          10
+        ],
+        "Standing on the Corner - Girl": [
+          19,
+          12
+        ],
+        "Sweet Trip - Dsco": [
+          25,
+          25
+        ],
+        "Sweet Trip - Milk (2021 Remaster)": [
+          28,
+          19
+        ],
+        "ear - Real Life": [
+          9,
+          9
+        ],
+        "ear - The Most Dear and The Future": [
+          8,
+          8
+        ],
+        "james K - Play": [
+          84,
+          81
+        ]
+      },
+      "per_song_int17_delta_vs_p105": {
+        "Belle & Sebastian - Sleep the Clock Around": 1,
+        "Black Country, New Road - Salem Sisters": -1,
+        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": -2,
+        "Faye Wong - Eyes On Me": -3,
+        "Fine - Losing Tennessee": 1,
+        "LCD Soundsystem - Christmas Will Break Your Heart": -1,
+        "LUCY (Cooper B. Handy) - Radiation": -1,
+        "Sweet Trip - Dsco": -4,
+        "james K - Play": -1
+      },
+      "per_song_jam20": {
+        "Avercage - Embers": 84,
+        "Colour Out - Falling Star": 63,
+        "Cortez - Feel (Stripped)": 38,
+        "Explosive ear candy - Like The Sun": 9,
+        "HILA - Give Me The Same": 103,
+        "Jason Miller - Crowdpleaser": 9,
+        "KINEMATIC - Peyote": 14,
+        "LUNABLIND - Vision": 20,
+        "Lower Loveday - Is It Right?": 17,
+        "Moon I mean - Wrong Concept": 78,
+        "Pure Mids - The Leader": 46,
+        "Quentin Hannappe - Keep On": 6,
+        "Ridgway - Fire Inside": 98,
+        "Rxbyn - Bad Side": 76,
+        "Slingshot miracle - Whistler": 27,
+        "Songwriterz - Back In Time": 58,
+        "The RINN - Voices": 46,
+        "The.Madpix.Project - One Way Street": 17,
+        "Tom Orlando - The One (feat Tina G)": 52,
+        "Wordsmith - The statement": 31
+      },
+      "per_song_jam20_delta_vs_p105": {
+        "Avercage - Embers": -1,
+        "Cortez - Feel (Stripped)": -3,
+        "Explosive ear candy - Like The Sun": -1,
+        "HILA - Give Me The Same": 1,
+        "LUNABLIND - Vision": -2,
+        "Lower Loveday - Is It Right?": -1,
+        "Moon I mean - Wrong Concept": -8,
+        "Pure Mids - The Leader": -1,
+        "Quentin Hannappe - Keep On": -1,
+        "Ridgway - Fire Inside": -2,
+        "Rxbyn - Bad Side": -1,
+        "The RINN - Voices": 3,
+        "Tom Orlando - The One (feat Tina G)": -6
+      }
+    },
+    "p113_dpfix_nested_int_pb": {
+      "label": "p113_dpfix_nested_int_pb (+ Nested int + PB)",
       "int17_corr_words": 556,
       "int17_pure_timing_words": 340,
       "int17_delta_vs_p105": -13,
@@ -2696,8 +2981,8 @@
         4
       ],
       "int17_songs_wtl_vs_p105": [
-        8,
         7,
+        8,
         2
       ],
       "int17_max_song_reg_vs_p0": 2,
@@ -2734,8 +3019,8 @@
         0
       ],
       "all37_songs_wtl_vs_p105": [
-        19,
-        14,
+        18,
+        15,
         4
       ],
       "north_star_song_dist_int17": {
@@ -2827,253 +3112,6 @@
           17
         ],
         "Faye Wong - Eyes On Me": [
-          24,
-          24
-        ],
-        "Fine - Losing Tennessee": [
-          18,
-          18
-        ],
-        "LCD Soundsystem - Christmas Will Break Your Heart": [
-          10,
-          10
-        ],
-        "LUCY (Cooper B. Handy) - Radiation": [
-          10,
-          10
-        ],
-        "Standing on the Corner - Girl": [
-          19,
-          12
-        ],
-        "Sweet Trip - Dsco": [
-          25,
-          25
-        ],
-        "Sweet Trip - Milk (2021 Remaster)": [
-          28,
-          19
-        ],
-        "ear - Real Life": [
-          9,
-          9
-        ],
-        "ear - The Most Dear and The Future": [
-          7,
-          7
-        ],
-        "james K - Play": [
-          84,
-          81
-        ]
-      },
-      "per_song_int17_delta_vs_p105": {
-        "Belle & Sebastian - Sleep the Clock Around": 1,
-        "Black Country, New Road - Salem Sisters": -1,
-        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": -2,
-        "Faye Wong - Eyes On Me": -3,
-        "Fine - Losing Tennessee": 1,
-        "LCD Soundsystem - Christmas Will Break Your Heart": -2,
-        "LUCY (Cooper B. Handy) - Radiation": -1,
-        "Sweet Trip - Dsco": -4,
-        "ear - The Most Dear and The Future": -1,
-        "james K - Play": -1
-      },
-      "per_song_jam20": {
-        "Avercage - Embers": 84,
-        "Colour Out - Falling Star": 63,
-        "Cortez - Feel (Stripped)": 38,
-        "Explosive ear candy - Like The Sun": 9,
-        "HILA - Give Me The Same": 103,
-        "Jason Miller - Crowdpleaser": 9,
-        "KINEMATIC - Peyote": 14,
-        "LUNABLIND - Vision": 20,
-        "Lower Loveday - Is It Right?": 17,
-        "Moon I mean - Wrong Concept": 78,
-        "Pure Mids - The Leader": 46,
-        "Quentin Hannappe - Keep On": 6,
-        "Ridgway - Fire Inside": 98,
-        "Rxbyn - Bad Side": 76,
-        "Slingshot miracle - Whistler": 27,
-        "Songwriterz - Back In Time": 58,
-        "The RINN - Voices": 46,
-        "The.Madpix.Project - One Way Street": 17,
-        "Tom Orlando - The One (feat Tina G)": 52,
-        "Wordsmith - The statement": 31
-      },
-      "per_song_jam20_delta_vs_p105": {
-        "Avercage - Embers": -1,
-        "Cortez - Feel (Stripped)": -3,
-        "Explosive ear candy - Like The Sun": -1,
-        "HILA - Give Me The Same": 1,
-        "LUNABLIND - Vision": -2,
-        "Lower Loveday - Is It Right?": -1,
-        "Moon I mean - Wrong Concept": -8,
-        "Pure Mids - The Leader": -1,
-        "Quentin Hannappe - Keep On": -1,
-        "Ridgway - Fire Inside": -2,
-        "Rxbyn - Bad Side": -1,
-        "The RINN - Voices": 3,
-        "Tom Orlando - The One (feat Tina G)": -6
-      }
-    },
-    "p113_dpfix_nested_int_pb": {
-      "label": "p113_dpfix_nested_int_pb (+ Nested int + PB)",
-      "int17_corr_words": 555,
-      "int17_pure_timing_words": 339,
-      "int17_delta_vs_p105": -14,
-      "int17_new_sev_vs_621a": [
-        0,
-        0
-      ],
-      "int17_new_sev_vs_622": [
-        0,
-        0
-      ],
-      "int17_new_sev_vs_p105": [
-        0,
-        0
-      ],
-      "int17_lines_fixed_broken_vs_621a": [
-        38,
-        24
-      ],
-      "int17_lines_fixed_broken_vs_p105": [
-        8,
-        4
-      ],
-      "int17_songs_wtl_vs_p105": [
-        7,
-        8,
-        2
-      ],
-      "int17_max_song_reg_vs_p0": 2,
-      "int17_max_song_reg_vs_p105": 1,
-      "jam20_corr_words": 892,
-      "jam20_delta_vs_p105": -23,
-      "jam20_new_sev_vs_621a": [
-        0,
-        1
-      ],
-      "jam20_new_sev_vs_p105": [
-        0,
-        0
-      ],
-      "jam20_lines_fixed_broken_vs_621a": [
-        104,
-        3
-      ],
-      "jam20_lines_fixed_broken_vs_p105": [
-        12,
-        8
-      ],
-      "jam20_songs_wtl_vs_p105": [
-        11,
-        7,
-        2
-      ],
-      "jam20_max_song_reg_vs_p105": 3,
-      "all37_corr_words": 1447,
-      "all37_delta_vs_p105": -37,
-      "all37_delta_vs_p112_pb": -14,
-      "all37_new_sev_vs_p105": [
-        0,
-        0
-      ],
-      "all37_songs_wtl_vs_p105": [
-        18,
-        15,
-        4
-      ],
-      "north_star_song_dist_int17": {
-        "zero_corr": 0,
-        "matched_zero": 1,
-        "le_2": 0,
-        "le_5": 0,
-        "bucket_6_10": 3,
-        "bucket_11_plus": 14
-      },
-      "north_star_song_dist_jam20": {
-        "zero_corr": 0,
-        "matched_zero": 0,
-        "le_2": 0,
-        "le_5": 0,
-        "bucket_6_10": 3,
-        "bucket_11_plus": 17
-      },
-      "north_star_song_dist_all37": {
-        "zero_corr": 0,
-        "matched_zero": 1,
-        "le_2": 0,
-        "le_5": 0,
-        "bucket_6_10": 6,
-        "bucket_11_plus": 31
-      },
-      "nostem_audit": {
-        "int17_corr_words": 548,
-        "int17_pure_timing_words": 332,
-        "int17_new_sev_vs_621a": [
-          0,
-          0
-        ],
-        "int17_new_sev_vs_622": [
-          0,
-          0
-        ],
-        "int17_new_sev_vs_p105": [
-          0,
-          0
-        ],
-        "int17_new_sev_vs_p105_nostem": [
-          0,
-          0
-        ],
-        "jam20_corr_words": 886,
-        "jam20_new_sev_vs_621a": [
-          0,
-          1
-        ],
-        "jam20_new_sev_vs_p105": [
-          0,
-          0
-        ],
-        "jam20_new_sev_vs_p105_nostem": [
-          0,
-          1
-        ],
-        "all37_corr_words": 1434
-      },
-      "non_enlarging_ok_37": true,
-      "per_song_int17": {
-        "Alvvays - Lottery Noises": [
-          163,
-          0
-        ],
-        "Belle & Sebastian - Sleep the Clock Around": [
-          27,
-          4
-        ],
-        "Black Country, New Road - Salem Sisters": [
-          45,
-          34
-        ],
-        "Cameron Winter - Drinking Age": [
-          24,
-          24
-        ],
-        "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": [
-          27,
-          27
-        ],
-        "Cameron Winter - The Rolling Stones": [
-          19,
-          19
-        ],
-        "Dean Blunt & Elias Rønnenfelt - 1": [
-          17,
-          17
-        ],
-        "Faye Wong - Eyes On Me": [
           23,
           23
         ],
@@ -3082,8 +3120,8 @@
           18
         ],
         "LCD Soundsystem - Christmas Will Break Your Heart": [
-          11,
-          11
+          10,
+          10
         ],
         "LUCY (Cooper B. Handy) - Radiation": [
           10,
@@ -3110,8 +3148,8 @@
           8
         ],
         "james K - Play": [
-          82,
-          79
+          84,
+          81
         ]
       },
       "per_song_int17_delta_vs_p105": {
@@ -3120,10 +3158,10 @@
         "Cameron Winter - If You Turn Back Now (Live at Carnegie Hall)": -2,
         "Faye Wong - Eyes On Me": -4,
         "Fine - Losing Tennessee": 1,
-        "LCD Soundsystem - Christmas Will Break Your Heart": -1,
+        "LCD Soundsystem - Christmas Will Break Your Heart": -2,
         "LUCY (Cooper B. Handy) - Radiation": -1,
         "Sweet Trip - Dsco": -4,
-        "james K - Play": -3
+        "james K - Play": -1
       },
       "per_song_jam20": {
         "Avercage - Embers": 84,
@@ -3659,7 +3697,7 @@
   "certificates": {
     "cert1_stale_floor_plus_minus_12db_float32_gain_invariance": {
       "songs_tested": 37,
-      "arm_tested": "p113_dpfix_nested_int_pb",
+      "arm_tested": "p113_dpfix_pb",
       "stale_floor_shifts_db": [
         -12.0,
         -7.35,
@@ -3680,7 +3718,7 @@
     },
     "cert2_editorial_punctuation_parens_role_route_singer_invariance": {
       "songs_tested": 37,
-      "arm_tested": "p113_dpfix_nested_int_pb",
+      "arm_tested": "p113_dpfix_pb",
       "symmetric_and_asymmetric_tested": true,
       "max_decoded_timestamp_diff_s": 0.0,
       "passed": true
@@ -3695,7 +3733,7 @@
     },
     "cert4_synthetic_nostem_stress_audit_all37": {
       "songs_tested": 37,
-      "arm_tested": "p113_dpfix_nested_int_pb",
+      "arm_tested": "p113_dpfix_pb",
       "p105_nostem_reference": {
         "int17_corr_words": 568,
         "int17_pure_timing_words": 352,
@@ -3730,8 +3768,8 @@
         ],
         "all37_corr_words": 1501
       },
-      "int17_corr_words": 548,
-      "int17_pure_timing_words": 332,
+      "int17_corr_words": 549,
+      "int17_pure_timing_words": 333,
       "int17_new_sev_vs_621a": [
         0,
         0
@@ -3761,11 +3799,17 @@
         0,
         1
       ],
-      "all37_corr_words": 1434,
+      "all37_corr_words": 1435,
       "passed": true
     },
     "cert5_heldout_artist_perturbation_zero_leakage_and_pos_ctrl": {
-      "arm_tested": "p113_dpfix_nested_int_pb",
+      "arm_tested": "p113_dpfix_pb",
+      "artists_order": [
+        "sweet trip",
+        "ear"
+      ],
+      "active_nested_folds_in_cert5": [],
+      "cert5_scope_note": "Certifies active L2_v1_dpFix (1D->2D) backbone + Pillar B on ['sweet trip', 'ear'] (M_pair subtracted; no nested M_pair layer enabled).",
       "artists": {
         "sweet trip": {
           "held_out_artist": "sweet trip",
@@ -3779,7 +3823,7 @@
           "max_heldout_decoded_timestamp_diff_s": 0.0,
           "max_heldout_prob_diff": 0.0,
           "positive_train_perturbation_max_timestamp_diff_s": 0.76,
-          "positive_train_perturbation_max_prob_diff": 0.943097,
+          "positive_train_perturbation_max_prob_diff": 0.499858,
           "passed": true
         },
         "ear": {
@@ -3794,7 +3838,7 @@
           "max_heldout_decoded_timestamp_diff_s": 0.0,
           "max_heldout_prob_diff": 0.0,
           "positive_train_perturbation_max_timestamp_diff_s": 0.26,
-          "positive_train_perturbation_max_prob_diff": 0.714592,
+          "positive_train_perturbation_max_prob_diff": 0.499903,
           "passed": true
         }
       },
@@ -3862,6 +3906,6 @@
       }
     ]
   },
-  "elapsed_seconds": 2095.69,
-  "ledger_payload_sha256": "1282a13f4faab1238de14f8ffa151cf797c46be6ba088310f4000a3fb40bff55"
+  "elapsed_seconds": 1875.93,
+  "ledger_payload_sha256": "c7949cec4cd4ca15c67bc55b9e5371f256b00a987f4f7095b6ad62cdac1e36e3"
 }

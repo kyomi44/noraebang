@@ -1957,6 +1957,36 @@ def _run_cert5_artist_perturbation(
     }
 
 
+def _cert5_artist_worker(task: tuple[str, str]) -> tuple[str, dict[str, Any]]:
+    ho_art, orig_op_ho = task
+    res = _run_cert5_artist_perturbation(
+        ho_art,
+        c5_spec=_G["prom_spec"],
+        c5_unproj=_G["prom_unproj"],
+        int17=_G["int17"],
+        a9_set=_G["a9_set"],
+        hash_by_e9_song=_G["hash_by_e9_song"],
+        loao_h=_G["loao_h"],
+        jam_h=_G["jam_h"],
+        fa=_G["fa"],
+        fr=_G["fr"],
+        sym113=_G["sym113"],
+        ss_by_id=_G["ss_by_id"],
+        chain_by_sh=_G["chain_by_sh"],
+        l622_by_sh=_G["l622_by_sh"],
+        default_up_37=_G["default_up_37"],
+        meta_37=_G["meta_37"],
+        sigs_111_37=_G["sigs_111_37"],
+        clips_all=_G["clips_all"],
+        op_by_id_105=_G["op_by_id_105"],
+        p105_ledger=_G["p105_ledger"],
+        ckpt_heads_by_fold=_G["heads_by_fold"],
+        te_by_s=_G["te_by_s"],
+        orig_op_id=orig_op_ho,
+    )
+    return (ho_art, res)
+
+
 def _lines_from_arm_dicts(arm_lines: list[dict[str, Any]]) -> list[Line]:
     out: list[Line] = []
     for ln in arm_lines:
@@ -2325,8 +2355,48 @@ def _render_phase113_readme_markdown(ledger: dict[str, Any]) -> str:
     c5 = certs["cert5_heldout_artist_perturbation_zero_leakage_and_pos_ctrl"]
     c6 = certs["cert6_base_blindness_permutation_contract"]
 
-    c5_st = c5["artists"]["sweet trip"]
-    c5_ear = c5["artists"]["ear"]
+    c5_art_order = c5.get("artists_order") or list(c5["artists"].keys())
+    c5_parts = [
+        f"`{a}` (`op={c5['artists'][a]['orig_selected_op']}`): "
+        f"`ho_diff={c5['artists'][a]['max_heldout_decoded_timestamp_diff_s']:.6f}s`, "
+        f"`ho_prob={c5['artists'][a]['max_heldout_prob_diff']:.6f}`, "
+        f"`pos_ctrl={c5['artists'][a]['positive_train_perturbation_max_timestamp_diff_s']:.6f}s` "
+        f"(`prob={c5['artists'][a]['positive_train_perturbation_max_prob_diff']:.4f}`)"
+        for a in c5_art_order
+    ]
+    c5_summary_str = "; ".join(c5_parts)
+    c5_scope_str = str(c5.get("cert5_scope_note") or "").strip()
+    c5_scope_suffix = f" — {c5_scope_str}" if c5_scope_str else ""
+
+    gov = ledger.get("promotion_governance_note") or {}
+    gov_expl = str(gov.get("explanation") or "").strip()
+    gov_grid = gov.get("all_int17_grid_summary") or {}
+    gov_active = gov.get("active_outer_folds_by_nested_arm") or {}
+    gov_delta = gov.get("outer_delta_vs_dpfix_pb") or {}
+    gov_eq_dpfix = gov.get("deployed_default_config_equivalent_to_dpfix_pb")
+    gov_block = ""
+    if gov:
+        ni_grid_str = ", ".join(
+            f"`{op}` ({desc})" for op, desc in (gov_grid.get("no_int") or {}).items()
+        )
+        int_grid_str = ", ".join(
+            f"`{op}` ({desc})" for op, desc in (gov_grid.get("int") or {}).items()
+        )
+        gov_block = (
+            "### Promotion Governance & `all_int17` Inner-OOF Selection Transparency\n\n"
+            f"- **Summary:** {gov_expl}\n"
+            f"- **Deployed `Default Config` Equivalent to Zero-Hyperparam `p113_dpfix_pb`:** `{gov_eq_dpfix}`\n"
+            f"- **`all_int17` Inner-OOF Grid (`M_pair no_int` -> `{gov.get('all_int17_selected_ops', {}).get('no_int')}`):** {ni_grid_str}\n"
+            f"- **`all_int17` Inner-OOF Grid (`M_pair int` -> `{gov.get('all_int17_selected_ops', {}).get('int')}`):** {int_grid_str}\n"
+            f"- **Active Non-`ABSTAIN` Outer LOAO-13 Folds:** `no_int = {json.dumps(gov_active.get('no_int', {}), sort_keys=True)}`, "
+            f"`int = {json.dumps(gov_active.get('int', {}), sort_keys=True)}`\n"
+            f"- **Outer Delta of Selected Arm vs `p113_dpfix_pb`:** "
+            f"`Int-17 = {int(gov_delta.get('int17_total_delta', 0)):+d}`, "
+            f"`Jam-20 = {int(gov_delta.get('jam20_total_delta', 0)):+d}`, "
+            f"`All-37 = {int(gov_delta.get('all37_total_delta', 0)):+d}` "
+            f"(`int17_changed_songs = {json.dumps(gov_delta.get('int17_changed_songs', {}), sort_keys=True)}`, "
+            f"`jam20_changed_songs = {json.dumps(gov_delta.get('jam20_changed_songs', {}), sort_keys=True)}`)\n\n"
+        )
 
     bib_rows = ""
     if bib.get("available"):
@@ -2351,6 +2421,7 @@ def _render_phase113_readme_markdown(ledger: dict[str, Any]) -> str:
         "`phase111_release_physics.py`, `phase112_symmetric_boundary_scoring.py`, `evals/models/*.json`, sealed goldens, sealed `#18-#20`, or `/Users/aseo/deepcuts/*`. `$0.00` cloud spend.\n"
         "- **Zero-Touch `Jamendo-20` Protocol:** `jamendolyrics_used_in_training = False`. All feature verification (`dpFix`, `abSust`), "
         "inner-OOF calibration, and model freezing ran strictly on `Int-17` ONLY; `Jamendo-20` ran ONCE inside `--write` with zero post-hoc tuning.\n\n"
+        f"{gov_block}"
         "## 1. 37-Song (`Int-17` `LOAO-13` + Zero-Touch `Jamendo-20`) Scoreboard\n\n"
         "| Arm | `Int-17` (`Pure`, `Δ10.5`) | `Int-17` `newSev` (`621a`/`10.5`) | `Int-17` Lines (`621a`) | `noStem` (`Int17`/`Jam20`) | `Jam-20` (`Δ10.5`) | `Jam-20` `newSev` (`621a`/`10.5`) | `Jam-20` Lines (`621a`) | `All-37` (`Δ10.5`) | Gate | Notes |\n"
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |\n"
@@ -2383,8 +2454,7 @@ def _render_phase113_readme_markdown(ledger: dict[str, Any]) -> str:
         f"`Jam-20 = {c4['jam20_corr_words']}` (`newSev 621a/10.5/P10.5ns = {c4['jam20_new_sev_vs_621a']}/{c4['jam20_new_sev_vs_p105']}/{c4['jam20_new_sev_vs_p105_nostem']}`, vs `P10.5 = {c4['p105_nostem_reference']['jam20_corr_words']}`), "
         f"`All-37 = {c4['all37_corr_words']:,}` (vs `P10.5 = {c4['p105_nostem_reference']['all37_corr_words']:,}`, `PASS = {c4['passed']}`)\n"
         f"5. **Cert 5 (End-to-End Held-Out Artist Perturbation `+1.210s` Zero-Leakage + Positive Train Control):** "
-        f"`sweet trip`: `ho_diff={c5_st['max_heldout_decoded_timestamp_diff_s']:.6f}s`, `ho_prob={c5_st['max_heldout_prob_diff']:.6f}`, `pos_ctrl={c5_st['positive_train_perturbation_max_timestamp_diff_s']:.6f}s` (`prob={c5_st['positive_train_perturbation_max_prob_diff']:.4f}`); "
-        f"`ear`: `ho_diff={c5_ear['max_heldout_decoded_timestamp_diff_s']:.6f}s`, `ho_prob={c5_ear['max_heldout_prob_diff']:.6f}`, `pos_ctrl={c5_ear['positive_train_perturbation_max_timestamp_diff_s']:.6f}s` (`prob={c5_ear['positive_train_perturbation_max_prob_diff']:.4f}`) (`PASS = {c5['passed']}`)\n"
+        f"{c5_summary_str} (`PASS = {c5['passed']}`){c5_scope_suffix}\n"
         f"6. **Cert 6 (Base-Blindness Contract, `{c6['songs_tested']}` songs, `dpFix` + `abSust`):** "
         f"`max_x_sym_diff = {c6['max_x_sym_diff']:.6f}` (`PASS = {c6['passed']}`)\n\n"
         "## 4. Bonus Zero-Tuning Check — *Alvvays — Bored in Bristol (Mixed Lattice)*\n\n"
@@ -3282,49 +3352,87 @@ def run_full_phase113_benchmark(
         flush=True,
     )
 
-    # Cert 5: End-to-end held-out artist perturbation (`sweet trip` AND active fold `ear`, +1.210s)
+    # Cert 5: End-to-end held-out artist perturbation (+1.210s) — always covers `sweet trip` & `ear`,
+    # plus dynamically includes at least one actually active non-`ABSTAIN` outer artist when the
+    # certified arm uses a nested `M_pair` policy with non-`ABSTAIN` folds.
     t_c5 = time.perf_counter()
-    c5_by_artist: dict[str, dict[str, Any]] = {}
-    for ho_art in ("sweet trip", "ear"):
+    cert5_artists: list[str] = ["sweet trip", "ear"]
+    if cert_spec["pair_mode"] != "none" and cert_spec["op_policy"] == "nested":
+        sel_map_c5 = ni_op_by_fold if cert_spec["pair_mode"] == "ni" else int_op_by_fold
+        active_nested_all = [a for a in artists if sel_map_c5[a][0] != "ABSTAIN"]
+        if active_nested_all and not any(a in active_nested_all for a in cert5_artists):
+            dpfix_pb_unproj = arm_outputs["p113_dpfix_pb"][0]
+            changed_active = [
+                a
+                for a in active_nested_all
+                if any(
+                    p10_bench._max_lines_abs_diff_s(dpfix_pb_unproj[s], cert_unproj[s]) > 0.0
+                    for s in int17
+                    if canonical_artist_fold(s) == a
+                )
+            ]
+            cert5_artists.append(changed_active[0] if changed_active else active_nested_all[0])
+        active_nested_in_c5 = [a for a in cert5_artists if a in active_nested_all]
+        if active_nested_in_c5:
+            cert5_scope_note = (
+                f"Certifies active L2_v1_dpFix (1D->2D) backbone + nested M_pair ({cert_spec['pair_mode']}) "
+                f"+ Pillar B across {cert5_artists} (active non-ABSTAIN nested fold(s) included: {active_nested_in_c5})."
+            )
+        else:
+            cert5_scope_note = (
+                f"Certifies active L2_v1_dpFix (1D->2D) backbone + nested M_pair ({cert_spec['pair_mode']}) "
+                f"+ Pillar B across {cert5_artists} (all 13 outer folds selected ABSTAIN)."
+            )
+    else:
+        active_nested_in_c5 = []
+        if cert_spec["pair_mode"] == "none":
+            cert5_scope_note = (
+                f"Certifies active L2_v1_dpFix (1D->2D) backbone + Pillar B on {cert5_artists} "
+                "(M_pair subtracted; no nested M_pair layer enabled)."
+            )
+        else:
+            cert5_scope_note = (
+                f"Certifies active L2_v1_dpFix (1D->2D) backbone + fixed M_pair ({cert_spec['pair_mode']}) "
+                f"+ Pillar B on {cert5_artists}."
+            )
+
+    c5_tasks: list[tuple[str, str]] = []
+    for ho_art in cert5_artists:
         orig_op_ho = (
             (ni_op_by_fold if cert_spec["pair_mode"] == "ni" else int_op_by_fold)[ho_art][0]
             if (cert_spec["pair_mode"] != "none" and cert_spec["op_policy"] == "nested")
             else "ABSTAIN"
         )
-        c5_by_artist[ho_art] = _run_cert5_artist_perturbation(
-            ho_art,
-            c5_spec=cert_spec,
-            c5_unproj=cert_unproj,
-            int17=int17,
-            a9_set=a9_set,
-            hash_by_e9_song=hash_by_e9_song,
-            loao_h=loao_h,
-            jam_h=jam_h,
-            fa=fa,
-            fr=fr,
-            sym113=sym113,
-            ss_by_id=ss_by_id,
-            chain_by_sh=chain_by_sh,
-            l622_by_sh=l622_by_sh,
-            default_up_37=default_up_37,
-            meta_37=meta_37,
-            sigs_111_37=sigs_111_37,
-            clips_all=clips_all,
-            op_by_id_105=op_by_id_105,
-            p105_ledger=p105_ledger,
-            ckpt_heads_by_fold=ckpt["heads_by_fold"],
-            te_by_s=te_by_s,
-            orig_op_id=orig_op_ho,
-        )
-        r5 = c5_by_artist[ho_art]
+        c5_tasks.append((ho_art, orig_op_ho))
+
+    _G.update(
+        {
+            "chain_by_sh": chain_by_sh,
+            "l622_by_sh": l622_by_sh,
+            "sigs_111_37": sigs_111_37,
+            "clips_all": clips_all,
+            "p105_ledger": p105_ledger,
+            "te_by_s": te_by_s,
+        }
+    )
+    with ctx.Pool(processes=min(n_procs, len(c5_tasks))) as pool:
+        c5_pairs = pool.map(_cert5_artist_worker, c5_tasks)
+
+    c5_by_artist: dict[str, dict[str, Any]] = {}
+    for ho_art, r5 in c5_pairs:
+        c5_by_artist[ho_art] = r5
         print(
-            f"  [Cert 5:{ho_art}] ho_diff={r5['max_heldout_decoded_timestamp_diff_s']:.6f}s, "
+            f"  [Cert 5:{ho_art} (op={r5['orig_selected_op']})] "
+            f"ho_diff={r5['max_heldout_decoded_timestamp_diff_s']:.6f}s, "
             f"ho_prob={r5['max_heldout_prob_diff']:.6f}, "
             f"pos_ctrl={r5['positive_train_perturbation_max_timestamp_diff_s']:.6f}s "
             f"(prob={r5['positive_train_perturbation_max_prob_diff']:.4f}, PASS={r5['passed']})",
             flush=True,
         )
-    print(f"  [Cert 5] Completed both artists in {time.perf_counter() - t_c5:.1f}s", flush=True)
+    print(
+        f"  [Cert 5] Completed {len(cert5_artists)} artist(s) ({cert5_artists}) in {time.perf_counter() - t_c5:.1f}s",
+        flush=True,
+    )
 
     # Cert 6: Base-Blindness Contract across ALL 37/37 songs (dpFix + abSust)!
     max_base_blind_diff = 0.0
@@ -3419,6 +3527,9 @@ def run_full_phase113_benchmark(
         },
         "cert5_heldout_artist_perturbation_zero_leakage_and_pos_ctrl": {
             "arm_tested": cert_arm,
+            "artists_order": list(cert5_artists),
+            "active_nested_folds_in_cert5": list(active_nested_in_c5),
+            "cert5_scope_note": cert5_scope_note,
             "artists": c5_by_artist,
             "passed": all(r["passed"] for r in c5_by_artist.values()),
         },
@@ -3545,11 +3656,148 @@ def run_full_phase113_benchmark(
             "PROMOTED" if prom_cfg.enable_pillar_b else "SUBTRACTED_OPT_IN_ABLATION"
         ),
     }
+    dpfix_pb_ref_cfg = Phase113SymmetricBackboneConfig(
+        enable_sym_backbone=True,
+        enable_abandoned_sustain_feat=False,
+        alpha_sym_abs=0.50,
+        enable_pairwise_margin=False,
+        use_interval_physics=False,
+        w_pair_s=0.0,
+        tau_pair_s=0.35,
+        w_pair_e=0.0,
+        tau_pair_e=0.35,
+        enable_pillar_b=True,
+    )
+    deployed_eq_dpfix_pb = prom_cfg.to_json_dict() == dpfix_pb_ref_cfg.to_json_dict()
+    disp_gov_arm = promoted_arm if promoted_arm in arms else "p113_dpfix_pb"
+    active_outer_ni = {a: ni_op_by_fold[a][0] for a in artists if ni_op_by_fold[a][0] != "ABSTAIN"}
+    active_outer_int = {
+        a: int_op_by_fold[a][0] for a in artists if int_op_by_fold[a][0] != "ABSTAIN"
+    }
+    int17_changed_vs_dpfix_pb = {
+        s: {
+            "artist": canonical_artist_fold(s),
+            "dpfix_pb": int(arms["p113_dpfix_pb"]["per_song_int17"][s][0]),
+            "selected": int(arms[disp_gov_arm]["per_song_int17"][s][0]),
+            "delta": int(arms[disp_gov_arm]["per_song_int17"][s][0])
+            - int(arms["p113_dpfix_pb"]["per_song_int17"][s][0]),
+        }
+        for s in int17
+        if int(arms[disp_gov_arm]["per_song_int17"][s][0])
+        != int(arms["p113_dpfix_pb"]["per_song_int17"][s][0])
+    }
+    jam20_changed_vs_dpfix_pb = {
+        s: {
+            "dpfix_pb": int(arms["p113_dpfix_pb"]["per_song_jam20"][s]),
+            "selected": int(arms[disp_gov_arm]["per_song_jam20"][s]),
+            "delta": int(arms[disp_gov_arm]["per_song_jam20"][s])
+            - int(arms["p113_dpfix_pb"]["per_song_jam20"][s]),
+        }
+        for s in jam20
+        if int(arms[disp_gov_arm]["per_song_jam20"][s])
+        != int(arms["p113_dpfix_pb"]["per_song_jam20"][s])
+    }
+
+    def _fmt_grid_diag(d_map: dict[str, dict[str, Any]]) -> dict[str, str]:
+        return {
+            op_id: (
+                f"cw={int(d['inner_oof_corr_words'])}, "
+                f"sev={int(d['inner_oof_sev_total'])}, "
+                f"lb={int(d['inner_oof_lines_broken_vs_621a'])} "
+                f"(lb_exc={int(d['inner_oof_lb_excess'])})"
+            )
+            for op_id, d in d_map.items()
+        }
+
+    ni_all17_op = ni_op_by_fold["all_int17"][0]
+    int_all17_op = int_op_by_fold["all_int17"][0]
+    int17_delta_dpfix = int(arms[disp_gov_arm]["int17_corr_words"]) - int(
+        arms["p113_dpfix_pb"]["int17_corr_words"]
+    )
+    jam20_delta_dpfix = int(arms[disp_gov_arm]["jam20_corr_words"]) - int(
+        arms["p113_dpfix_pb"]["jam20_corr_words"]
+    )
+    all37_delta_dpfix = int(arms[disp_gov_arm]["all37_corr_words"]) - int(
+        arms["p113_dpfix_pb"]["all37_corr_words"]
+    )
+
+    if promoted_arm in ("p113_dpfix_nested_noint_pb", "p113_dpfix_nested_int_pb"):
+        sel_mode_lbl = "no_int" if promoted_arm == "p113_dpfix_nested_noint_pb" else "int"
+        sel_all17_op = ni_all17_op if sel_mode_lbl == "no_int" else int_all17_op
+        sel_active_folds = active_outer_ni if sel_mode_lbl == "no_int" else active_outer_int
+        sel_all17_diag = all17_ni_diag if sel_mode_lbl == "no_int" else all17_int_diag
+        if not prom_cfg.enable_pairwise_margin:
+            abstain_reasons = "; ".join(
+                f"`{op}` hit `sev={int(d['inner_oof_sev_total'])}, lb_exc={int(d['inner_oof_lb_excess'])}`"
+                for op, d in sel_all17_diag.items()
+                if op != "ABSTAIN"
+            )
+            gov_explanation = (
+                f"Under the pre-registered Priority Ladder (Step 1), nested `{promoted_arm}` passed `8/8` and beat "
+                f"`p113_dpfix_pb` on both `Int-17` (`{int17_delta_dpfix:+d}`) and `All-37` (`{all37_delta_dpfix:+d}`) "
+                f"via active outer LOAO-13 fold(s) `{sel_active_folds}` (changed songs: `{list(int17_changed_vs_dpfix_pb.keys())}`). "
+                f"However, on the full `all_int17` training pool used to freeze deployed defaults and evaluate `Jam-20`, "
+                f"strict zero-leakage inner-OOF selection **abstained (`{sel_all17_op}`)** because nonzero weights were "
+                f"rejected by the severe-error/broken-line guard ({abstain_reasons}). Consequently, the deployed "
+                f"`Phase113SymmetricBackboneConfig()` (`enable_pairwise_margin=False, use_interval_physics=False, "
+                f"w_pair_s=w_pair_e=0.0`) is **bit-exact identical to zero-hyperparam `p113_dpfix_pb`** "
+                f"(`Jam-20` delta vs `p113_dpfix_pb` = `{jam20_delta_dpfix:+d}`)."
+            )
+        else:
+            gov_explanation = (
+                f"Under the pre-registered Priority Ladder (Step 1), nested `{promoted_arm}` passed `8/8`, beat "
+                f"`p113_dpfix_pb` on both `Int-17` (`{int17_delta_dpfix:+d}`) and `All-37` (`{all37_delta_dpfix:+d}`) "
+                f"with active outer LOAO-13 fold(s) `{sel_active_folds}`, and selected `{sel_all17_op}` on `all_int17` "
+                f"(deployed `w_pair_s={prom_cfg.w_pair_s:.2f}, w_pair_e={prom_cfg.w_pair_e:.2f}, "
+                f"use_interval_physics={prom_cfg.use_interval_physics}`)."
+            )
+    elif promoted_arm == "p113_dpfix_pb":
+        gov_explanation = (
+            f"Under strict zero-leakage inner-OOF 2D cross-fitting (`tr_oof_l2`), neither nested `M_pair` arm strictly "
+            f"beat `p113_dpfix_pb` on both `Int-17` and `All-37` with `8/8` gate clearance (`all_int17` selected "
+            f"`no_int={ni_all17_op}`, `int={int_all17_op}`; active outer folds `no_int={active_outer_ni}`, "
+            f"`int={active_outer_int}`). Step 2 of the pre-registered Priority Ladder therefore promoted zero-new-hyperparam "
+            f"`p113_dpfix_pb` (`L2_v1_dpFix_a50 + Phase 11.1 Pillar B`), cleanly subtracting `M_pair`."
+        )
+    elif promoted_arm in ("p113_dpfix_absust_a35_pb", "p113_dpfix_absust_a35_standalone"):
+        gov_explanation = (
+            f"Under the pre-registered Priority Ladder (Step 3), backup `+1` `abSust` arm `{promoted_arm}` passed `8/8` "
+            f"after Steps 1–2 did not clear (`all_int17` nested `M_pair`: `no_int={ni_all17_op}`, `int={int_all17_op}`)."
+        )
+    else:
+        gov_explanation = (
+            f"No arm cleared `8/8` under the pre-registered Subtraction Gate (`NO_PROMOTION`; keep `Phase 11.2 + Phase 11.1 Pillar B`). "
+            f"`all_int17` nested `M_pair` selections: `no_int={ni_all17_op}`, `int={int_all17_op}`."
+        )
+
+    promotion_governance_note: dict[str, Any] = {
+        "promoted_arm": promoted_arm,
+        "deployed_default_config_equivalent_to_dpfix_pb": bool(deployed_eq_dpfix_pb),
+        "all_int17_selected_ops": {"no_int": ni_all17_op, "int": int_all17_op},
+        "all_int17_grid_summary": {
+            "no_int": _fmt_grid_diag(all17_ni_diag),
+            "int": _fmt_grid_diag(all17_int_diag),
+        },
+        "active_outer_folds_by_nested_arm": {
+            "no_int": active_outer_ni,
+            "int": active_outer_int,
+        },
+        "outer_delta_vs_dpfix_pb": {
+            "int17_total_delta": int17_delta_dpfix,
+            "jam20_total_delta": jam20_delta_dpfix,
+            "all37_total_delta": all37_delta_dpfix,
+            "int17_changed_songs": int17_changed_vs_dpfix_pb,
+            "jam20_changed_songs": jam20_changed_vs_dpfix_pb,
+        },
+        "explanation": gov_explanation,
+    }
+
     print(
         f"\n  => FINAL PROMOTION VERDICT: {promoted_arm} | status={promotion_status} | "
         f"cfg={prom_cfg.to_json_dict()} | verdict={subtraction_gate_verdict}",
         flush=True,
     )
+    print(f"  => GOVERNANCE NOTE: {gov_explanation}", flush=True)
 
     # === 7. Bonus Zero-Tuning Check: Alvvays - Bored in Bristol (Mixed Lattice) ===
     print(
@@ -3591,6 +3839,7 @@ def run_full_phase113_benchmark(
         "phase113_transitive_code_sha256": live_trans_sha,
         "promoted_arm": promoted_arm,
         "promotion_status": promotion_status,
+        "promotion_governance_note": promotion_governance_note,
         "subtraction_gate_verdict": subtraction_gate_verdict,
         "subtraction_gate_by_arm": subtraction_gate_by_arm,
         "jamendolyrics_used_in_training": False,
