@@ -52,6 +52,7 @@ from typing import Any, Literal
 import numpy as np
 
 from deepcuts.errors import DeepcutsError
+from deepcuts.models import Line
 from deepcuts.phase12_singing_aligner import sanitize_phase12_word_for_phonetics
 
 ConsensusMode = Literal["off", "auto", "two_model", "three_model"]
@@ -125,18 +126,41 @@ class Phase122ConsensusConfig:
     vocable_min_active_s: float = 2.5
     vocable_max_coverage_ratio: float = 0.25
     vocable_max_med_dur_s: float = 0.18
+    # Phase 12.3: Clean-stem w2v-bert release + independent end-lag consensus + 2-of-3 start arb + tail trim
+    use_clean_stem_w2vbert_release: bool = True
+    enable_independent_end_lag: bool = True
+    ctc_end_lag_agree_73_s: float = 0.20
+    ctc_end_lag_agree_7w_s: float = 0.45
+    enable_clean_stem_end_consensus: bool = True
+    w_end_wb: float = 0.25
+    micro_end_wb_agree_s: float = 0.35
+    enable_word_2of3_start_arb: bool = True
+    word_2of3_pair_agree_s: float = 0.16
+    word_2of3_outlier_min_s: float = 0.24
+    enable_clean_stem_tail_trim: bool = True
+    tail_trim_db_thr: float = -24.0
+    tail_trim_min_dead_s: float = 0.24
+    tail_trim_keep_pad_s: float = 0.06
+    tail_trim_min_trim_s: float = 0.14
+    tail_trim_min_body_vo: float = 0.35
+    tail_trim_min_body_p50_db: float = -20.0
+    tail_trim_roformer_gate_floor_db: float = -55.0
     min_word_span_s: float = 0.04
 
 
 @dataclass(frozen=True)
 class Phase122ConsensusStats:
-    """Diagnostic telemetry emitted by Phase 12.2 consensus and vocable collapse guard."""
+    """Diagnostic telemetry emitted by Phase 12.2/12.3 consensus and boundary physics."""
 
     gap_swaps: int = 0
     c2of3_swaps: int = 0
     micro_edits: int = 0
     vocable_edits: int = 0
     ctc_lag_ms: float = 0.0
+    ctc_end_lag_ms: float = 0.0
+    start_outlier_edits: int = 0
+    end_consensus_edits: int = 0
+    tail_trim_edits: int = 0
 
 
 def is_phase122_strict_vowel_vocable(text: str) -> bool:
@@ -419,6 +443,317 @@ def decode_w2vbert_corridor_spans(
         new_e = min(next_s, max(e_t, best_f * fs))
         vad_out.append((round(s_t, 4), round(new_e, 4)))
     return vad_out
+
+
+def debias_ctc_spans_independent_se(
+    spans_700: Sequence[tuple[float, float]],
+    spans_300: Sequence[tuple[float, float]],
+    spans_wb: Sequence[tuple[float, float]] | None,
+    *,
+    config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
+) -> tuple[list[tuple[float, float]] | None, float, float]:
+    """Self-calibrate START and END CTC peak lags independently against agreeing `(700m, 300m)` anchors.
+
+    Zero ground-truth labels: estimates separate song-wide median lags for starts (`lag_s`) and
+    ends (`lag_e`), clipped to `±config.ctc_lag_max_abs_s`.
+    """
+    if spans_wb is None:
+        return None, 0.0, 0.0
+    ds_list: list[float] = []
+    de_list: list[float] = []
+    for a7, a3, aw in zip(spans_700, spans_300, spans_wb, strict=True):
+        if (
+            math.isfinite(a7[0])
+            and math.isfinite(a3[0])
+            and math.isfinite(aw[0])
+            and abs(a7[0] - a3[0]) <= config.ctc_lag_agree_73_s
+            and abs(aw[0] - a7[0]) <= config.ctc_lag_agree_7w_s
+        ):
+            ds_list.append(aw[0] - a7[0])
+        if (
+            math.isfinite(a7[1])
+            and math.isfinite(a3[1])
+            and math.isfinite(aw[1])
+            and abs(a7[1] - a3[1]) <= config.ctc_end_lag_agree_73_s
+            and abs(aw[1] - a7[1]) <= config.ctc_end_lag_agree_7w_s
+        ):
+            de_list.append(aw[1] - a7[1])
+
+    lag_s = (
+        float(
+            np.clip(
+                float(np.median(ds_list)),
+                -config.ctc_lag_max_abs_s,
+                config.ctc_lag_max_abs_s,
+            )
+        )
+        if len(ds_list) >= config.ctc_lag_min_pairs
+        else 0.0
+    )
+    lag_e = (
+        float(
+            np.clip(
+                float(np.median(de_list)),
+                -config.ctc_lag_max_abs_s,
+                config.ctc_lag_max_abs_s,
+            )
+        )
+        if len(de_list) >= config.ctc_lag_min_pairs
+        else lag_s
+    )
+    if lag_s == 0.0 and lag_e == 0.0:
+        return [tuple(p) for p in spans_wb], 0.0, 0.0
+
+    shifted: list[tuple[float, float]] = []
+    for s_v, e_v in spans_wb:
+        if math.isfinite(s_v) and math.isfinite(e_v):
+            ns = max(0.0, s_v - lag_s)
+            ne = max(ns + config.min_word_span_s, e_v - lag_e)
+            shifted.append((round(ns, 4), round(ne, 4)))
+        else:
+            shifted.append((s_v, e_v))
+    return shifted, lag_s, lag_e
+
+
+def build_clean_stem_w2vbert_activity(
+    profile: Any | None,
+    n_frames: int,
+    target_frame_s: float,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Build strictly `±12 dB` gain-invariant `(vad_prob, f0_voiced)` tracks from `vocals.wav` profile.
+
+    Replaces noisy full-mix `w2v-bert` VAD/F0 with separated-vocal `SwiftF0` voicing and
+    `p95`-normalized relative loudness (`round(eff - p95, 2)`) resampled onto the `w2v-bert` grid.
+    """
+    if profile is None or n_frames <= 0:
+        return None
+    prof_fs = float(getattr(profile, "frame_s", 0.02) or 0.02)
+    eff = np.nan_to_num(
+        np.asarray(getattr(profile, "eff_db", []), dtype=np.float64), nan=-200.0, neginf=-200.0
+    )
+    vo = np.nan_to_num(np.asarray(getattr(profile, "f0_voiced", []), dtype=np.float64), nan=0.0)
+    n_src = min(len(eff), len(vo))
+    if n_src < 10:
+        return None
+    eff, vo = eff[:n_src], vo[:n_src]
+    eff_rel = np.round(eff - float(np.percentile(eff, 95)), 2)
+    clean_act = np.clip((eff_rel + 22.0) / 18.0, 0.0, 1.0)
+    t_src = np.arange(n_src, dtype=np.float64) * prof_fs
+    t_dst = np.arange(n_frames, dtype=np.float64) * max(1e-4, float(target_frame_s))
+    vad_dst = np.interp(t_dst, t_src, clean_act).astype(np.float32)
+    vo_dst = np.interp(t_dst, t_src, vo).astype(np.float32)
+    return vad_dst, vo_dst
+
+
+def apply_phase123_word_2of3_start_arb(
+    spans: Sequence[tuple[float, float]],
+    spans_700: Sequence[tuple[float, float]],
+    spans_300: Sequence[tuple[float, float]],
+    spans_wb_se: Sequence[tuple[float, float]] | None,
+    *,
+    word_lanes: Sequence[int] | None = None,
+    config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
+) -> tuple[list[tuple[float, float]], int]:
+    """Symmetric word-level 2-of-3 start outlier arbitration on primary lane-0 words.
+
+    Whenever two singing models agree tightly (`<= word_2of3_pair_agree_s`) while the third
+    diverges by `>= word_2of3_outlier_min_s`, replaces the start with the agreeing pair's midpoint
+    subject to strict lane-0 monotonicity (`prev_end <= ns <= cur_end - min_word_span_s`).
+    """
+    n = len(spans)
+    out = [list(p) for p in spans]
+    if (
+        spans_wb_se is None
+        or n == 0
+        or len(spans_700) != n
+        or len(spans_300) != n
+        or len(spans_wb_se) != n
+    ):
+        return [(float(p[0]), float(p[1])) for p in out], 0
+
+    lanes = [int(x) for x in word_lanes] if word_lanes is not None else [0] * n
+    pair_agree = float(config.word_2of3_pair_agree_s)
+    outlier_min = float(config.word_2of3_outlier_min_s)
+    min_span = float(config.min_word_span_s)
+    edited = 0
+
+    for k in range(n):
+        if lanes[k] != 0:
+            continue
+        v7, v3, vw = spans_700[k][0], spans_300[k][0], spans_wb_se[k][0]
+        cs, ce = out[k]
+        if not (
+            math.isfinite(v7)
+            and math.isfinite(v3)
+            and math.isfinite(vw)
+            and math.isfinite(cs)
+            and math.isfinite(ce)
+        ):
+            continue
+        d73, d7w, d3w = abs(v7 - v3), abs(v7 - vw), abs(v3 - vw)
+        cand: float | None = None
+        if d3w <= pair_agree and min(d73, d7w) >= outlier_min:
+            cand = 0.5 * (v3 + vw)
+        elif d7w <= pair_agree and min(d73, d3w) >= outlier_min:
+            mid = 0.5 * (v7 + vw)
+            if abs(mid - cs) >= 0.04:
+                cand = mid
+        if cand is None:
+            continue
+
+        prev_e = 0.0
+        for p in range(k - 1, -1, -1):
+            if lanes[p] == 0 and math.isfinite(out[p][1]):
+                prev_e = out[p][1]
+                break
+        if prev_e - 0.02 <= cand <= ce - min_span:
+            ns = round(max(prev_e, cand), 4)
+            if ce > ns + min_span:
+                out[k] = [ns, ce]
+                edited += 1
+
+    return [(float(p[0]), float(p[1])) for p in out], edited
+
+
+def apply_phase123_clean_stem_end_consensus(
+    spans: Sequence[tuple[float, float]],
+    spans_700: Sequence[tuple[float, float]],
+    spans_300: Sequence[tuple[float, float]],
+    spans_wb_se: Sequence[tuple[float, float]] | None,
+    *,
+    word_lanes: Sequence[int] | None = None,
+    config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
+) -> tuple[list[tuple[float, float]], int]:
+    """Blend independent end-debiased clean-stem `w2v-bert` into closely agreeing lane-0 word ends."""
+    n = len(spans)
+    out = [tuple(p) for p in spans]
+    w_wb = float(config.w_end_wb)
+    if (
+        spans_wb_se is None
+        or w_wb <= 0.0
+        or n == 0
+        or len(spans_700) != n
+        or len(spans_300) != n
+        or len(spans_wb_se) != n
+    ):
+        return out, 0
+
+    lanes = [int(x) for x in word_lanes] if word_lanes is not None else [0] * n
+    w_ech = 1.0 - w_wb
+    agree_s = float(config.micro_end_wb_agree_s)
+    end_agree_73 = float(config.micro_end_agree_s)
+    min_span = float(config.min_word_span_s)
+    edited = 0
+
+    for k in range(n):
+        if lanes[k] != 0:
+            continue
+        a7, a3, aw = spans_700[k], spans_300[k], spans_wb_se[k]
+        cs, ce = out[k]
+        if not (
+            math.isfinite(a7[1])
+            and math.isfinite(a3[1])
+            and math.isfinite(aw[1])
+            and math.isfinite(cs)
+            and math.isfinite(ce)
+        ):
+            continue
+        if abs(a7[1] - a3[1]) <= end_agree_73 and abs(ce - aw[1]) <= agree_s:
+            ech_e = config.w_two_model_700 * a7[1] + config.w_two_model_300 * a3[1]
+            ne = round(w_ech * ech_e + w_wb * aw[1], 4)
+            if ne > cs + min_span:
+                out[k] = (cs, ne)
+                edited += 1
+
+    return out, edited
+
+
+def apply_phase123_clean_stem_tail_trim(
+    lines: Sequence[Line],
+    profile: Any | None,
+    *,
+    config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
+    provenance_suffix: str = "+tail_trim",
+) -> tuple[list[Line], int]:
+    """Trim overstretched word ends sitting in unvoiced silence on separated `vocals.wav`.
+
+    Physical safety guards:
+    - Strictly `±12 dB` gain-invariant (`eff_rel = round(eff - p95, 2)`).
+    - Strictly `0.000000s` editorial-invariant (reads only numeric timestamps + audio profile).
+    - **Body Verification Guard:** requires `vocals.wav` to genuinely capture the word's sung body
+      (`median(body_eff) >= tail_trim_min_body_p50_db` and `mean(body_vo > 0.5) >= tail_trim_min_body_vo`).
+    - **RoFormer Digital-Gate Guard:** skips trimming when the tail's 90th-percentile energy sits
+      below `tail_trim_roformer_gate_floor_db` (protecting whispered/whistled/screamed fadeouts).
+    - Strictly overlap-preserving: only shortens `w.end` while preserving `w.end >= w.start + 0.08`.
+    """
+    out = [ln.model_copy(deep=True) for ln in lines]
+    if profile is None or not config.enable_clean_stem_tail_trim:
+        return out, 0
+
+    fs = float(getattr(profile, "frame_s", 0.02) or 0.02)
+    eff = np.nan_to_num(
+        np.asarray(getattr(profile, "eff_db", []), dtype=np.float64), nan=-200.0, neginf=-200.0
+    )
+    vo = np.nan_to_num(np.asarray(getattr(profile, "f0_voiced", []), dtype=np.float64), nan=0.0)
+    nf = min(len(eff), len(vo))
+    if nf < 10:
+        return out, 0
+    eff, vo = eff[:nf], vo[:nf]
+    eff_rel = np.round(eff - float(np.percentile(eff, 95)), 2)
+
+    db_thr = float(config.tail_trim_db_thr)
+    min_dead = float(config.tail_trim_min_dead_s)
+    keep_pad = float(config.tail_trim_keep_pad_s)
+    min_trim = float(config.tail_trim_min_trim_s)
+    min_body_vo = float(config.tail_trim_min_body_vo)
+    min_body_p50 = float(config.tail_trim_min_body_p50_db)
+    gate_floor = float(config.tail_trim_roformer_gate_floor_db)
+
+    edited = 0
+    for ln in out:
+        for w in ln.words:
+            if w.start is None or w.end is None:
+                continue
+            ws, we = float(w.start), float(w.end)
+            if we - ws < min_dead + 0.10:
+                continue
+            fa = max(0, int(round(ws / fs)))
+            fb = min(nf, int(round(we / fs)))
+            if fb - fa < 12:
+                continue
+            last_act = fb - 1
+            while last_act > fa and vo[last_act] <= 0.5 and eff_rel[last_act] < db_thr:
+                last_act -= 1
+            if ((fb - 1) - last_act) * fs < min_dead:
+                continue
+            body_eff = eff_rel[fa : last_act + 1]
+            body_vo = vo[fa : last_act + 1]
+            if (
+                len(body_eff) < 3
+                or float(np.median(body_eff)) < min_body_p50
+                or float(np.mean(body_vo > 0.5)) < min_body_vo
+            ):
+                continue
+            tail_eff = eff_rel[last_act + 1 : fb]
+            if (
+                gate_floor > -200.0
+                and len(tail_eff) > 0
+                and float(np.percentile(tail_eff, 90)) < gate_floor
+            ):
+                continue
+            new_e = round(max(ws + 0.08, (last_act + 1) * fs + keep_pad), 3)
+            if we - new_e < min_trim:
+                continue
+            w.end = new_e
+            if (
+                provenance_suffix
+                and (w.provenance or "")
+                and provenance_suffix not in (w.provenance or "")
+            ):
+                w.provenance = f"{w.provenance}{provenance_suffix}"
+            edited += 1
+
+    return out, edited
 
 
 def debias_ctc_spans_to_primary(
@@ -1152,7 +1487,12 @@ __all__ = [
     "W2vBertPosteriorBundle",
     "W2vBertPosteriorRunner",
     "apply_phase122_vocable_collapse_guard",
+    "apply_phase123_clean_stem_end_consensus",
+    "apply_phase123_clean_stem_tail_trim",
+    "apply_phase123_word_2of3_start_arb",
+    "build_clean_stem_w2vbert_activity",
     "combine_phase122_consensus_spans",
+    "debias_ctc_spans_independent_se",
     "debias_ctc_spans_to_primary",
     "decode_w2vbert_corridor_spans",
     "estimate_phase122_vocable_syllables",

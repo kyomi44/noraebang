@@ -52,6 +52,7 @@ def test_phase12_config_defaults_and_example_toml_parity() -> None:
     assert cfg.align.phase12_secondary_model_dir == ""
     assert cfg.align.phase12_w2vbert_model_dir == ""
     assert cfg.align.phase12_enable_vocable_guard is True
+    assert cfg.align.phase12_enable_clean_stem_tail_trim is True
     assert cfg.align.use_phase105_zero_encoder_damping is True
     assert cfg.align.use_mixed_performance_lattice is True
 
@@ -764,3 +765,133 @@ def test_phase122_e2e_three_model_dual_lane_and_fail_closed(
         run_w2vbert_posterior_worker(
             "/tmp/a.wav", model_dir=str(fake_m), python_executable=str(fake_py)
         )
+
+
+def test_phase123_independent_se_lag_2of3_start_arb_and_end_consensus() -> None:
+    from deepcuts.phase122_singing_consensus import (
+        Phase122ConsensusConfig,
+        apply_phase123_clean_stem_end_consensus,
+        apply_phase123_word_2of3_start_arb,
+        debias_ctc_spans_independent_se,
+    )
+
+    # 20 anchor words where w2v-bert has +60ms START lag and -90ms END lag independently!
+    s700 = [(1.0 + i * 0.8, 1.50 + i * 0.8) for i in range(20)]
+    s300 = [(1.0 + i * 0.8 + 0.02, 1.50 + i * 0.8 - 0.02) for i in range(20)]
+    swb = [(1.0 + i * 0.8 + 0.06, 1.50 + i * 0.8 - 0.09) for i in range(20)]
+
+    deb, lag_s, lag_e = debias_ctc_spans_independent_se(s700, s300, swb)
+    assert deb is not None
+    assert abs(lag_s - 0.06) < 1e-4
+    assert abs(lag_e - (-0.09)) < 1e-4
+    assert abs(deb[0][0] - s700[0][0]) < 1e-3
+    assert abs(deb[0][1] - s700[0][1]) < 1e-3
+
+    # Inject a 0.30s medium-zone lone outlier on word 5 of 700m while 300m + wb tightly agree!
+    s700_out = list(s700)
+    s700_out[5] = (s700[5][0] - 0.30, s700[5][1])
+    base = list(s700_out)
+    lanes = [0] * 20
+    # Mark word 10 as lane 1 (simultaneous backing) -> must NOT be modified by single-stream lane-0 arb
+    lanes[10] = 1
+    s700_out[10] = (s700[10][0] - 0.30, s700[10][1])
+    base[10] = s700_out[10]
+
+    arb, n_arb = apply_phase123_word_2of3_start_arb(base, s700_out, s300, deb, word_lanes=lanes)
+    assert n_arb == 1
+    assert abs(arb[5][0] - 0.5 * (s300[5][0] + deb[5][0])) < 1e-3
+    assert arb[10] == base[10]  # Lane-1 untouched!
+
+    # Clean-stem 3-model end consensus blends 0.25 * wb_end into lane-0 agreeing ends
+    swb_early = [(p[0], p[1] - 0.16) for p in deb]
+    end_out, n_end = apply_phase123_clean_stem_end_consensus(
+        arb, s700, s300, swb_early, word_lanes=lanes, config=Phase122ConsensusConfig()
+    )
+    assert n_end == 19  # 19 lane-0 words updated; lane-1 word 10 untouched
+    exp_e0 = round(0.75 * (0.65 * s700[0][1] + 0.35 * s300[0][1]) + 0.25 * swb_early[0][1], 4)
+    assert abs(end_out[0][1] - exp_e0) < 1e-4
+    assert end_out[10] == arb[10]
+
+
+def test_phase123_clean_stem_tail_trim_gain_invariance_and_roformer_gate_guard() -> None:
+    from deepcuts.phase122_singing_consensus import (
+        apply_phase123_clean_stem_tail_trim,
+        build_clean_stem_w2vbert_activity,
+    )
+
+    frame_s = 0.02
+    n_f = 500  # 10.0s
+    t = np.arange(n_f, dtype=np.float64) * frame_s
+    # Word 0: sung 1.0..1.8s (-10 dB, voiced), then natural room silence -34 dB until 2.6s -> MUST TRIM!
+    # Word 1: RoFormer digital-zero dropout on tail (4.0..4.8s sung -10 dB, 4.8..5.6s = -90 dB gate) -> MUST PROTECT!
+    # Word 2: Entire word dropped by RoFormer (-90 dB body, unvoiced) -> MUST PROTECT!
+    sung = ((t >= 1.0) & (t <= 1.8)) | ((t >= 4.0) & (t <= 4.8))
+    roformer_gate = ((t > 4.8) & (t <= 5.8)) | ((t >= 7.0) & (t <= 8.2))
+    base_eff = np.where(sung, -10.0, np.where(roformer_gate, -95.0, -38.0))
+    vo = np.where(sung, 1.0, 0.0)
+
+    def _mk_prof(gain_db: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            frame_s=frame_s,
+            duration=10.0,
+            eff_db=base_eff + gain_db,
+            f0_voiced=vo,
+        )
+
+    # Clean-stem w2v-bert activity track MUST be strictly +-12 dB gain-invariant
+    act0 = build_clean_stem_w2vbert_activity(_mk_prof(0.0), n_f, frame_s)
+    act_p12 = build_clean_stem_w2vbert_activity(_mk_prof(+12.0), n_f, frame_s)
+    act_m12 = build_clean_stem_w2vbert_activity(_mk_prof(-12.0), n_f, frame_s)
+    assert act0 is not None and act_p12 is not None and act_m12 is not None
+    assert np.array_equal(act0[0], act_p12[0]) and np.array_equal(act0[0], act_m12[0])
+    assert np.array_equal(act0[1], act_p12[1]) and np.array_equal(act0[1], act_m12[1])
+
+    def _mk_lines(decorated: bool) -> list[Line]:
+        texts = (
+            ["(Hello!)", '"whistler,"', "[whoa]"] if decorated else ["hello", "whistler", "whoa"]
+        )
+        return [
+            Line(
+                words=[
+                    Word(
+                        text=texts[0],
+                        start=1.0,
+                        end=2.6,
+                        provenance="phase122_consensus_three_model",
+                    ),
+                    Word(
+                        text=texts[1],
+                        start=4.0,
+                        end=5.6,
+                        provenance="phase122_consensus_three_model",
+                    ),
+                    Word(
+                        text=texts[2],
+                        start=7.0,
+                        end=8.0,
+                        provenance="phase122_consensus_three_model",
+                    ),
+                ]
+            )
+        ]
+
+    out_0, n0 = apply_phase123_clean_stem_tail_trim(_mk_lines(False), _mk_prof(0.0))
+    out_p12, np12 = apply_phase123_clean_stem_tail_trim(_mk_lines(False), _mk_prof(+12.0))
+    out_m12, nm12 = apply_phase123_clean_stem_tail_trim(_mk_lines(False), _mk_prof(-12.0))
+    out_ed, ned = apply_phase123_clean_stem_tail_trim(_mk_lines(True), _mk_prof(0.0))
+
+    assert n0 == np12 == nm12 == ned == 1
+    # Exact +-12 dB gain invariance and 0.000000s editorial invariance!
+    for w_a, w_b, w_c, w_d in zip(
+        out_0[0].words, out_p12[0].words, out_m12[0].words, out_ed[0].words, strict=True
+    ):
+        assert w_a.start == w_b.start == w_c.start == w_d.start
+        assert w_a.end == w_b.end == w_c.end == w_d.end
+
+    # Word 0 trimmed tightly to ~1.88s (1.80s voice end + 0.06s pad), provenance tagged
+    assert out_0[0].words[0].end is not None and 1.82 <= out_0[0].words[0].end <= 1.94
+    assert out_0[0].words[0].provenance == "phase122_consensus_three_model+tail_trim"
+    # Word 1 (RoFormer -95 dB gate) & Word 2 (dropped body) strictly protected!
+    assert out_0[0].words[1].end == 5.6
+    assert out_0[0].words[2].end == 8.0
+    assert _count_explicit_lane_finite_overlaps(out_0) == (0, 0)

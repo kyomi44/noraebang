@@ -330,6 +330,7 @@ class Phase12SingingAlignerConfig:
     secondary_model_dir: str = ""
     w2vbert_model_dir: str = ""
     enable_vocable_guard: bool = True
+    enable_clean_stem_tail_trim: bool = True
     # Official Echora Kara v3-sung blank-free paced Viterbi defaults
     label_rules: str = "v3-sung"
     text_bonus: float = 0.4
@@ -965,12 +966,20 @@ def run_phase12_singing_aligner(
         from deepcuts.phase122_singing_consensus import (
             Phase122ConsensusConfig,
             apply_phase122_vocable_collapse_guard,
+            apply_phase123_clean_stem_end_consensus,
+            apply_phase123_word_2of3_start_arb,
+            build_clean_stem_w2vbert_activity,
             combine_phase122_consensus_spans,
+            debias_ctc_spans_independent_se,
             decode_w2vbert_corridor_spans,
             run_w2vbert_posterior_worker,
         )
 
         c_cfg = consensus_config if consensus_config is not None else Phase122ConsensusConfig()
+        s7_orig = list(raw_spans)
+        spans_300_orig: list[tuple[float, float]] | None = None
+        spans_wb_se: list[tuple[float, float]] | None = None
+        ctc_end_lag_s = 0.0
 
         if eff_consensus in ("two_model", "three_model"):
             sec_cfg = Phase12SingingAlignerConfig(
@@ -992,6 +1001,7 @@ def run_phase12_singing_aligner(
                     python_executable=cfg.python_executable,
                     timeout_s=cfg.worker_timeout_s,
                 )
+            spans_300_orig = list(spans_300)
 
             spans_wb: list[tuple[float, float]] | None = None
             wb_vad = None
@@ -1009,6 +1019,17 @@ def run_phase12_singing_aligner(
                     )
                 wb_vad = wb_bundle.vad_prob
                 wb_frame_s = wb_bundle.frame_s
+                # Phase 12.3: prefer gain-invariant separated vocals.wav activity for w2v-bert
+                # release tracking when profile is available (graceful fallback to full-mix VAD/F0).
+                dec_vad = wb_bundle.vad_prob
+                dec_f0v = wb_bundle.f0_voiced
+                if c_cfg.use_clean_stem_w2vbert_release and profile is not None:
+                    clean_pair = build_clean_stem_w2vbert_activity(
+                        profile, int(wb_bundle.lp29.shape[0]), wb_bundle.frame_s
+                    )
+                    if clean_pair is not None:
+                        dec_vad, dec_f0v = clean_pair
+
                 # Decode single-stream w2v-bert strictly on primary acoustic_lane == 0 words
                 l0_idxs = [k for k, lane in enumerate(flat_lanes) if lane == 0]
                 if l0_idxs:
@@ -1034,12 +1055,24 @@ def run_phase12_singing_aligner(
                         corridors_s=corridors,
                         soft_slope_per_s=c_cfg.corridor_soft_slope_per_s,
                         hard_pad_s=c_cfg.corridor_hard_pad_s,
-                        vad_prob=wb_bundle.vad_prob,
-                        f0_voiced=wb_bundle.f0_voiced,
+                        vad_prob=dec_vad,
+                        f0_voiced=dec_f0v,
                     )
                     spans_wb = [(float("nan"), float("nan"))] * len(flat_words)
                     for k, sp_val in zip(l0_idxs, l0_wb_spans, strict=True):
                         spans_wb[k] = sp_val
+
+                    if c_cfg.enable_independent_end_lag:
+                        l0_wb_se, _ls, ctc_end_lag_s = debias_ctc_spans_independent_se(
+                            [s7_orig[k] for k in l0_idxs],
+                            [spans_300[k] for k in l0_idxs],
+                            l0_wb_spans,
+                            config=c_cfg,
+                        )
+                        if l0_wb_se is not None:
+                            spans_wb_se = [(float("nan"), float("nan"))] * len(flat_words)
+                            for k, sp_val in zip(l0_idxs, l0_wb_se, strict=True):
+                                spans_wb_se[k] = sp_val
 
             raw_spans, c_stats = combine_phase122_consensus_spans(
                 raw_spans,
@@ -1055,8 +1088,12 @@ def run_phase12_singing_aligner(
                 "gap_swaps": c_stats.gap_swaps,
                 "c2of3_swaps": c_stats.c2of3_swaps,
                 "micro_edits": c_stats.micro_edits,
-                "ctc_lag_ms": c_stats.ctc_lag_ms,
                 "vocable_edits": 0,
+                "ctc_lag_ms": c_stats.ctc_lag_ms,
+                "ctc_end_lag_ms": round(ctc_end_lag_s * 1000.0, 2),
+                "start_outlier_edits": 0,
+                "end_consensus_edits": 0,
+                "tail_trim_edits": 0,
             }
 
         if cfg.enable_vocable_guard and c_cfg.enable_vocable_guard and profile is not None:
@@ -1068,6 +1105,29 @@ def run_phase12_singing_aligner(
                 config=c_cfg,
             )
             consensus_stats_dict["vocable_edits"] = n_voc
+
+        # Phase 12.3: word-level 2-of-3 start outlier arbitration + clean-stem 3-model end consensus
+        if spans_300_orig is not None and spans_wb_se is not None:
+            if c_cfg.enable_word_2of3_start_arb:
+                raw_spans, n_start_arb = apply_phase123_word_2of3_start_arb(
+                    raw_spans,
+                    s7_orig,
+                    spans_300_orig,
+                    spans_wb_se,
+                    word_lanes=flat_lanes,
+                    config=c_cfg,
+                )
+                consensus_stats_dict["start_outlier_edits"] = n_start_arb
+            if c_cfg.enable_clean_stem_end_consensus:
+                raw_spans, n_end_cons = apply_phase123_clean_stem_end_consensus(
+                    raw_spans,
+                    s7_orig,
+                    spans_300_orig,
+                    spans_wb_se,
+                    word_lanes=flat_lanes,
+                    config=c_cfg,
+                )
+                consensus_stats_dict["end_consensus_edits"] = n_end_cons
 
     prov_base = (
         f"phase122_consensus_{eff_consensus}" if eff_consensus != "off" else "phase12_echora_kara"
@@ -1107,6 +1167,19 @@ def run_phase12_singing_aligner(
                 aligned_lines[ed.line_idx].words
             ):
                 aligned_lines[ed.line_idx].words[ed.word_idx].provenance = f"{prov_base}+pillar_b"
+
+    if cfg.enable_clean_stem_tail_trim and profile is not None:
+        from deepcuts.phase122_singing_consensus import (
+            Phase122ConsensusConfig,
+            apply_phase123_clean_stem_tail_trim,
+        )
+
+        trim_cfg = consensus_config if consensus_config is not None else Phase122ConsensusConfig()
+        if trim_cfg.enable_clean_stem_tail_trim:
+            aligned_lines, n_trim = apply_phase123_clean_stem_tail_trim(
+                aligned_lines, profile, config=trim_cfg
+            )
+            consensus_stats_dict["tail_trim_edits"] = n_trim
 
     overlaps = _count_explicit_lane_finite_overlaps(aligned_lines)
     if overlaps != (0, 0):

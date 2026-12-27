@@ -115,6 +115,11 @@ def main() -> None:
         help="Disable Phase 12.2 strict vowel-only SwiftF0 vocable collapse guard",
     )
     ap.add_argument(
+        "--no-tail-trim",
+        action="store_true",
+        help="Disable Phase 12.3 body-verified clean-stem unvoiced-silence tail trimmer",
+    )
+    ap.add_argument(
         "--no-stem-routing",
         action="store_true",
         help="Disable Layer A duet-aware bidirectional karaoke stem routing (routed_lead/backing)",
@@ -167,13 +172,13 @@ def main() -> None:
         target_sd = src_sd
     else:
         meta_src = src_sd.load_meta()
-        eff_slug = _slugify(args.slug or f"{meta_src.title}-p122")
+        eff_slug = _slugify(args.slug or f"{meta_src.title}-p123")
         out_dir = (
             args.out_dir.expanduser().resolve()
             if args.out_dir is not None
             else Path(os.path.expanduser(str(DEFAULT_PHASE12_CACHE_DIR))) / "previews" / eff_slug
         )
-        suffix = " (Phase 12.1)" if args.consensus == "off" else " (Phase 12.2)"
+        suffix = " (Phase 12.1)" if args.consensus == "off" else " (Phase 12.3)"
         target_sd = _stage_readonly_copy(src, out_dir, title_suffix=suffix)
 
     meta = target_sd.load_meta()
@@ -231,6 +236,7 @@ def main() -> None:
             enable_lane_background_head=not args.no_bg_head,
             consensus_mode=args.consensus,  # type: ignore[arg-type]
             enable_vocable_guard=not args.no_vocable_guard,
+            enable_clean_stem_tail_trim=not args.no_tail_trim,
         )
     )
     print(
@@ -238,7 +244,7 @@ def main() -> None:
         f"  primary:   {p12_cfg.model_dir} (fusion={p12_cfg.fusion}, {p12_cfg.fusion_model or 'none'})\n"
         f"  secondary: {p12_cfg.secondary_model_dir or 'none'}\n"
         f"  w2v-bert:  {p12_cfg.w2vbert_model_dir or 'none'}\n"
-        f"  consensus: {p12_cfg.consensus_mode} | vocable_guard={p12_cfg.enable_vocable_guard}\n"
+        f"  consensus: {p12_cfg.consensus_mode} | vocable_guard={p12_cfg.enable_vocable_guard} | tail_trim={p12_cfg.enable_clean_stem_tail_trim}\n"
         f"  python:    {p12_cfg.python_executable or sys.executable}",
         flush=True,
     )
@@ -246,7 +252,12 @@ def main() -> None:
     prof = None
     l_db = b_db = None
     s_fs = 0.05
-    need_prof = (not args.no_pillar_b) or (not args.no_vocable_guard) or args.consensus != "off"
+    need_prof = (
+        (not args.no_pillar_b)
+        or (not args.no_vocable_guard)
+        or (not args.no_tail_trim)
+        or args.consensus != "off"
+    )
     if need_prof and stems is not None and stems.vocals.exists():
         prof = extract_label_free_acoustic_profile(
             src, stem_name="vocals.wav", use_f0=True, use_ctc_posteriors=True

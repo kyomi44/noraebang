@@ -905,6 +905,7 @@ class Pipeline:
             secondary_model_dir=acfg.phase12_secondary_model_dir,
             w2vbert_model_dir=acfg.phase12_w2vbert_model_dir,
             enable_vocable_guard=acfg.phase12_enable_vocable_guard,
+            enable_clean_stem_tail_trim=acfg.phase12_enable_clean_stem_tail_trim,
         )
 
         prof = None
@@ -914,6 +915,7 @@ class Pipeline:
         need_prof = (
             acfg.phase12_enable_pillar_b
             or acfg.phase12_enable_vocable_guard
+            or acfg.phase12_enable_clean_stem_tail_trim
             or acfg.phase12_consensus_mode != "off"
         )
         if need_prof and stems.vocals.exists():

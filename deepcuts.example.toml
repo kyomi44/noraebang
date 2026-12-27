@@ -103,6 +103,7 @@ phase12_consensus_mode = "auto"
 phase12_secondary_model_dir = ""
 phase12_w2vbert_model_dir = ""
 phase12_enable_vocable_guard = true
+phase12_enable_clean_stem_tail_trim = true
 use_mixed_performance_lattice = true
 
 [diarize]
