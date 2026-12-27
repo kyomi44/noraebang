@@ -55,6 +55,7 @@ def test_phase12_config_defaults_and_example_toml_parity() -> None:
     assert cfg.align.phase12_enable_clean_stem_tail_trim is True
     assert cfg.align.phase12_enable_crush_seam_rescue is True
     assert cfg.align.phase12_enable_clean_stem_secondary is True
+    assert cfg.align.phase12_enable_singing_held_note_extender is True
     assert cfg.align.use_phase105_zero_encoder_damping is True
     assert cfg.align.use_mixed_performance_lattice is True
 
@@ -796,13 +797,18 @@ def test_phase123_independent_se_lag_2of3_start_arb_and_end_consensus() -> None:
     assert abs(arb[5][0] - 0.5 * (s300[5][0] + deb[5][0])) < 1e-3
     assert arb[10] == base[10]  # Lane-1 untouched!
 
-    # Clean-stem 3-model end consensus blends 0.25 * wb_end into lane-0 agreeing ends
+    # Clean-stem 3-model end consensus blends w_end_wb * wb_end into lane-0 agreeing ends
     swb_early = [(p[0], p[1] - 0.16) for p in deb]
+    c_def = Phase122ConsensusConfig()
     end_out, n_end = apply_phase123_clean_stem_end_consensus(
-        arb, s700, s300, swb_early, word_lanes=lanes, config=Phase122ConsensusConfig()
+        arb, s700, s300, swb_early, word_lanes=lanes, config=c_def
     )
     assert n_end == 19  # 19 lane-0 words updated; lane-1 word 10 untouched
-    exp_e0 = round(0.75 * (0.65 * s700[0][1] + 0.35 * s300[0][1]) + 0.25 * swb_early[0][1], 4)
+    exp_e0 = round(
+        (1.0 - c_def.w_end_wb) * (0.65 * s700[0][1] + 0.35 * s300[0][1])
+        + c_def.w_end_wb * swb_early[0][1],
+        4,
+    )
     assert abs(end_out[0][1] - exp_e0) < 1e-4
     assert end_out[10] == arb[10]
 
@@ -1150,3 +1156,330 @@ def test_phase125_clean_stem_secondary_routing_w2vbert_reuse_and_lag_fallback(
         consensus_config=Phase122ConsensusConfig(enable_independent_end_lag=False),
     )
     assert res_shared_lag.consensus_stats["end_consensus_edits"] > 0
+
+
+def test_phase126_clean_stem_equal_weights_and_closed_dead_zone() -> None:
+    from deepcuts.phase122_singing_consensus import (
+        Phase122ConsensusConfig,
+        apply_phase123_clean_stem_end_consensus,
+        combine_phase122_consensus_spans,
+    )
+
+    cfg = Phase122ConsensusConfig()
+    # 0.32s disagreement (previously dropped in the 0.25..0.45s dead zone!) now blends cleanly!
+    s700 = [(1.32, 2.00)]
+    s300 = [(1.00, 1.60)]
+    swb = [(1.00, 1.60)]
+
+    out_mix, _ = combine_phase122_consensus_spans(
+        s700, s300, spans_wb=swb, secondary_clean_stem=False, config=cfg
+    )
+    out_clean, _ = combine_phase122_consensus_spans(
+        s700, s300, spans_wb=swb, secondary_clean_stem=True, config=cfg
+    )
+    assert abs(out_mix[0][0] - round(0.35 * 1.32 + 0.15 * 1.00 + 0.50 * 1.00, 4)) < 1e-4
+    assert abs(out_clean[0][0] - round(0.25 * 1.32 + 0.25 * 1.00 + 0.50 * 1.00, 4)) < 1e-4
+    assert abs(out_mix[0][1] - round(0.65 * 2.00 + 0.35 * 1.60, 4)) < 1e-4
+    assert abs(out_clean[0][1] - round(0.50 * 2.00 + 0.50 * 1.60, 4)) < 1e-4
+
+    e_clean, n_ec = apply_phase123_clean_stem_end_consensus(
+        out_clean, s700, s300, swb, secondary_clean_stem=True, config=cfg
+    )
+    assert n_ec == 1
+    assert abs(e_clean[0][1] - round(0.60 * (0.50 * 2.00 + 0.50 * 1.60) + 0.40 * 1.60, 4)) < 1e-4
+
+
+def test_phase126_singing_held_note_extender_guards_and_invariances() -> None:
+    from deepcuts.phase122_singing_consensus import (
+        W2vBertPosteriorBundle,
+        apply_phase126_singing_held_note_extender,
+        is_phase126_sustainable_hold_word,
+    )
+
+    # Phoneme sustainability guard (editorial-invariant, NFKD accent-folding, -ng/-gh/-che/-que/-gue)
+    for ok_w in (
+        "care",
+        "(Care!)",
+        '"you?"',
+        "true",
+        "(oh-oh-oh)",
+        "yeah",
+        "gone",
+        "dreamer",
+        "feel",
+        "crying",
+        "sing",
+        "long",
+        "high",
+        "through",
+        "maybe",
+        "karaoke",
+        "tongue",
+        "café",
+        "tú",
+        "está",
+    ):
+        assert is_phase126_sustainable_hold_word(ok_w) is True, ok_w
+    for bad_w in (
+        "night",
+        "(night!)",
+        "sides",
+        "breath",
+        "stop",
+        "like",
+        "love",
+        "check",
+        "laugh",
+        "cough",
+        "rough",
+        "tough",
+        "enough",
+        "ache",
+        "avalanche",
+        "unique",
+        "vague",
+        "league",
+    ):
+        assert is_phase126_sustainable_hold_word(bad_w) is False, bad_w
+
+    frame_s = 0.02
+    n_f = 900  # 18.0s
+    t = np.arange(n_f, dtype=np.float64) * frame_s
+
+    # Word 0 "care" [1.0..1.2s]: 80ms unvoiced dip at 1.24..1.32s, then loud -8 dB voiced hold
+    # through 3.6s, with a new-word w2v-bert burst at 2.90s -> MUST extend and stop cleanly <= 2.92s!
+    # Word 1 "night" [5.0..5.4s]: followed by loud -8 dB synth bleed 5.4..7.4s -> MUST NOT extend (stop coda)!
+    # Word 2 "true" [9.0..9.4s]: followed by faint -26 dB decay 9.4..11.0s -> MUST NOT extend (too quiet)!
+    # Word 3 "you" [13.0..13.4s]: lead drops while backing continues 13.4..15.4s -> MUST NOT extend (backing handover)!
+    loud_hold = (
+        ((t >= 1.0) & (t <= 1.24))
+        | ((t >= 1.32) & (t <= 3.6))
+        | ((t >= 5.0) & (t <= 7.4))
+        | ((t >= 9.0) & (t <= 9.4))
+        | ((t >= 13.0) & (t <= 15.4))
+    )
+    quiet_tail = (t > 9.4) & (t <= 11.0)
+    base_eff = np.where(loud_hold, -8.0, np.where(quiet_tail, -26.0, -55.0))
+    vo = np.where(loud_hold | quiet_tail, 1.0, 0.0)
+
+    lp29 = np.full((n_f, 29), -10.0, dtype=np.float32)
+    lp29[:, 28] = -0.02  # ~98% CTC blank everywhere (pure sustained vowel)
+    # Inject a new-word non-blank consonant burst at 2.90s (frame 145)
+    lp29[145:148, 28] = -4.0
+    lp29[145:148, 0] = -0.05
+    wb = W2vBertPosteriorBundle(lp29=lp29, frame_s=frame_s)
+
+    # Stem levels at 20 Hz (0.05s): lead dominant on word 0..2 body, hands off to backing after 13.4s
+    n_st = int(18.0 / 0.05)
+    t_st = np.arange(n_st, dtype=np.float64) * 0.05
+    lead_base = np.where((t_st >= 13.4) & (t_st <= 15.4), -48.0, -10.0)
+    back_base = np.where((t_st >= 13.4) & (t_st <= 15.4), -10.0, -35.0)
+
+    def _mk_prof(gain_db: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            frame_s=frame_s,
+            duration=18.0,
+            eff_db=base_eff + gain_db,
+            f0_voiced=vo,
+        )
+
+    def _mk_lines(decorated: bool) -> list[Line]:
+        txts = (
+            ["(Care!)", '"night,"', "[true]", "you?"]
+            if decorated
+            else ["care", "night", "true", "you"]
+        )
+        return [
+            Line(
+                words=[
+                    Word(
+                        text=txts[0],
+                        start=1.0,
+                        end=1.2,
+                        provenance="phase122_consensus_three_model",
+                    )
+                ],
+                role="backing" if decorated else "lead",
+                audio_route="keep" if decorated else "auto",
+                singer="B" if decorated else "A",
+            ),
+            Line(
+                words=[
+                    Word(
+                        text=txts[1],
+                        start=5.0,
+                        end=5.4,
+                        provenance="phase122_consensus_three_model",
+                    )
+                ]
+            ),
+            Line(
+                words=[
+                    Word(
+                        text=txts[2],
+                        start=9.0,
+                        end=9.4,
+                        provenance="phase122_consensus_three_model",
+                    )
+                ]
+            ),
+            Line(
+                words=[
+                    Word(
+                        text=txts[3],
+                        start=13.0,
+                        end=13.4,
+                        provenance="phase122_consensus_three_model",
+                    )
+                ]
+            ),
+        ]
+
+    out0, n0 = apply_phase126_singing_held_note_extender(
+        _mk_lines(False), wb, _mk_prof(0.0), lead_levels_db=lead_base, backing_levels_db=back_base
+    )
+    outp, np12 = apply_phase126_singing_held_note_extender(
+        _mk_lines(False),
+        wb,
+        _mk_prof(+12.0),
+        lead_levels_db=lead_base + 12.0,
+        backing_levels_db=back_base + 12.0,
+    )
+    outm, nm12 = apply_phase126_singing_held_note_extender(
+        _mk_lines(False),
+        wb,
+        _mk_prof(-12.0),
+        lead_levels_db=lead_base - 12.0,
+        backing_levels_db=back_base - 12.0,
+    )
+    outed, ned = apply_phase126_singing_held_note_extender(
+        _mk_lines(True), wb, _mk_prof(0.0), lead_levels_db=lead_base, backing_levels_db=back_base
+    )
+
+    assert n0 == np12 == nm12 == ned == 1
+    # Word 0 "care" bridged the 80ms dip and stopped cleanly at the 2.90s non-blank burst!
+    assert out0[0].words[0].end is not None and 2.84 <= out0[0].words[0].end <= 2.92
+    assert out0[0].words[0].provenance == "phase122_consensus_three_model+sing_hold"
+    # Words 1, 2, 3 strictly protected!
+    assert out0[1].words[0].end == 5.4
+    assert out0[2].words[0].end == 9.4
+    assert out0[3].words[0].end == 13.4
+    assert _count_explicit_lane_finite_overlaps(out0) == (0, 0)
+    # Exact +-12 dB gain invariance and 0.000000s editorial invariance!
+    for la, lb, lc, ld in zip(out0, outp, outm, outed, strict=True):
+        assert la.words[0].start == lb.words[0].start == lc.words[0].start == ld.words[0].start
+        assert la.words[0].end == lb.words[0].end == lc.words[0].end == ld.words[0].end
+
+    # None / malformed inputs fail gracefully without crashing
+    out_none, n_none = apply_phase126_singing_held_note_extender(
+        _mk_lines(False), None, _mk_prof(0.0)
+    )
+    assert n_none == 0 and out_none[0].words[0].end == 1.2
+
+    # Critic P0.2 regression: single NaN in lp29[:, 28] OR truncated wb_bundle MUST fail closed!
+    lp_nan = np.full((n_f, 29), -10.0, dtype=np.float32)
+    lp_nan[:, 28] = -0.50  # p_nb = 0.393 (4x above max_wb_nb=0.10!)
+    lp_nan[80, 28] = float("nan")
+    out_nan, n_nan = apply_phase126_singing_held_note_extender(
+        _mk_lines(False), W2vBertPosteriorBundle(lp29=lp_nan, frame_s=frame_s), _mk_prof(0.0)
+    )
+    assert n_nan == 0 and out_nan[0].words[0].end == 1.2
+
+    wb_short = W2vBertPosteriorBundle(lp29=lp29[:50], frame_s=frame_s)  # ends at 1.0s < pe=1.2s!
+    out_short, n_short = apply_phase126_singing_held_note_extender(
+        _mk_lines(False), wb_short, _mk_prof(0.0)
+    )
+    assert n_short == 0 and out_short[0].words[0].end == 1.2
+
+    # Critic P0.3 regression: flatline silence (-100 dB) or all-NaN eff_db MUST NOT extend!
+    flat_prof = SimpleNamespace(
+        frame_s=frame_s,
+        duration=18.0,
+        eff_db=np.full(n_f, -100.0, dtype=np.float64),
+        f0_voiced=np.ones(n_f, dtype=np.float64),
+    )
+    nan_prof = SimpleNamespace(
+        frame_s=frame_s,
+        duration=18.0,
+        eff_db=np.full(n_f, float("nan"), dtype=np.float64),
+        f0_voiced=np.ones(n_f, dtype=np.float64),
+    )
+    assert apply_phase126_singing_held_note_extender(_mk_lines(False), wb, flat_prof)[1] == 0
+    assert apply_phase126_singing_held_note_extender(_mk_lines(False), wb, nan_prof)[1] == 0
+
+    # Critic P1.3 regression: interleaved lane-1 backing word inside lane-0 gap must neither
+    # block lane-0 hold extension nor be mutated itself; provenance append is idempotent.
+    dual_lines = [
+        Line(
+            words=[
+                Word(
+                    text="care",
+                    start=1.0,
+                    end=1.2,
+                    acoustic_lane=0,
+                    provenance="phase122_consensus_three_model",
+                ),
+                Word(
+                    text="echo",
+                    start=1.8,
+                    end=2.4,
+                    acoustic_lane=1,
+                    provenance="phase122_consensus_three_model",
+                ),
+            ]
+        ),
+        Line(words=[Word(text="next", start=5.0, end=5.4, acoustic_lane=0)]),
+    ]
+    out_dual, n_dual = apply_phase126_singing_held_note_extender(dual_lines, wb, _mk_prof(0.0))
+    assert n_dual == 1
+    assert out_dual[0].words[0].end is not None and 2.84 <= out_dual[0].words[0].end <= 2.92
+    assert out_dual[0].words[1].start == 1.8 and out_dual[0].words[1].end == 2.4
+    assert out_dual[0].words[1].provenance == "phase122_consensus_three_model"
+    assert _count_explicit_lane_finite_overlaps(out_dual) == (0, 0)
+    # Idempotence on re-invocation
+    out_dual2, n_dual2 = apply_phase126_singing_held_note_extender(out_dual, wb, _mk_prof(0.0))
+    assert (
+        n_dual2 == 0
+        and out_dual2[0].words[0].provenance == "phase122_consensus_three_model+sing_hold"
+    )
+
+    # End-to-end run_phase12_singing_aligner wiring & disable toggle parity
+    cfg_on = Phase12SingingAlignerConfig(
+        model_dir="hcxlabs/echora-kara-700m-muq",
+        consensus_mode="three_model",
+        enable_pillar_b=False,
+        enable_singing_held_note_extender=True,
+    )
+    cfg_off = Phase12SingingAlignerConfig(
+        model_dir="hcxlabs/echora-kara-700m-muq",
+        consensus_mode="three_model",
+        enable_pillar_b=False,
+        enable_singing_held_note_extender=False,
+    )
+    e2e_lines = [
+        Line(words=[Word(text="care", acoustic_lane=0), Word(text="stop", acoustic_lane=0)])
+    ]
+    r_on = run_phase12_singing_aligner(
+        "/tmp/mix.wav",
+        e2e_lines,
+        duration_s=18.0,
+        config=cfg_on,
+        profile=_mk_prof(0.0),
+        precomputed_w2vbert_bundle=wb,
+        span_runner=lambda _r: [(1.0, 1.2), (5.0, 5.4)],
+        secondary_span_runner=lambda _r: [(1.0, 1.2), (5.0, 5.4)],
+    )
+    r_off = run_phase12_singing_aligner(
+        "/tmp/mix.wav",
+        e2e_lines,
+        duration_s=18.0,
+        config=cfg_off,
+        profile=_mk_prof(0.0),
+        precomputed_w2vbert_bundle=wb,
+        span_runner=lambda _r: [(1.0, 1.2), (5.0, 5.4)],
+        secondary_span_runner=lambda _r: [(1.0, 1.2), (5.0, 5.4)],
+    )
+    assert r_on.consensus_stats["sing_hold_edits"] == 1
+    assert r_off.consensus_stats["sing_hold_edits"] == 0
+    assert r_on.lines[0].words[0].end is not None and r_on.lines[0].words[0].end >= 2.80
+    assert r_off.lines[0].words[0].end is not None and r_off.lines[0].words[0].end <= 1.30

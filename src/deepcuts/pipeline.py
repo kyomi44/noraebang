@@ -954,6 +954,7 @@ class Pipeline:
             enable_clean_stem_tail_trim=acfg.phase12_enable_clean_stem_tail_trim,
             enable_crush_seam_rescue=acfg.phase12_enable_crush_seam_rescue,
             enable_clean_stem_secondary=acfg.phase12_enable_clean_stem_secondary,
+            enable_singing_held_note_extender=acfg.phase12_enable_singing_held_note_extender,
         )
 
         prof = None
@@ -1095,7 +1096,9 @@ class Pipeline:
             f" + phase12[fusion:{p12_res.fusion_mode}, "
             f"consensus:{p12_res.consensus_mode_used}, "
             f"bg_lane:{int(p12_res.used_lane_background_head)}, "
-            f"pb:{p12_res.pillar_b_edits_count}, interp:{p12_res.interpolated_words_count}]"
+            f"pb:{p12_res.pillar_b_edits_count}, "
+            f"sing_hold:{int(p12_res.consensus_stats.get('sing_hold_edits', 0))}, "
+            f"interp:{p12_res.interpolated_words_count}]"
             f"{p13_note}"
         )
         return (aln, note)

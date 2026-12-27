@@ -289,6 +289,8 @@ class AlignConfig(BaseModel):
     """Phase 12.4 outer-anchor guarded floor-crush interior seam rescue via clean-stem `w2v-bert`."""
     phase12_enable_clean_stem_secondary: bool = True
     """Phase 12.5 hybrid full-mix + clean-stem ensemble: route secondary `echora-kara-300m` onto separated `vocals.wav` when available while keeping primary `700m-muq` and `w2v-bert` on full-mix `audio.wav`."""
+    phase12_enable_singing_held_note_extender: bool = True
+    """Phase 12.6 singing-native held-note release physics: extends premature vowel/sonorant cutoffs across wide gaps using clean-stem voicing + `w2v-bert` CTC blank confirmation."""
     use_phase13_gap_reconciler: bool = False
     """Phase 13 (opt-in alongside `use_phase12_singing_aligner=True`): Strictly additive uncovered-sung-gap recovery using `hcxlabs/echora-kiki` + same-song official repeat snapping (`0` auto-mutation of existing official lines, `±12 dB` gain-invariant)."""
     reconcile_uncovered_lead_vocals: bool = False

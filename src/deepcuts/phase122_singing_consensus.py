@@ -1,4 +1,4 @@
-"""Phase 12.2–12.5 — Independent-Family Hybrid Singing Consensus & Clean-Stem Boundary Physics.
+"""Phase 12.2–12.6 — Independent-Family Hybrid Singing Consensus & Singing-Native Boundary Physics.
 
 Composes three complementary singing-trained aligners without any label-fitted parameters
 or song-specific rules:
@@ -23,10 +23,12 @@ Key First-Principles Mechanisms:
 - **2-of-3 Teleport / Outlier Pocket Guard:** On contiguous `>= 0.45s` `700m` vs `300m`
   disagreements, switches to `300m` when `300m` + debiased `w2v-bert` form a tight 2-of-3
   consensus (`med_3w <= 0.25s`, `med_7w >= 0.65s`, margin `>= 0.40s`).
-- **50/50 Independent-Family Micro-Consensus:** On tightly agreeing words (`<= 0.25s`), combines
-  `0.50` Echora-Kara family (`0.35 * 700m + 0.15 * 300m`) + `0.50` debiased `w2v-bert` on starts,
-  and `0.65 * 700m + 0.35 * 300m` on ends (minimum-variance unbiased ensemble across two
-  independent singing families).
+- **Closed-Dead-Zone Clean-Stem-Adaptive Micro-Consensus (`0.40s` starts / `0.45s` ends):**
+  Combines `0.50` Echora-Kara family (`0.25/0.25` when `300m` runs on clean `vocals.wav`, else
+  `0.35/0.15`) + `0.50` debiased `w2v-bert` on starts, and `0.60` Echora + `0.40` end-debiased
+  `w2v-bert` on ends.
+- **Singing-Native Held-Note Release Extender:** Extends premature vowel/sonorant cutoffs across
+  wide `>= 0.50s` gaps using clean-stem voicing + `w2v-bert` CTC blank confirmation.
 
 Permanent Guardrails (`AGENTS.md` §4):
 - Zero mutation of prior SHA-locked modules (`phase101`–`phase113`, `singing_ctc_trellis.py`).
@@ -44,6 +46,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -102,14 +105,20 @@ class Phase122ConsensusConfig:
     ctc_lag_min_pairs: int = 15
     ctc_lag_agree_73_s: float = 0.15
     ctc_lag_agree_7w_s: float = 0.35
-    # 50/50 independent-family micro-consensus weights (Echora family 0.35+0.15 vs w2v-bert 0.50)
-    micro_start_agree_s: float = 0.25
-    micro_end_agree_s: float = 0.30
+    # Independent-family micro-consensus weights & closed-dead-zone agreement windows (Phase 12.6):
+    # Full-mix fallback keeps 700m > 300m (0.35/0.15, 0.65/0.35); clean-stem 300m uses equal 50/50
+    # within the Echora family (0.25/0.25 starts, 0.50/0.50 two-model/end-base).
+    micro_start_agree_s: float = 0.40
+    micro_end_agree_s: float = 0.45
     w_start_700: float = 0.35
     w_start_300: float = 0.15
+    w_start_700_clean_sec: float = 0.25
+    w_start_300_clean_sec: float = 0.25
     w_start_wb: float = 0.50
     w_two_model_700: float = 0.65
     w_two_model_300: float = 0.35
+    w_two_model_700_clean_sec: float = 0.50
+    w_two_model_300_clean_sec: float = 0.50
     # Corridor CTC decoding parameters for w2v-bert
     corridor_pad_s: float = 3.0
     corridor_soft_slope_per_s: float = 1.2
@@ -127,8 +136,8 @@ class Phase122ConsensusConfig:
     ctc_end_lag_agree_73_s: float = 0.20
     ctc_end_lag_agree_7w_s: float = 0.45
     enable_clean_stem_end_consensus: bool = True
-    w_end_wb: float = 0.25
-    micro_end_wb_agree_s: float = 0.35
+    w_end_wb: float = 0.40
+    micro_end_wb_agree_s: float = 0.45
     enable_word_2of3_start_arb: bool = True
     word_2of3_pair_agree_s: float = 0.16
     word_2of3_outlier_min_s: float = 0.24
@@ -146,12 +155,23 @@ class Phase122ConsensusConfig:
     crush_seam_min_wb_dur_s: float = 0.32
     crush_seam_min_shift_s: float = 0.25
     crush_seam_max_outer_73_s: float = 1.0
+    # Phase 12.6: Phoneme-, loudness-, and w2v-bert-CTC-blank-guarded singing held-note release physics
+    enable_singing_held_note_extender: bool = True
+    sing_hold_min_ext_s: float = 0.40
+    sing_hold_max_ext_s: float = 3.50
+    sing_hold_db_thr: float = -18.0
+    sing_hold_min_p50_db: float = -12.0
+    sing_hold_min_voiced_frac: float = 0.70
+    sing_hold_max_dip_s: float = 0.14
+    sing_hold_max_wb_nb: float = 0.10
+    sing_hold_burst_wb_nb: float = 0.45
+    sing_hold_min_gap_s: float = 0.50
     min_word_span_s: float = 0.04
 
 
 @dataclass(frozen=True)
 class Phase122ConsensusStats:
-    """Diagnostic telemetry emitted by Phase 12.2–12.4 consensus and boundary physics."""
+    """Diagnostic telemetry emitted by Phase 12.2–12.6 consensus and boundary physics."""
 
     gap_swaps: int = 0
     c2of3_swaps: int = 0
@@ -163,6 +183,7 @@ class Phase122ConsensusStats:
     end_consensus_edits: int = 0
     tail_trim_edits: int = 0
     crush_seam_edits: int = 0
+    sing_hold_edits: int = 0
 
 
 def is_phase122_strict_vowel_vocable(text: str) -> bool:
@@ -797,6 +818,7 @@ def apply_phase123_clean_stem_end_consensus(
     spans_wb_se: Sequence[tuple[float, float]] | None,
     *,
     word_lanes: Sequence[int] | None = None,
+    secondary_clean_stem: bool = False,
     config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
 ) -> tuple[list[tuple[float, float]], int]:
     """Blend independent end-debiased clean-stem `w2v-bert` into closely agreeing lane-0 word ends."""
@@ -815,6 +837,16 @@ def apply_phase123_clean_stem_end_consensus(
 
     lanes = [int(x) for x in word_lanes] if word_lanes is not None else [0] * n
     w_ech = 1.0 - w_wb
+    w7_two = (
+        float(config.w_two_model_700_clean_sec)
+        if secondary_clean_stem
+        else float(config.w_two_model_700)
+    )
+    w3_two = (
+        float(config.w_two_model_300_clean_sec)
+        if secondary_clean_stem
+        else float(config.w_two_model_300)
+    )
     agree_s = float(config.micro_end_wb_agree_s)
     end_agree_73 = float(config.micro_end_agree_s)
     min_span = float(config.min_word_span_s)
@@ -834,11 +866,279 @@ def apply_phase123_clean_stem_end_consensus(
         ):
             continue
         if abs(a7[1] - a3[1]) <= end_agree_73 and abs(ce - aw[1]) <= agree_s:
-            ech_e = config.w_two_model_700 * a7[1] + config.w_two_model_300 * a3[1]
+            ech_e = w7_two * a7[1] + w3_two * a3[1]
             ne = round(w_ech * ech_e + w_wb * aw[1], 4)
             if ne > cs + min_span:
                 out[k] = (cs, ne)
                 edited += 1
+
+    return out, edited
+
+
+_SUSTAINABLE_HOLD_END_RE = re.compile(r"(?:[aeiouy]h?|[rlmnw])$")
+_HARD_OBSTRUENT_END_RE = re.compile(r"(?:[tpkdbgszfvxcj]|ch|sh|th)$")
+_GH_VOICELESS_F_WORDS: frozenset[str] = frozenset(
+    {"cough", "rough", "tough", "enough", "trough", "laugh", "draught", "sough", "chough"}
+)
+_EXPLICIT_SUSTAINABLE_E_WORDS: frozenset[str] = frozenset(
+    {"maybe", "karaoke", "tongue", "acne", "recipe", "epitome", "hyperbole", "finale"}
+)
+
+
+def is_phase126_sustainable_hold_word(text: str) -> bool:
+    """Return True iff `text` ends in a vowel or sustainable sonorant (strictly editorial-invariant).
+
+    NFKD-folds Latin diacritics (`café -> cafe`, `tú -> tu`), allows nasal `-ng` (`crying`, `sing`)
+    and silent `-igh`/`-ough` vowel codas (`high`, `through`) while rejecting `/f/` `-gh` words
+    (`laugh`, `cough`, `enough`), `-che`/`-que`/`-gue` obstruents (`ache`, `unique`, `vague`),
+    and stop/sibilant codas (`night`, `sides`, `breath`, `stop`, `like`, `love`).
+    """
+    sanitized = sanitize_phase12_word_for_phonetics(text).lower()
+    # Check before stripping diacritics: an accented final vowel (café, cliché, touché, tú, está)
+    # is always a pronounced open vowel, never a silent English final '-e'.
+    alpha_chars = [ch for ch in sanitized if ch.isalpha()]
+    if alpha_chars:
+        last_nfkd = unicodedata.normalize("NFKD", alpha_chars[-1])
+        if (
+            len(last_nfkd) >= 2
+            and last_nfkd[0] in "aeiouy"
+            and any(unicodedata.category(c) == "Mn" for c in last_nfkd[1:])
+        ):
+            return True
+    folded = "".join(
+        ch for ch in unicodedata.normalize("NFKD", sanitized) if unicodedata.category(ch) != "Mn"
+    )
+    clean = re.sub(r"[^a-z]+", "", folded)
+    if not clean:
+        return False
+    # Explicit vowel/nasal exceptions checked BEFORE obstruent rejection
+    if clean in _EXPLICIT_SUSTAINABLE_E_WORDS:
+        return True
+    if clean.endswith("ng"):
+        return True
+    if clean.endswith("gh"):
+        if clean in _GH_VOICELESS_F_WORDS or clean.endswith("augh"):
+            return False
+        return clean.endswith(("igh", "ough"))
+    # Reject silent-e obstruents (-che, -que, -gue, and consonant-obstruent + e like -ke/-de/-ve)
+    if clean.endswith(("che", "que", "gue")):
+        return False
+    if clean.endswith("e") and len(clean) >= 3 and clean[-2] in "tpkdbgszfvxcj":
+        return False
+    if _HARD_OBSTRUENT_END_RE.search(clean):
+        return False
+    return bool(_SUSTAINABLE_HOLD_END_RE.search(clean))
+
+
+def apply_phase126_singing_held_note_extender(
+    lines: Sequence[Any],
+    wb_bundle: W2vBertPosteriorBundle | None,
+    profile: Any | None,
+    *,
+    lead_levels_db: Sequence[float] | None = None,
+    backing_levels_db: Sequence[float] | None = None,
+    stem_frame_s: float = 0.05,
+    config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
+) -> tuple[list[Any], int]:
+    """Extend premature held-note cutoffs using clean-stem voicing + singing `w2v-bert` CTC blanks.
+
+    Strictly zero-training, `±12 dB` gain-invariant, `0.000000s` editorial-invariant, and
+    `(0, 0)` intra-lane overlap-safe. Operates only on explicit `acoustic_lane == 0` words ending
+    in sustainable vowels/sonorants followed by a wide `>= sing_hold_min_gap_s` gap where:
+      1. Clean `vocals.wav` stays voiced & strong (`eff_rel >= sing_hold_db_thr`, median body
+         `>= sing_hold_min_p50_db`, voiced fraction `>= sing_hold_min_voiced_frac`), bridging
+         brief `<= sing_hold_max_dip_s` unvoiced consonant/glottal dips;
+      2. Singing-trained `w2v-bert` confirms CTC blank (`mean(1 - P(blank)) <= sing_hold_max_wb_nb`)
+         and stops immediately on any `> sing_hold_burst_wb_nb` new-phoneme burst;
+      3. When `lead`/`backing` stems exist, blocks extension if a lead-dominant word hands off
+         to a backing-only hold.
+    """
+    out = [ln.model_copy(deep=True) for ln in lines]
+    if not config.enable_singing_held_note_extender or wb_bundle is None or profile is None:
+        return out, 0
+    lp29 = getattr(wb_bundle, "lp29", None)
+    if lp29 is None or lp29.ndim != 2 or lp29.shape[0] < 10 or lp29.shape[1] <= 28:
+        return out, 0
+    eff_raw = getattr(profile, "eff_db", None)
+    vo_raw = getattr(profile, "f0_voiced", None)
+    if eff_raw is None or vo_raw is None:
+        return out, 0
+
+    prof_fs = max(1e-4, float(getattr(profile, "frame_s", 0.02) or 0.02))
+    eff = np.clip(
+        np.nan_to_num(
+            np.asarray(eff_raw, dtype=np.float64).ravel(),
+            nan=-200.0,
+            neginf=-200.0,
+            posinf=120.0,
+        ),
+        -300.0,
+        300.0,
+    )
+    vo = np.clip(
+        np.nan_to_num(
+            np.asarray(vo_raw, dtype=np.float64).ravel(),
+            nan=0.0,
+            neginf=0.0,
+            posinf=1.0,
+        ),
+        0.0,
+        1.0,
+    )
+    n_src = min(len(eff), len(vo))
+    if n_src < 10:
+        return out, 0
+    eff, vo = eff[:n_src], vo[:n_src]
+    # Gain-invariant dynamic-range guard: flatline silence / all-NaN profiles cannot drive holds
+    p95 = float(np.percentile(eff, 95))
+    if p95 - float(np.percentile(eff, 5)) < 6.0:
+        return out, 0
+    rel = np.round(eff - p95, 2)
+    prof_dur = float(getattr(profile, "duration", 0.0) or 0.0)
+    if prof_dur <= 0.0 or not math.isfinite(prof_dur):
+        prof_dur = n_src * prof_fs
+
+    wfs = max(1e-4, float(getattr(wb_bundle, "frame_s", 0.02) or 0.02))
+    # Fail-closed on NaN/-inf blank log-probs (mapped to -20.0 -> p_nb ~= 1.0, never passes guard)
+    blank_lp = np.nan_to_num(
+        np.asarray(lp29[:, 28], dtype=np.float64), nan=-20.0, neginf=-20.0, posinf=0.0
+    )
+    p_nb_all = 1.0 - np.exp(np.clip(blank_lp, -20.0, 0.0))
+    n_wb = len(p_nb_all)
+    wb_dur = n_wb * wfs
+
+    s_fs = max(1e-4, float(stem_frame_s or 0.05))
+    has_lb = False
+    l_rel = np.zeros(0, dtype=np.float64)
+    lb_diff = np.zeros(0, dtype=np.float64)
+    if lead_levels_db is not None and backing_levels_db is not None:
+        l_arr = np.clip(
+            np.nan_to_num(
+                np.asarray(lead_levels_db, dtype=np.float64).ravel(),
+                nan=-200.0,
+                neginf=-200.0,
+                posinf=120.0,
+            ),
+            -300.0,
+            300.0,
+        )
+        b_arr = np.clip(
+            np.nan_to_num(
+                np.asarray(backing_levels_db, dtype=np.float64).ravel(),
+                nan=-200.0,
+                neginf=-200.0,
+                posinf=120.0,
+            ),
+            -300.0,
+            300.0,
+        )
+        n_lb = min(len(l_arr), len(b_arr))
+        if n_lb > 10:
+            has_lb = True
+            l_arr, b_arr = l_arr[:n_lb], b_arr[:n_lb]
+            l_rel = np.round(l_arr - float(np.percentile(l_arr, 95)), 2)
+            lb_diff = np.round(l_arr - b_arr, 2)
+
+    min_span = float(config.min_word_span_s)
+    min_ext = float(config.sing_hold_min_ext_s)
+    max_ext = float(config.sing_hold_max_ext_s)
+    db_thr = float(config.sing_hold_db_thr)
+    min_p50 = float(config.sing_hold_min_p50_db)
+    min_vo_frac = float(config.sing_hold_min_voiced_frac)
+    max_dip_frames = max(1, int(round(float(config.sing_hold_max_dip_s) / prof_fs)))
+    burst_warmup_frames = max(1, int(round(0.10 / prof_fs)))
+    max_wb_nb = float(config.sing_hold_max_wb_nb)
+    burst_wb_nb = float(config.sing_hold_burst_wb_nb)
+    min_gap = float(config.sing_hold_min_gap_s)
+
+    flat = [(li, wi, w) for li, ln in enumerate(out) for wi, w in enumerate(ln.words)]
+    edited = 0
+
+    for idx_f, (_li, _wi, w) in enumerate(flat):
+        if (getattr(w, "acoustic_lane", None) or 0) != 0:
+            continue
+        base_prov = str(getattr(w, "provenance", "") or "")
+        if "+sing_hold" in base_prov or base_prov == "sing_hold":
+            continue
+        if w.start is None or w.end is None:
+            continue
+        ps, pe = float(w.start), float(w.end)
+        if not (math.isfinite(ps) and math.isfinite(pe) and pe > ps):
+            continue
+        if not is_phase126_sustainable_hold_word(str(getattr(w, "text", ""))):
+            continue
+
+        next_s = prof_dur
+        for j_f in range(idx_f + 1, len(flat)):
+            nw = flat[j_f][2]
+            if (
+                (getattr(nw, "acoustic_lane", None) or 0) == 0
+                and nw.start is not None
+                and math.isfinite(float(nw.start))
+            ):
+                next_s = float(nw.start)
+                break
+        if next_s - pe < min_gap:
+            continue
+
+        f_cur = max(0, int(round(pe / prof_fs)))
+        hard_cap_t = min(prof_dur, wb_dur, next_s - min_span, pe + max_ext)
+        f_lim = min(n_src, int(round(hard_cap_t / prof_fs)))
+        if f_lim <= f_cur:
+            continue
+
+        unv = 0
+        last_act = f_cur
+        for fi in range(f_cur, f_lim):
+            wf = int(round((fi * prof_fs) / wfs))
+            if wf >= n_wb:
+                break
+            if fi > f_cur + burst_warmup_frames and p_nb_all[wf] > burst_wb_nb:
+                break
+            if rel[fi] >= db_thr and vo[fi] > 0.5:
+                unv = 0
+                last_act = fi + 1
+            else:
+                unv += 1
+                if unv > max_dip_frames:
+                    break
+
+        new_e = min(hard_cap_t, last_act * prof_fs)
+        if new_e - pe < min_ext:
+            continue
+
+        e_i0 = max(0, int(round((pe + min_span) / prof_fs)))
+        e_i1 = min(n_src, int(round(new_e / prof_fs)))
+        if e_i1 <= e_i0 + 2:
+            continue
+        if float(np.percentile(rel[e_i0:e_i1], 50)) < min_p50:
+            continue
+        if float(np.mean(vo[e_i0:e_i1] > 0.5)) < min_vo_frac:
+            continue
+
+        w0 = max(0, int(round((pe + min_span) / wfs)))
+        w1 = min(n_wb, int(round(new_e / wfs)))
+        if w1 <= w0 or float(np.mean(p_nb_all[w0:w1])) > max_wb_nb:
+            continue
+
+        if has_lb:
+            n_lb = len(lb_diff)
+            s0 = max(0, int(round(ps / s_fs)))
+            s1 = min(n_lb, max(s0 + 1, int(round(pe / s_fs))))
+            e0 = max(0, int(round(pe / s_fs)))
+            e1 = min(n_lb, max(e0 + 1, int(round(new_e / s_fs))))
+            if s1 > s0 and e1 > e0:
+                body_lead_dom = float(np.median(lb_diff[s0:s1]))
+                ext_lead_dom = float(np.median(lb_diff[e0:e1]))
+                ext_lead_rel = float(np.percentile(l_rel[e0:e1], 75))
+                if body_lead_dom >= 3.0 and ext_lead_dom <= -6.0 and ext_lead_rel < -24.0:
+                    continue
+
+        w.end = round(new_e, 4)
+        base_prov = str(getattr(w, "provenance", "") or "")
+        if "+sing_hold" not in base_prov and base_prov != "sing_hold":
+            w.provenance = f"{base_prov}+sing_hold" if base_prov else "sing_hold"
+        edited += 1
 
     return out, edited
 
@@ -1008,6 +1308,7 @@ def combine_phase122_consensus_spans(
     wb_frame_s: float = 0.02,
     profile: Any | None = None,
     word_lanes: Sequence[int] | None = None,
+    secondary_clean_stem: bool = False,
     config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
 ) -> tuple[list[tuple[float, float]], Phase122ConsensusStats]:
     """Arbitrate primary (`700m`), secondary (`300m`), and independent CTC (`w2v-bert`) spans.
@@ -1045,6 +1346,22 @@ def combine_phase122_consensus_spans(
                 wb_debiased[k] = val
 
     _ = (wb_vad, wb_frame_s, profile)
+    w_s7 = (
+        float(config.w_start_700_clean_sec) if secondary_clean_stem else float(config.w_start_700)
+    )
+    w_s3 = (
+        float(config.w_start_300_clean_sec) if secondary_clean_stem else float(config.w_start_300)
+    )
+    w_two7 = (
+        float(config.w_two_model_700_clean_sec)
+        if secondary_clean_stem
+        else float(config.w_two_model_700)
+    )
+    w_two3 = (
+        float(config.w_two_model_300_clean_sec)
+        if secondary_clean_stem
+        else float(config.w_two_model_300)
+    )
     out = [tuple(p) for p in spans_700]
     c2of3_swaps = 0
     micro_edits = 0
@@ -1151,18 +1468,14 @@ def combine_phase122_consensus_spans(
                 and abs(a7[0] - a3[0]) <= config.micro_start_agree_s
                 and abs(a7[0] - aw[0]) <= config.micro_start_agree_s
             ):
-                ns = (
-                    config.w_start_700 * a7[0]
-                    + config.w_start_300 * a3[0]
-                    + config.w_start_wb * aw[0]
-                )
+                ns = w_s7 * a7[0] + w_s3 * a3[0] + config.w_start_wb * aw[0]
                 edited = True
             elif abs(a7[0] - a3[0]) <= config.micro_start_agree_s:
-                ns = config.w_two_model_700 * a7[0] + config.w_two_model_300 * a3[0]
+                ns = w_two7 * a7[0] + w_two3 * a3[0]
                 edited = True
 
             if abs(a7[1] - a3[1]) <= config.micro_end_agree_s:
-                ne = config.w_two_model_700 * a7[1] + config.w_two_model_300 * a3[1]
+                ne = w_two7 * a7[1] + w_two3 * a3[1]
                 edited = True
 
             if edited and ne > ns + config.min_word_span_s:
@@ -1597,6 +1910,7 @@ __all__ = [
     "apply_phase123_clean_stem_tail_trim",
     "apply_phase123_word_2of3_start_arb",
     "apply_phase124_anchored_crush_seam_rescue",
+    "apply_phase126_singing_held_note_extender",
     "build_clean_stem_w2vbert_activity",
     "combine_phase122_consensus_spans",
     "debias_ctc_spans_independent_se",
@@ -1604,5 +1918,6 @@ __all__ = [
     "decode_w2vbert_corridor_spans",
     "estimate_phase122_vocable_syllables",
     "is_phase122_strict_vowel_vocable",
+    "is_phase126_sustainable_hold_word",
     "run_w2vbert_posterior_worker",
 ]

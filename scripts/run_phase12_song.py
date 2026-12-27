@@ -130,6 +130,11 @@ def main() -> None:
         help="Disable Phase 12.5 clean-stem vocals.wav routing for secondary echora-kara-300m",
     )
     ap.add_argument(
+        "--no-sing-hold",
+        action="store_true",
+        help="Disable Phase 12.6 singing-native held-note release extender",
+    )
+    ap.add_argument(
         "--transcribe-kiki",
         action="store_true",
         help="Phase 13 standalone mode: transcribe lyrics directly from vocals.wav/audio.wav with echora-kiki instead of loading existing lyrics",
@@ -192,13 +197,13 @@ def main() -> None:
         target_sd = src_sd
     else:
         meta_src = src_sd.load_meta()
-        eff_slug = _slugify(args.slug or f"{meta_src.title}-p125")
+        eff_slug = _slugify(args.slug or f"{meta_src.title}-p126")
         out_dir = (
             args.out_dir.expanduser().resolve()
             if args.out_dir is not None
             else Path(os.path.expanduser(str(DEFAULT_PHASE12_CACHE_DIR))) / "previews" / eff_slug
         )
-        suffix = " (Phase 12.1)" if args.consensus == "off" else " (Phase 12.5)"
+        suffix = " (Phase 12.1)" if args.consensus == "off" else " (Phase 12.6)"
         target_sd = _stage_readonly_copy(src, out_dir, title_suffix=suffix)
 
     meta = target_sd.load_meta()
@@ -276,6 +281,7 @@ def main() -> None:
             enable_clean_stem_tail_trim=not args.no_tail_trim,
             enable_crush_seam_rescue=not args.no_crush_seam,
             enable_clean_stem_secondary=not args.no_clean_stem_secondary,
+            enable_singing_held_note_extender=not args.no_sing_hold,
         )
     )
     print(
@@ -284,7 +290,9 @@ def main() -> None:
         f"  secondary: {p12_cfg.secondary_model_dir or 'none'} (clean_stem={p12_cfg.enable_clean_stem_secondary})\n"
         f"  w2v-bert:  {p12_cfg.w2vbert_model_dir or 'none'}\n"
         f"  consensus: {p12_cfg.consensus_mode} | vocable_guard={p12_cfg.enable_vocable_guard} "
-        f"| tail_trim={p12_cfg.enable_clean_stem_tail_trim} | crush_seam={p12_cfg.enable_crush_seam_rescue}\n"
+        f"| tail_trim={p12_cfg.enable_clean_stem_tail_trim} "
+        f"| crush_seam={p12_cfg.enable_crush_seam_rescue} "
+        f"| sing_hold={p12_cfg.enable_singing_held_note_extender}\n"
         f"  python:    {p12_cfg.python_executable or sys.executable}",
         flush=True,
     )

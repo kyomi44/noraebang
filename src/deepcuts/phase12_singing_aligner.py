@@ -333,6 +333,7 @@ class Phase12SingingAlignerConfig:
     enable_clean_stem_tail_trim: bool = True
     enable_crush_seam_rescue: bool = True
     enable_clean_stem_secondary: bool = True
+    enable_singing_held_note_extender: bool = True
     # Official Echora Kara v3-sung blank-free paced Viterbi defaults
     label_rules: str = "v3-sung"
     text_bonus: float = 0.4
@@ -1124,6 +1125,7 @@ def run_phase12_singing_aligner(
                 wb_frame_s=wb_frame_s,
                 profile=profile,
                 word_lanes=flat_lanes,
+                secondary_clean_stem=used_clean_stem_sec,
                 config=c_cfg,
             )
             consensus_stats_dict = {
@@ -1137,6 +1139,7 @@ def run_phase12_singing_aligner(
                 "end_consensus_edits": 0,
                 "tail_trim_edits": 0,
                 "crush_seam_edits": 0,
+                "sing_hold_edits": 0,
                 "secondary_clean_stem": int(used_clean_stem_sec),
             }
 
@@ -1169,6 +1172,7 @@ def run_phase12_singing_aligner(
                     spans_300_orig,
                     spans_wb_se,
                     word_lanes=flat_lanes,
+                    secondary_clean_stem=used_clean_stem_sec,
                     config=c_cfg,
                 )
                 consensus_stats_dict["end_consensus_edits"] = n_end_cons
@@ -1222,6 +1226,25 @@ def run_phase12_singing_aligner(
                 aligned_lines[ed.line_idx].words
             ):
                 aligned_lines[ed.line_idx].words[ed.word_idx].provenance = f"{prov_base}+pillar_b"
+
+    if cfg.enable_singing_held_note_extender and wb_bundle_out is not None and profile is not None:
+        from deepcuts.phase122_singing_consensus import (
+            Phase122ConsensusConfig,
+            apply_phase126_singing_held_note_extender,
+        )
+
+        hold_cfg = consensus_config if consensus_config is not None else Phase122ConsensusConfig()
+        if hold_cfg.enable_singing_held_note_extender:
+            aligned_lines, n_hold = apply_phase126_singing_held_note_extender(
+                aligned_lines,
+                wb_bundle_out,
+                profile,
+                lead_levels_db=lead_levels_db,
+                backing_levels_db=backing_levels_db,
+                stem_frame_s=stem_frame_s,
+                config=hold_cfg,
+            )
+            consensus_stats_dict["sing_hold_edits"] = n_hold
 
     if cfg.enable_clean_stem_tail_trim and profile is not None:
         from deepcuts.phase122_singing_consensus import (

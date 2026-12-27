@@ -48,7 +48,7 @@ lead stem ──► [1. islands.py] Energy + Silero VAD + SwiftF0 voicing ──
 Legacy CTC strategies (`auto`, `global`, `anchored`) remain available via `--strategy auto`
 for direct comparison.
 
-### Phase 12 Singing-Trained Full-Mix Backbone & 12.2–12.5 Hybrid Consensus (Opt-In)
+### Phase 12 Singing-Trained Full-Mix Backbone & 12.2–12.6 Hybrid Consensus (Opt-In)
 
 When `align.use_phase12_singing_aligner = true` (or via `scripts/run_phase12_song.py`), alignment
 replaces the speech-trained cascade with an independent-family hybrid full-mix + clean-stem
@@ -56,21 +56,24 @@ singing-trained backbone (`hcxlabs/echora-kara-700m-muq` + `w2v-bert-2.0-music-l
 full-mix `audio.wav`, paired with secondary `echora-kara-300m` on separated `stems/vocals.wav`
 when available to break correlated dense-mix sibling collapses while staying immune to RoFormer
 vocal-gutting) composed with `-24 dB` reverb-gated clean-stem `w2v-bert` release tracking,
-independent start/end CTC lag calibration, word-level 2-of-3 start outlier arbitration,
-outer-anchor guarded floor-crush interior seam rescue, 3-model clean-stem end micro-consensus,
-a strict vowel-only `SwiftF0` vocable collapse guard, frozen Phase 11.1 `Pillar B` voiced-sustain
-release physics, and a body-verified, RoFormer-gate-safe clean-stem unvoiced-silence tail trimmer:
+independent start/end CTC lag calibration, closed-dead-zone (`0.40s`/`0.45s`) clean-stem-adaptive
+3-model consensus, word-level 2-of-3 start outlier arbitration, outer-anchor guarded floor-crush
+interior seam rescue, a strict vowel-only `SwiftF0` vocable collapse guard, frozen Phase 11.1
+`Pillar B` voiced-sustain release physics, phoneme-/loudness-/`w2v-bert`-CTC-blank-guarded
+singing-native held-note release extension (`Phase 12.6`), and a body-verified, RoFormer-gate-safe
+clean-stem unvoiced-silence tail trimmer:
 
 ```
 audio.wav (full mix) ─► [phase12_singing_aligner.py] echora-kara-700m-muq + w2v-bert posteriors
 stems/vocals.wav     ─► [phase12_singing_aligner.py] echora-kara-300m (clean-stem decorrelation)
                      ─► [phase122_singing_consensus.py] -24dB f0-gated w2v-bert corridor CTC
                         + independent (S, E) lag self-cal + 2-of-3 teleport & start outlier arb
-                        + anchored floor-crush seam rescue + 3-model (S, E) micro-consensus
+                        + anchored floor-crush seam rescue + closed-dead-zone 3-model consensus
                         + strict vowel vocable DP
                                                            │
 stems/{vocals,lead,backing}.wav ─► [phase111_release_physics.py] Pillar B voiced-sustain holds
-                                ─► [phase122_singing_consensus.py] body-verified silent tail trim
+                                ─► [phase122_singing_consensus.py] singing held-note extender
+                                   + body-verified silent tail trim
                                                            │
                                                            ▼
                               alignment.json -> out/studio_room.json (Norae Web Studio UI)
