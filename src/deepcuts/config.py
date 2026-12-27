@@ -86,8 +86,16 @@ class LyricsConfig(BaseModel):
     duration_tolerance: float = 3.0
     """Seconds of slack when matching LRCLIB entries to your file's duration."""
     asr_fallback: bool = False
-    """Transcribe the vocal stem with WhisperX when no lyrics are found anywhere."""
+    """Transcribe the vocal stem when no lyrics are found anywhere."""
+    asr_backend: Literal["whisperx", "echora_kiki"] = "whisperx"
+    """Standalone ASR backend used by `asr_fallback` (`'whisperx'` legacy default, or `'echora_kiki'` Phase 13 singing-trained transcriber)."""
     asr_model: str = "large-v3"
+    echora_kiki_model_dir: str = ""
+    """Optional path to local `hcxlabs/echora-kiki` checkpoint; empty auto-discovers `~/.cache/deepcuts/phase12/models/echora-kiki`."""
+    echora_kiki_python: str = ""
+    """Optional isolated Python interpreter for Phase 13 `echora-kiki`; empty auto-discovers `~/.cache/deepcuts/phase12/venv/bin/python`."""
+    echora_kiki_threads: int = 4
+    """CPU thread count for isolated `echora-kiki` worker inference."""
     mode: Literal["official", "verify", "transcribe"] = "official"
     """official = published LRCLIB/syncedlyrics; verify = audio-verify published lyrics against
     vocals.wav via Gemini (fixes live variations, drops phantom echoes & fake phonetic filler);
@@ -279,6 +287,8 @@ class AlignConfig(BaseModel):
     """Phase 12.3 body-verified, RoFormer-gate-safe clean-stem unvoiced-silence tail trimmer on separated `vocals.wav`."""
     phase12_enable_crush_seam_rescue: bool = True
     """Phase 12.4 outer-anchor guarded floor-crush interior seam rescue via clean-stem `w2v-bert`."""
+    use_phase13_gap_reconciler: bool = False
+    """Phase 13 (opt-in alongside `use_phase12_singing_aligner=True`): Strictly additive uncovered-sung-gap recovery using `hcxlabs/echora-kiki` + same-song official repeat snapping (`0` auto-mutation of existing official lines, `±12 dB` gain-invariant)."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
     use_mixed_performance_lattice: bool = True

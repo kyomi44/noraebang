@@ -125,6 +125,16 @@ def main() -> None:
         help="Disable Phase 12.4 outer-anchor guarded floor-crush interior seam rescue",
     )
     ap.add_argument(
+        "--transcribe-kiki",
+        action="store_true",
+        help="Phase 13 standalone mode: transcribe lyrics directly from vocals.wav/audio.wav with echora-kiki instead of loading existing lyrics",
+    )
+    ap.add_argument(
+        "--phase13-gap-reconcile",
+        action="store_true",
+        help="Phase 13 hybrid mode: run strictly additive uncovered-singing-gap recovery via echora-kiki after initial Phase 12 alignment",
+    )
+    ap.add_argument(
         "--no-stem-routing",
         action="store_true",
         help="Disable Layer A duet-aware bidirectional karaoke stem routing (routed_lead/backing)",
@@ -193,7 +203,24 @@ def main() -> None:
         raise DeepcutsError(f"Missing audio.wav and vocals.wav in {target_sd.root}")
 
     # Preserve existing word/lane structure if alignment.json exists in src; else load lyrics file
-    if src_sd.alignment_path.exists():
+    if args.transcribe_kiki:
+        from deepcuts.phase13_singing_transcriber import (
+            EchoraKikiConfig,
+            format_echora_kiki_lrc,
+            run_echora_kiki_transcription,
+        )
+
+        kiki_audio = stems.vocals if (stems is not None and stems.vocals.exists()) else mix_audio
+        print(f"Phase 13 transcribing {kiki_audio.name} with echora-kiki...", flush=True)
+        kiki_res = run_echora_kiki_transcription(
+            kiki_audio,
+            EchoraKikiConfig(language=meta.language, threads=args.threads),
+        )
+        lrc_text = format_echora_kiki_lrc(kiki_res.segments)
+        lrc_p = target_sd.write_lyrics(lrc_text, "lrc", "asr:echora-kiki")
+        untimed_lines = load_lyrics_file(lrc_p, "asr:echora-kiki").lines
+        print(f"  transcribed {len(untimed_lines)} synced line(s)", flush=True)
+    elif src_sd.alignment_path.exists():
         base_aln = src_sd.load_alignment()
         untimed_lines = [
             ln.model_copy(
@@ -284,6 +311,46 @@ def main() -> None:
         backing_levels_db=b_db,
         stem_frame_s=s_fs,
     )
+    if args.phase13_gap_reconcile and not args.transcribe_kiki:
+        from deepcuts.phase13_singing_transcriber import (
+            EchoraKikiConfig,
+            compute_vocal_rms_db_frames,
+            reconcile_official_lyrics_with_echora_kiki,
+            run_echora_kiki_transcription,
+        )
+
+        kiki_audio = stems.vocals if (stems is not None and stems.vocals.exists()) else mix_audio
+        print(f"Phase 13 checking uncovered singing gaps on {kiki_audio.name}...", flush=True)
+        kiki_res = run_echora_kiki_transcription(
+            kiki_audio,
+            EchoraKikiConfig(language=meta.language, threads=args.threads),
+        )
+        rms_db = compute_vocal_rms_db_frames(kiki_audio)
+        rec = reconcile_official_lyrics_with_echora_kiki(
+            untimed_lines,
+            res.lines,
+            kiki_res.segments,
+            vocal_rms_db=rms_db,
+        )
+        (target_sd.root / "phase13_reconciliation_report.json").write_text(
+            json.dumps(rec.to_report_dict(), indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        if rec.recovered_gaps:
+            print(
+                f"  recovered {len(rec.recovered_gaps)} uncovered gap line(s); re-aligning with Phase 12...",
+                flush=True,
+            )
+            res = run_phase12_singing_aligner(
+                mix_audio,
+                rec.lines,
+                duration_s=meta.duration,
+                config=p12_cfg,
+                profile=prof,
+                lead_levels_db=l_db,
+                backing_levels_db=b_db,
+                stem_frame_s=s_fs,
+            )
     aln = Alignment(
         lines=res.lines,
         aligner=res.backend_tag,

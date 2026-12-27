@@ -74,11 +74,30 @@ stems/{vocals,lead,backing}.wav ─► [phase111_release_physics.py] Pillar B vo
 ```
 
 Persistent singing weights and worker venv live under `~/.cache/deepcuts/phase12/`
-(`models/{echora-kara-700m-muq,MuQ-large-msd-iter,echora-kara-300m,w2vbert_music_ctc}`,
-`resources/lid.176.ftz`, `venv/`) and are auto-discovered whenever `[align]` paths are left blank.
-Editorial punctuation, parentheses, `role`, `audio_route`, and `singer` metadata are stripped
-prior to phonetic normalization (`0.000000s` editorial invariance); `background_head` routing and
-lane-0 single-stream CTC isolation read exclusively from physical `Word.acoustic_lane`.
+(`models/{echora-kara-700m-muq,MuQ-large-msd-iter,echora-kara-300m,w2vbert_music_ctc,echora-kiki}`,
+`resources/lid.176.ftz`, `venv/`) and are auto-discovered whenever `[align]` / `[lyrics]` paths are
+left blank. Editorial punctuation, parentheses, `role`, `audio_route`, and `singer` metadata are
+stripped prior to phonetic normalization (`0.000000s` editorial invariance); `background_head`
+routing and lane-0 single-stream CTC isolation read exclusively from physical `Word.acoustic_lane`.
+
+### Phase 13 Singing-Trained Lyric Transcription & Additive Gap Reconciliation (`phase13_singing_transcriber.py`, Opt-In)
+
+Built on `hcxlabs/echora-kiki` (`0.9B`, Apache-2.0, `MOSS-Transcribe-Diarize` music fine-tune) inside
+the same isolated worker environment (zero PyTorch in `deepcuts` core):
+
+- **Standalone singing transcription (`lyrics.asr_backend = "echora_kiki"` or `--transcribe-kiki`):**
+  Runs overlapping `60s` (`48s` stride) peak-normalized windows with `SegmentGuard` lexical
+  repetition suppression, `stalled_segments` half-window recovery, and midpoint deduplication to
+  emit synced `[mm:ss.xx]` LRC lines directly from `vocals.wav` or full mixes (cutting standalone
+  WER from `47.19%` to `24.12%` across our 12-song stratified benchmark while eliminating
+  instrumental hallucinations).
+- **Strictly additive uncovered-gap reconciliation (`align.use_phase13_gap_reconciler = true` or
+  `--phase13-gap-reconcile`):** After initial Phase 12 alignment, inserts genuinely uncovered loud
+  singing gaps (`best_overlap < 0.30s`, duration `>= 1.0s`, relative vocal loudness `>= -18 dB`
+  anchored to the track's own covered-official median for `±12 dB` gain invariance), snapping
+  omitted repeats back to exact official wording via same-song self-template matching with a
+  length-ratio guard. Existing official lines are never auto-mutated; optional `w2v-bert` CTC
+  `ΔLLR` typo candidates are surfaced strictly as non-mutating review diagnostics.
 
 ### Layer A — Duet-Aware & RoFormer-Agnostic Vocal Stem Routing (`stem_router.py`)
 

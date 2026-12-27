@@ -49,8 +49,12 @@ timeout_minutes = 30.0
 sources = ["lrclib", "syncedlyrics"]
 syncedlyrics_providers = ["Lrclib", "Musixmatch", "NetEase", "Megalobiz"]
 duration_tolerance = 3.0     # seconds of slack when matching LRCLIB entries to your file
-asr_fallback = false         # transcribe the vocal stem if nothing is found (needs whisperx)
+asr_fallback = false         # transcribe the vocal stem if nothing is found
+asr_backend = "whisperx"     # "whisperx" (legacy) | "echora_kiki" (Phase 13 singing-trained)
 asr_model = "large-v3"
+echora_kiki_model_dir = ""
+echora_kiki_python = ""
+echora_kiki_threads = 4
 mode = "official"            # "official" | "verify" | "transcribe"
 gemini_model = "gemini-3.5-flash"
 gemini_api_key_env = "GEMINI_API_KEY"
@@ -105,6 +109,7 @@ phase12_w2vbert_model_dir = ""
 phase12_enable_vocable_guard = true
 phase12_enable_clean_stem_tail_trim = true
 phase12_enable_crush_seam_rescue = true
+use_phase13_gap_reconciler = false
 use_mixed_performance_lattice = true
 
 [diarize]

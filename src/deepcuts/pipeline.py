@@ -126,12 +126,14 @@ class Pipeline:
         *,
         cohere_runner: object | None = None,
         phase12_runner: object | None = None,
+        phase13_runner: object | None = None,
     ):
         self.cfg = cfg
         self.force = {f.strip().lower() for f in force}
         self.console = console or Console(stderr=True)
         self.cohere_runner = cohere_runner
         self.phase12_runner = phase12_runner
+        self.phase13_runner = phase13_runner
 
     def forced(self, stage: str) -> bool:
         if stage in ("ear_verified", "holdout"):
@@ -225,9 +227,39 @@ class Pipeline:
         return stems
 
     def asr(self, song: SongDir, stems: StemSet) -> Lyrics:
+        meta = song.load_meta()
+        if self.cfg.lyrics.asr_backend == "echora_kiki":
+            from deepcuts.phase13_singing_transcriber import (
+                EchoraKikiConfig,
+                format_echora_kiki_lrc,
+                run_echora_kiki_transcription,
+            )
+
+            kiki_cfg = EchoraKikiConfig(
+                model_dir=self.cfg.lyrics.echora_kiki_model_dir,
+                python_executable=self.cfg.lyrics.echora_kiki_python,
+                language=meta.language,
+                device=self.cfg.align.device,
+                threads=self.cfg.lyrics.echora_kiki_threads,
+            )
+            runner = self.phase13_runner if callable(self.phase13_runner) else None
+            with self._step("Transcribing vocals with Phase 13 echora-kiki"):
+                res = run_echora_kiki_transcription(
+                    stems.vocals,
+                    kiki_cfg,
+                    transcript_runner=runner,  # type: ignore[arg-type]
+                )
+            lrc_text = format_echora_kiki_lrc(res.segments)
+            path = song.write_lyrics(lrc_text, "lrc", "asr:echora-kiki")
+            lyr = load_lyrics_file(path, "asr:echora-kiki")
+            self._done(
+                "lyrics",
+                f"{len(lyr.lines)} synced lines transcribed (echora-kiki) — please proof-read {path.name}",
+            )
+            return lyr
+
         from deepcuts.stages.lyrics.asr import transcribe
 
-        meta = song.load_meta()
         with self._step("Transcribing vocals (no lyrics found anywhere)"):
             text = transcribe(
                 stems.vocals,
@@ -351,6 +383,12 @@ class Pipeline:
         }
         fp_inputs: list[Path | None] = [lyrics.path, stem]
         acfg_fp = self.cfg.align
+        if acfg_fp.use_phase13_gap_reconciler and not acfg_fp.use_phase12_singing_aligner:
+            from deepcuts.errors import DeepcutsError
+
+            raise DeepcutsError(
+                "align.use_phase13_gap_reconciler requires align.use_phase12_singing_aligner=True."
+            )
         if acfg_fp.use_phase12_singing_aligner:
             from deepcuts.errors import DeepcutsError
 
@@ -572,6 +610,14 @@ class Pipeline:
 
                     params["phase111_release_physics_code_sha256"] = (
                         compute_phase111_release_physics_code_sha256()
+                    )
+                if acfg_fp.use_phase13_gap_reconciler:
+                    from deepcuts.phase13_singing_transcriber import (
+                        compute_phase13_singing_transcriber_code_sha256,
+                    )
+
+                    params["phase13_singing_transcriber_code_sha256"] = (
+                        compute_phase13_singing_transcriber_code_sha256()
                     )
             if acfg_fp.use_mixed_performance_lattice:
                 from deepcuts.mixed_performance_lattice import (
@@ -951,6 +997,60 @@ class Pipeline:
                 span_runner=runner,  # type: ignore[arg-type]
             )
 
+        p13_note = ""
+        if acfg.use_phase13_gap_reconciler:
+            import json as _p13_json
+
+            from deepcuts.phase13_singing_transcriber import (
+                EchoraKikiConfig,
+                compute_vocal_rms_db_frames,
+                reconcile_official_lyrics_with_echora_kiki,
+                run_echora_kiki_transcription,
+            )
+
+            kiki_audio = stems.vocals if stems.vocals.exists() else mix_audio
+            kiki_cfg = EchoraKikiConfig(
+                model_dir=self.cfg.lyrics.echora_kiki_model_dir,
+                python_executable=self.cfg.lyrics.echora_kiki_python,
+                language=meta.language,
+                device=acfg.device,
+                threads=self.cfg.lyrics.echora_kiki_threads,
+            )
+            p13_runner = self.phase13_runner if callable(self.phase13_runner) else None
+            with self._step("Checking uncovered singing gaps (Phase 13 echora-kiki)"):
+                kiki_res = run_echora_kiki_transcription(
+                    kiki_audio,
+                    kiki_cfg,
+                    transcript_runner=p13_runner,  # type: ignore[arg-type]
+                )
+            rms_db = compute_vocal_rms_db_frames(kiki_audio) if p13_runner is None else None
+            rec = reconcile_official_lyrics_with_echora_kiki(
+                lyrics.lines,
+                p12_res.lines,
+                kiki_res.segments,
+                vocal_rms_db=rms_db,
+            )
+            (song.root / "phase13_reconciliation_report.json").write_text(
+                _p13_json.dumps(rec.to_report_dict(), indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            if rec.recovered_gaps:
+                with self._step(
+                    f"Re-aligning with {len(rec.recovered_gaps)} recovered Phase 13 gap line(s)"
+                ):
+                    p12_res = run_phase12_singing_aligner(
+                        mix_audio,
+                        rec.lines,
+                        duration_s=float(meta.duration),
+                        config=p12_cfg,
+                        profile=prof,
+                        lead_levels_db=lead_db,
+                        backing_levels_db=back_db,
+                        stem_frame_s=stem_fs,
+                        span_runner=runner,  # type: ignore[arg-type]
+                    )
+                p13_note = f" + phase13_gaps:{len(rec.recovered_gaps)}"
+
         uncovered_spans: list[tuple[float, float]] = []
         if stems.vocals.exists():
             try:
@@ -981,6 +1081,7 @@ class Pipeline:
             f"consensus:{p12_res.consensus_mode_used}, "
             f"bg_lane:{int(p12_res.used_lane_background_head)}, "
             f"pb:{p12_res.pillar_b_edits_count}, interp:{p12_res.interpolated_words_count}]"
+            f"{p13_note}"
         )
         return (aln, note)
 
