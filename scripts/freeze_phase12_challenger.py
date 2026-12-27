@@ -59,9 +59,9 @@ from deepcuts.stages.align.islands import extract_vocal_features  # noqa: E402
 from deepcuts.stages.lyrics import load_lyrics_file  # noqa: E402
 from deepcuts.workspace import SongDir  # noqa: E402
 
-SCHEMA_VERSION = "phase125_blind_freeze_v1"
-DEFAULT_ARM_ID = "phase125_hybrid_clean_stem_300m_f0gate24"
-DEFAULT_OUT_DIR = REPO_ROOT / "evals" / "runs" / "phase125_blind_freeze"
+SCHEMA_VERSION = "phase126_blind_freeze_v1"
+DEFAULT_ARM_ID = "phase126_hybrid_closed_deadzone_singhold"
+DEFAULT_OUT_DIR = REPO_ROOT / "evals" / "runs" / "phase126_blind_freeze"
 
 
 def _slugify(text: str) -> str:
@@ -214,7 +214,7 @@ def freeze_phase12_track(
     sd = SongDir(src)
     meta = sd.load_meta()
     eff_slug = _slugify(slug or f"{meta.artist}_{meta.title}")
-    out_path = Path(out_dir).expanduser().resolve() / f"{eff_slug}_phase125_blind_freeze.json"
+    out_path = Path(out_dir).expanduser().resolve() / f"{eff_slug}_phase126_blind_freeze.json"
     if out_path.exists():
         raise DeepcutsError(f"Refusing to overwrite existing sealed blind freeze: {out_path}")
 
@@ -265,6 +265,7 @@ def freeze_phase12_track(
             enable_clean_stem_tail_trim=True,
             enable_crush_seam_rescue=True,
             enable_clean_stem_secondary=True,
+            enable_singing_held_note_extender=True,
         )
     )
     eff_cfg = resolve_phase12_runtime_paths(base_cfg) if span_runner is None else base_cfg
@@ -410,11 +411,18 @@ def freeze_phase12_track(
             "w2vbert_vocab_sha256": _file_sha_in_dir(eff_cfg.w2vbert_model_dir, "vocab.json"),
             "consensus_mode_used": res.consensus_mode_used,
             "clean_stem_f0_gate_db": c_cfg.clean_stem_f0_gate_db,
+            "micro_start_agree_s": c_cfg.micro_start_agree_s,
+            "micro_end_agree_s": c_cfg.micro_end_agree_s,
+            "micro_end_wb_agree_s": c_cfg.micro_end_wb_agree_s,
+            "w_end_wb": c_cfg.w_end_wb,
+            "w_start_700_clean_sec": c_cfg.w_start_700_clean_sec,
+            "w_start_300_clean_sec": c_cfg.w_start_300_clean_sec,
             "enable_pillar_b": eff_cfg.enable_pillar_b,
             "enable_vocable_guard": eff_cfg.enable_vocable_guard,
             "enable_clean_stem_tail_trim": eff_cfg.enable_clean_stem_tail_trim,
             "enable_crush_seam_rescue": eff_cfg.enable_crush_seam_rescue,
             "enable_clean_stem_secondary": eff_cfg.enable_clean_stem_secondary,
+            "enable_singing_held_note_extender": eff_cfg.enable_singing_held_note_extender,
             "profile_f0_source": getattr(prof, "f0_source", None) if prof is not None else None,
             "profile_has_ctc_posteriors": bool(
                 prof is not None and getattr(prof, "ctc_char_log_posteriors", None) is not None
@@ -485,6 +493,7 @@ def main() -> None:
             enable_clean_stem_tail_trim=True,
             enable_crush_seam_rescue=True,
             enable_clean_stem_secondary=True,
+            enable_singing_held_note_extender=True,
         )
         out_p, doc = freeze_phase12_track(
             sd_path,
