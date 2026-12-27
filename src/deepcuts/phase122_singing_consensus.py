@@ -1,0 +1,1161 @@
+"""Phase 12.2 — Independent-Family Multi-Singing-Model Consensus & Vocable Collapse Guard.
+
+Composes three complementary singing-trained full-mix aligners without any label-fitted parameters
+or song-specific rules:
+
+1. **Primary Family (`echora-kara-700m-muq` + `echora-kara-300m`):** Frame-supervised blank-free
+   paced Viterbi singing aligners operating on the full mix (`v3-sung` vocal phonetics + MuQ
+   musical-context fusion on 700M).
+2. **Independent Second Family (`w2v-bert-2.0-music-lyrics-ctc`, MIT):** 600M Conformer music-CTC
+   acoustic model with auxiliary vocal-activity (`VAD`) and voicing (`F0`) heads, decoded via fast
+   pure-NumPy corridor-guided CTC Viterbi (`~30-60 ms/song`, zero PyTorch in `deepcuts` core).
+3. **Strict Vowel-Only `SwiftF0` Vocable Collapse Guard:** Gain-invariant (`±12 dB`) and
+   editorial-invariant (`0.000000s`) 1D dynamic-programming redistributor that fires strictly when
+   `>= 3` contiguous consonant-free vowel vocables (`ah/aw/oh/uh/um/mm/hm/oo/ee`) are crushed into
+   `<= 25%` of `>= 2.5s` of active voiced singing (`median duration <= 0.18s`).
+
+Key First-Principles Mechanisms:
+- **Label-Free Song-Level CTC Peak-Lag Self-Calibration:** Pure CTC encoders emit character spikes
+  systematically `+25..120 ms` after frame-supervised acoustic onsets. Estimating the song-wide
+  median offset across closely agreeing words (`|700m - 300m| <= 0.15s`, `|wb - 700m| <= 0.35s`,
+  clipped to `±0.15s`) removes CTC peak lag with zero ground-truth labels.
+- **Teleport / Outlier Pocket Guard:** On contiguous `>= 0.45s` `700m` vs `300m` disagreements,
+  switches to `300m` when either (a) `700m` opens an unexplained `>= 5s` gap across `>= 1.5s` of
+  active singing while `300m` stays continuous, or (b) `300m` + debiased `w2v-bert` form a tight
+  2-of-3 consensus (`med_3w <= 0.25s`, `med_7w >= 0.65s`, margin `>= 0.40s`).
+- **50/50 Independent-Family Micro-Consensus:** On tightly agreeing words (`<= 0.25s`), combines
+  `0.50` Echora-Kara family (`0.35 * 700m + 0.15 * 300m`) + `0.50` debiased `w2v-bert` on starts,
+  and `0.65 * 700m + 0.35 * 300m` on ends (minimum-variance unbiased ensemble across two
+  independent singing families).
+
+Permanent Guardrails (`AGENTS.md` §4):
+- Zero mutation of prior SHA-locked modules (`phase101`–`phase113`, `singing_ctc_trellis.py`).
+- Strict `0.000000s` editorial/punctuation/parenthesis/role/route/singer invariance.
+- Strict `±12 dB` gain invariance across all acoustic energy gates.
+- Explicit-lane separation (`Word.acoustic_lane == 1` never feeds monotonic single-stream CTC).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+
+from deepcuts.errors import DeepcutsError
+from deepcuts.phase12_singing_aligner import sanitize_phase12_word_for_phonetics
+
+ConsensusMode = Literal["off", "auto", "two_model", "three_model"]
+
+_ALPHA = "abcdefghijklmnopqrstuvwxyz"
+# Unified 29-column ordering for w2v-bert CTC log-posteriors:
+# 0..25='a'..'z', 26="'", 27='|' (word separator), 28='_' (CTC blank)
+_CHAR_TO_COL: dict[str, int] = {c: i for i, c in enumerate(_ALPHA)}
+_CHAR_TO_COL["'"] = 26
+_CHAR_TO_COL["|"] = 27
+_SEP_COL = 27
+_BLANK_COL = 28
+
+# Strictly consonant-free vowel/hum vocables (excludes words with lexical consonants like "mah"/"la")
+_STRICT_VOWEL_VOCABLE_UNIT = r"(?:a+h+|a+w+|o+h+|u+h+|u+m+|m{2,}h*m*|m+h+m+|h+m+|o{2,}|e{2,})"
+_STRICT_VOWEL_VOCABLE_RE = re.compile(
+    rf"^{_STRICT_VOWEL_VOCABLE_UNIT}(?:[-']{_STRICT_VOWEL_VOCABLE_UNIT})*$"
+)
+
+
+@dataclass(frozen=True)
+class W2vBertPosteriorBundle:
+    """Compact 50 Hz (20 ms) full-mix singing CTC posteriors + music-VAD / voicing heads."""
+
+    lp29: np.ndarray  # shape [T, 29], float32 log-probabilities
+    frame_s: float
+    vad_prob: np.ndarray | None = None  # shape [T], float32 in [0, 1]
+    f0_voiced: np.ndarray | None = None  # shape [T], float32 in [0, 1]
+
+
+W2vBertPosteriorRunner = Callable[[str], W2vBertPosteriorBundle]
+
+
+@dataclass(frozen=True)
+class Phase122ConsensusConfig:
+    """Zero-training, label-free parameters for Phase 12.2 multi-singing-model consensus."""
+
+    disagree_thr_s: float = 0.45
+    max_bridge_words: int = 2
+    # Rule 1A: 2-model unexplained gap/teleport guard
+    gap_min_s: float = 5.0
+    gap_min_active_s: float = 1.5
+    gap_huge_s: float = 12.0
+    gap_alt_max_s: float = 3.0
+    gap_alt_min_active_frac: float = 0.30
+    # Rule 1B: 2-of-3 independent singing consensus
+    c2of3_min_73_s: float = 0.45
+    c2of3_max_3w_s: float = 0.25
+    c2of3_min_7w_s: float = 0.65
+    c2of3_min_margin_s: float = 0.40
+    # Label-free song-level CTC peak-lag self-calibration
+    ctc_lag_max_abs_s: float = 0.15
+    ctc_lag_min_pairs: int = 15
+    ctc_lag_agree_73_s: float = 0.15
+    ctc_lag_agree_7w_s: float = 0.35
+    # 50/50 independent-family micro-consensus weights (Echora family 0.35+0.15 vs w2v-bert 0.50)
+    micro_start_agree_s: float = 0.25
+    micro_end_agree_s: float = 0.30
+    w_start_700: float = 0.35
+    w_start_300: float = 0.15
+    w_start_wb: float = 0.50
+    w_two_model_700: float = 0.65
+    w_two_model_300: float = 0.35
+    # Corridor CTC decoding parameters for w2v-bert
+    corridor_pad_s: float = 3.0
+    corridor_soft_slope_per_s: float = 1.2
+    corridor_hard_pad_s: float = 10.0
+    # Strict vowel-only SwiftF0 vocable collapse guard
+    enable_vocable_guard: bool = True
+    vocable_min_run_len: int = 3
+    vocable_min_active_s: float = 2.5
+    vocable_max_coverage_ratio: float = 0.25
+    vocable_max_med_dur_s: float = 0.18
+    min_word_span_s: float = 0.04
+
+
+@dataclass(frozen=True)
+class Phase122ConsensusStats:
+    """Diagnostic telemetry emitted by Phase 12.2 consensus and vocable collapse guard."""
+
+    gap_swaps: int = 0
+    c2of3_swaps: int = 0
+    micro_edits: int = 0
+    vocable_edits: int = 0
+    ctc_lag_ms: float = 0.0
+
+
+def is_phase122_strict_vowel_vocable(text: str) -> bool:
+    """Return True iff `text` is a consonant-free vowel/hum vocable (editorial-invariant)."""
+    clean = sanitize_phase12_word_for_phonetics(text).lower()
+    if not clean or len(clean) <= 1:
+        return False
+    return bool(_STRICT_VOWEL_VOCABLE_RE.match(clean))
+
+
+def estimate_phase122_vocable_syllables(text: str) -> int:
+    """Estimate syllable weight for a sanitized vocable token (editorial-invariant)."""
+    clean = sanitize_phase12_word_for_phonetics(text).lower()
+    parts = [p for p in re.split(r"[-']+", clean) if p]
+    syls = 0
+    for p in parts:
+        groups = re.findall(r"[aeiouy]+|[mh]+", p)
+        syls += max(1, len(groups))
+    return max(1, syls)
+
+
+def _norm_word_for_ctc(text: str) -> str:
+    clean = sanitize_phase12_word_for_phonetics(text).lower()
+    return re.sub(r"[^a-z']", "", clean)
+
+
+def decode_w2vbert_corridor_spans(
+    lp29: np.ndarray,
+    frame_s: float,
+    words: Sequence[str],
+    corridors_s: Sequence[tuple[float, float]] | None = None,
+    *,
+    use_sep_filler: bool = True,
+    soft_slope_per_s: float = 1.2,
+    hard_pad_s: float = 10.0,
+    vad_prob: np.ndarray | None = None,
+    f0_voiced: np.ndarray | None = None,
+) -> list[tuple[float, float]]:
+    """Pure-NumPy corridor-guided CTC Viterbi decoder with music-VAD/F0 release extension.
+
+    Editorial-invariant (`sanitize_phase12_word_for_phonetics` before char lookup) and runs in
+    `~20-60 ms` per full song on CPU with zero PyTorch dependency.
+    """
+    n_words = len(words)
+    if n_words == 0 or lp29.ndim != 2 or lp29.shape[0] == 0 or lp29.shape[1] < 29:
+        return [(float("nan"), float("nan"))] * n_words
+
+    lp_f32 = np.asarray(lp29, dtype=np.float32)
+    n_f = int(lp_f32.shape[0])
+    fs = max(1e-4, float(frame_s))
+
+    tokens: list[int] = []
+    tok_word: list[int] = []
+    word_tok_ranges: list[tuple[int, int]] = []
+    if use_sep_filler:
+        tokens.append(_SEP_COL)
+        tok_word.append(-1)
+    for wi, raw_w in enumerate(words):
+        nw = _norm_word_for_ctc(raw_w)
+        chars = [_CHAR_TO_COL[c] for c in nw if c in _CHAR_TO_COL]
+        if not chars:
+            chars = [_CHAR_TO_COL[c] for c in re.sub(r"[^a-z]", "", nw) if c in _CHAR_TO_COL]
+        c0 = len(tokens)
+        for cid in chars:
+            tokens.append(cid)
+            tok_word.append(wi)
+        c1 = len(tokens)
+        word_tok_ranges.append((c0, c1))
+        if use_sep_filler:
+            tokens.append(_SEP_COL)
+            tok_word.append(-1)
+
+    if not tokens:
+        return [(float("nan"), float("nan"))] * n_words
+
+    n_tok = len(tokens)
+    n_states = 2 * n_tok + 1
+    state_col = np.full(n_states, _BLANK_COL, dtype=np.int32)
+    state_col[1::2] = np.asarray(tokens, dtype=np.int32)
+    state_word = np.full(n_states, -1, dtype=np.int32)
+    state_word[1::2] = np.asarray(tok_word, dtype=np.int32)
+
+    can_skip = np.zeros(n_states, dtype=bool)
+    for s in range(3, n_states, 2):
+        if state_col[s] != state_col[s - 2]:
+            can_skip[s] = True
+
+    has_corr = corridors_s is not None and len(corridors_s) == n_words
+    c_lo_f = np.zeros(n_states, dtype=np.float32)
+    c_hi_f = np.full(n_states, float(n_f - 1), dtype=np.float32)
+    h_lo_f = np.zeros(n_states, dtype=np.float32)
+    h_hi_f = np.full(n_states, float(n_f - 1), dtype=np.float32)
+
+    if has_corr and corridors_s is not None:
+        for s in range(1, n_states, 2):
+            wi = int(state_word[s])
+            if wi >= 0:
+                lo_s, hi_s = corridors_s[wi]
+                c_lo_f[s] = max(0.0, float(lo_s) / fs)
+                c_hi_f[s] = min(float(n_f - 1), float(hi_s) / fs)
+
+        prev_hi_arr = np.zeros(n_states, dtype=np.float32)
+        next_lo_arr = np.full(n_states, float(n_f - 1), dtype=np.float32)
+        cur_lo = 0.0
+        for s in range(n_states):
+            if state_word[s] >= 0:
+                cur_lo = float(c_lo_f[s])
+            prev_hi_arr[s] = cur_lo
+        cur_hi = float(n_f - 1)
+        for s in range(n_states - 1, -1, -1):
+            if state_word[s] >= 0:
+                cur_hi = float(c_hi_f[s])
+            next_lo_arr[s] = cur_hi
+        for s in range(n_states):
+            if state_word[s] < 0:
+                c_lo_f[s] = min(prev_hi_arr[s], next_lo_arr[s])
+                c_hi_f[s] = max(prev_hi_arr[s], next_lo_arr[s])
+
+        c_lo_f = np.maximum.accumulate(c_lo_f)
+        c_hi_f = np.minimum.accumulate(c_hi_f[::-1])[::-1]
+        c_hi_f = np.maximum(c_hi_f, c_lo_f + 2.0)
+
+        hard_pad_f = float(hard_pad_s) / fs
+        h_lo_f = np.maximum(0.0, c_lo_f - hard_pad_f)
+        h_hi_f = np.minimum(float(n_f - 1), c_hi_f + hard_pad_f)
+        h_lo_f[0] = 0.0
+        if n_states > 1:
+            h_lo_f[1] = 0.0
+        h_hi_f[n_states - 1] = float(n_f - 1)
+        if n_states > 1:
+            h_hi_f[n_states - 2] = float(n_f - 1)
+
+        h_lo_f = np.maximum.accumulate(h_lo_f)
+        h_hi_f = np.minimum.accumulate(h_hi_f[::-1])[::-1]
+        h_hi_f = np.maximum(h_hi_f, h_lo_f + 4.0)
+        for s in range(1, n_states):
+            if h_lo_f[s] > h_hi_f[s - 1]:
+                h_hi_f[s - 1] = h_lo_f[s] + 2.0
+        h_hi_f = np.maximum.accumulate(h_hi_f)
+
+    neg_inf = np.float32(-1e30)
+    dp_prev = np.full(n_states, neg_inf, dtype=np.float32)
+    bt = np.zeros((n_f, n_states), dtype=np.uint8)
+
+    lp0 = lp_f32[0]
+    dp_prev[0] = lp0[state_col[0]]
+    if n_states > 1:
+        dp_prev[1] = lp0[state_col[1]]
+
+    slope_per_f = np.float32(float(soft_slope_per_s) * fs)
+    is_word_state = state_word >= 0
+    skip_idx_all = np.where(can_skip)[0]
+
+    for t in range(1, n_f):
+        if has_corr:
+            a0 = int(np.searchsorted(h_hi_f, float(t), side="left"))
+            a1 = int(np.searchsorted(h_lo_f, float(t), side="right"))
+            if a1 <= a0:
+                dp_prev.fill(neg_inf)
+                continue
+            sc_sl = state_col[a0:a1]
+            emit = lp_f32[t, sc_sl].astype(np.float32, copy=True)
+            d_lo = np.maximum(0.0, c_lo_f[a0:a1] - float(t))
+            d_hi = np.maximum(0.0, float(t) - c_hi_f[a0:a1])
+            pen = np.where(is_word_state[a0:a1], slope_per_f * (d_lo + d_hi), 0.0).astype(
+                np.float32
+            )
+            emit -= pen
+
+            best = dp_prev[a0:a1].copy()
+            choice = np.zeros(a1 - a0, dtype=np.uint8)
+
+            off1 = 1 if a0 == 0 else 0
+            if a1 - (a0 + off1) > 0:
+                from_1 = dp_prev[a0 + off1 - 1 : a1 - 1]
+                better_1 = from_1 > best[off1:]
+                best[off1:] = np.where(better_1, from_1, best[off1:])
+                choice[off1:] = np.where(better_1, 1, choice[off1:])
+
+            k0 = int(np.searchsorted(skip_idx_all, a0, side="left"))
+            k1 = int(np.searchsorted(skip_idx_all, a1, side="left"))
+            if k1 > k0:
+                sk = skip_idx_all[k0:k1]
+                rel = sk - a0
+                from_2 = dp_prev[sk - 2]
+                better_2 = from_2 > best[rel]
+                best[rel] = np.where(better_2, from_2, best[rel])
+                choice[rel] = np.where(better_2, 2, choice[rel])
+
+            dp_curr = np.full(n_states, neg_inf, dtype=np.float32)
+            dp_curr[a0:a1] = np.where(best <= neg_inf * 0.5, neg_inf, best + emit)
+            bt[t, a0:a1] = choice
+            dp_prev = dp_curr
+        else:
+            emit = lp_f32[t, state_col].astype(np.float32, copy=False)
+            best = dp_prev.copy()
+            choice = np.zeros(n_states, dtype=np.uint8)
+            from_1 = dp_prev[:-1]
+            better_1 = from_1 > best[1:]
+            best[1:] = np.where(better_1, from_1, best[1:])
+            choice[1:] = np.where(better_1, 1, choice[1:])
+            if len(skip_idx_all) > 0:
+                from_2 = dp_prev[skip_idx_all - 2]
+                better_2 = from_2 > best[skip_idx_all]
+                best[skip_idx_all] = np.where(better_2, from_2, best[skip_idx_all])
+                choice[skip_idx_all] = np.where(better_2, 2, choice[skip_idx_all])
+            dp_prev = np.where(best <= neg_inf * 0.5, neg_inf, best + emit)
+            bt[t] = choice
+
+    end_s = n_states - 1 if dp_prev[n_states - 1] >= dp_prev[n_states - 2] else n_states - 2
+    if dp_prev[end_s] <= neg_inf * 0.5:
+        if has_corr:
+            return decode_w2vbert_corridor_spans(
+                lp_f32,
+                fs,
+                words,
+                corridors_s=None,
+                use_sep_filler=use_sep_filler,
+                soft_slope_per_s=0.0,
+                vad_prob=vad_prob,
+                f0_voiced=f0_voiced,
+            )
+        return [(float("nan"), float("nan"))] * n_words
+
+    path = np.empty(n_f, dtype=np.int32)
+    cur = end_s
+    for t in range(n_f - 1, -1, -1):
+        path[t] = cur
+        cur -= int(bt[t, cur])
+
+    raw_out: list[tuple[float, float]] = []
+    for c0, c1 in word_tok_ranges:
+        if c1 <= c0:
+            raw_out.append((float("nan"), float("nan")))
+            continue
+        s_lo = 2 * c0 + 1
+        s_hi = 2 * (c1 - 1) + 1
+        frames = np.where((path >= s_lo) & (path <= s_hi))[0]
+        if len(frames) == 0:
+            raw_out.append((float("nan"), float("nan")))
+        else:
+            ws = max(0.0, float(frames[0]) * fs)
+            we = max(ws + 0.04, float(frames[-1] + 1) * fs)
+            raw_out.append((round(ws, 4), round(we, 4)))
+
+    if vad_prob is None or len(vad_prob) == 0:
+        return raw_out
+
+    vp = np.asarray(vad_prob, dtype=np.float32)
+    q10, q90 = float(np.percentile(vp, 10)), float(np.percentile(vp, 90))
+    scaled_vad = np.clip((vp - q10) / max(1e-6, q90 - q10), 0.0, 1.0)
+    if f0_voiced is not None and len(f0_voiced) == len(scaled_vad):
+        activity = np.maximum(scaled_vad, 0.85 * np.asarray(f0_voiced, dtype=np.float32))
+    else:
+        activity = scaled_vad
+
+    vad_out: list[tuple[float, float]] = []
+    n_act = len(activity)
+    for wi, (s_t, e_t) in enumerate(raw_out):
+        if not (math.isfinite(s_t) and math.isfinite(e_t)):
+            vad_out.append((s_t, e_t))
+            continue
+        next_s = (
+            raw_out[wi + 1][0]
+            if wi + 1 < n_words and math.isfinite(raw_out[wi + 1][0])
+            else (n_f * fs)
+        )
+        max_f = min(n_act, int(round(next_s / fs)))
+        cur_f = min(max_f, int(round(e_t / fs)))
+        unv_run = 0
+        best_f = cur_f
+        for fi in range(cur_f, max_f):
+            if activity[fi] >= 0.30:
+                unv_run = 0
+                best_f = fi + 1
+            else:
+                unv_run += 1
+                if unv_run >= 4:
+                    break
+        new_e = min(next_s, max(e_t, best_f * fs))
+        vad_out.append((round(s_t, 4), round(new_e, 4)))
+    return vad_out
+
+
+def debias_ctc_spans_to_primary(
+    spans_700: Sequence[tuple[float, float]],
+    spans_300: Sequence[tuple[float, float]],
+    spans_wb: Sequence[tuple[float, float]] | None,
+    *,
+    config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
+) -> tuple[list[tuple[float, float]] | None, float]:
+    """Subtract label-free song-wide CTC peak lag from `spans_wb` relative to agreeing anchors.
+
+    Returns `(shifted_wb_spans, lag_seconds)`.
+    """
+    if spans_wb is None:
+        return None, 0.0
+    diffs: list[float] = []
+    for a7, a3, aw in zip(spans_700, spans_300, spans_wb, strict=True):
+        if (
+            math.isfinite(a7[0])
+            and math.isfinite(a3[0])
+            and math.isfinite(aw[0])
+            and abs(a7[0] - a3[0]) <= config.ctc_lag_agree_73_s
+            and abs(aw[0] - a7[0]) <= config.ctc_lag_agree_7w_s
+        ):
+            diffs.append(aw[0] - a7[0])
+    if len(diffs) < config.ctc_lag_min_pairs:
+        return [tuple(p) for p in spans_wb], 0.0
+
+    lag = float(
+        np.clip(
+            float(np.median(diffs)),
+            -config.ctc_lag_max_abs_s,
+            config.ctc_lag_max_abs_s,
+        )
+    )
+    shifted: list[tuple[float, float]] = []
+    for s_v, e_v in spans_wb:
+        if math.isfinite(s_v) and math.isfinite(e_v):
+            ns = max(0.0, s_v - lag)
+            ne = max(ns + config.min_word_span_s, e_v - lag)
+            shifted.append((round(ns, 4), round(ne, 4)))
+        else:
+            shifted.append((s_v, e_v))
+    return shifted, lag
+
+
+def _extract_gain_invariant_active_mask(
+    prof: Any | None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
+    """Extract strictly `±12 dB` gain-invariant active-voicing mask from `TrackAcousticProfile`."""
+    if prof is None:
+        empty = np.zeros(0, dtype=np.float64)
+        return np.zeros(0, dtype=bool), empty, empty, empty, 0.02
+    frame_s = float(getattr(prof, "frame_s", 0.02) or 0.02)
+    eff = np.nan_to_num(
+        np.asarray(getattr(prof, "eff_db", []), dtype=np.float64), nan=-200.0, neginf=-200.0
+    )
+    vo = np.nan_to_num(np.asarray(getattr(prof, "f0_voiced", []), dtype=np.float64), nan=0.0)
+    f0m = np.nan_to_num(np.asarray(getattr(prof, "f0_midi", []), dtype=np.float64), nan=0.0)
+    ons = np.nan_to_num(np.asarray(getattr(prof, "onset_strength", []), dtype=np.float64), nan=0.0)
+    n = min(len(eff), len(vo), len(f0m), len(ons))
+    if n == 0:
+        empty = np.zeros(0, dtype=np.float64)
+        return np.zeros(0, dtype=bool), empty, empty, empty, frame_s
+    eff, vo, f0m, ons = eff[:n], vo[:n], f0m[:n], ons[:n]
+    eff_rel = np.round(eff - float(np.percentile(eff, 95)), 2)
+    act = (vo > 0.5) & (eff_rel >= -18.0)
+    return act, eff_rel, f0m, ons, frame_s
+
+
+def combine_phase122_consensus_spans(
+    spans_700: Sequence[tuple[float, float]],
+    spans_300: Sequence[tuple[float, float]],
+    *,
+    spans_wb: Sequence[tuple[float, float]] | None = None,
+    wb_vad: np.ndarray | None = None,
+    wb_frame_s: float = 0.02,
+    profile: Any | None = None,
+    word_lanes: Sequence[int] | None = None,
+    config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
+) -> tuple[list[tuple[float, float]], Phase122ConsensusStats]:
+    """Arbitrate primary (`700m`), secondary (`300m`), and independent CTC (`w2v-bert`) spans.
+
+    Runs per explicit acoustic lane so simultaneous `acoustic_lane == 1` backing vocals never
+    interfere with lane-0 monotonicity or single-stream CTC lag calibration.
+    """
+    n = len(spans_700)
+    if len(spans_300) != n:
+        raise DeepcutsError(
+            f"Phase 12.2 consensus span length mismatch: primary={n}, secondary={len(spans_300)}"
+        )
+    if spans_wb is not None and len(spans_wb) != n:
+        raise DeepcutsError(
+            f"Phase 12.2 consensus w2v-bert span length mismatch: primary={n}, wb={len(spans_wb)}"
+        )
+    if n == 0:
+        return [], Phase122ConsensusStats()
+
+    lanes = [int(x) for x in word_lanes] if word_lanes is not None else [0] * n
+    # Estimate song-level CTC peak lag strictly on primary lane-0 anchors
+    l0_idx = [k for k in range(n) if lanes[k] == 0]
+    wb_debiased: list[tuple[float, float]] | None = None
+    ctc_lag_s = 0.0
+    if spans_wb is not None and l0_idx:
+        l0_wb_deb, ctc_lag_s = debias_ctc_spans_to_primary(
+            [spans_700[k] for k in l0_idx],
+            [spans_300[k] for k in l0_idx],
+            [spans_wb[k] for k in l0_idx],
+            config=config,
+        )
+        wb_debiased = [(float("nan"), float("nan"))] * n
+        if l0_wb_deb is not None:
+            for k, val in zip(l0_idx, l0_wb_deb, strict=True):
+                wb_debiased[k] = val
+
+    act_prof, _eff_rel, _f0m, _ons, prof_fs = _extract_gain_invariant_active_mask(profile)
+
+    def _active_singing_s(t0: float, t1: float) -> float:
+        if t1 <= t0:
+            return 0.0
+        if wb_vad is not None and len(wb_vad) > 0:
+            i0 = max(0, int(round(t0 / wb_frame_s)))
+            i1 = min(len(wb_vad), int(round(t1 / wb_frame_s)))
+            if i1 > i0:
+                return float((wb_vad[i0:i1] >= 0.45).sum()) * wb_frame_s
+        if len(act_prof) > 0:
+            i0 = max(0, int(round(t0 / prof_fs)))
+            i1 = min(len(act_prof), int(round(t1 / prof_fs)))
+            if i1 > i0:
+                return float(act_prof[i0:i1].sum()) * prof_fs
+        return 0.0
+
+    def _span_active_frac(lane_spans: Sequence[tuple[float, float]], i: int, j: int) -> float:
+        tot = 0.0
+        act = 0.0
+        for idx in range(i, j):
+            s_v, e_v = lane_spans[idx]
+            if math.isfinite(s_v) and math.isfinite(e_v) and e_v > s_v:
+                tot += e_v - s_v
+                act += _active_singing_s(s_v, e_v)
+        return act / max(1e-6, tot)
+
+    out = [tuple(p) for p in spans_700]
+    gap_swaps = 0
+    c2of3_swaps = 0
+    micro_edits = 0
+
+    for lane_val in (0, 1):
+        idxs = [k for k in range(n) if lanes[k] == lane_val]
+        if not idxs:
+            continue
+        m = len(idxs)
+        s7 = [spans_700[k] for k in idxs]
+        s3 = [spans_300[k] for k in idxs]
+        sw = [wb_debiased[k] for k in idxs] if (wb_debiased is not None and lane_val == 0) else None
+        lane_out = [list(p) for p in s7]
+
+        # 1. Contiguous disagreement pockets (|700m - 300m| >= disagree_thr_s)
+        dis_flags = [
+            math.isfinite(s7[k][0])
+            and math.isfinite(s3[k][0])
+            and (
+                abs(s7[k][0] - s3[k][0]) >= config.disagree_thr_s
+                or abs(s7[k][1] - s3[k][1]) >= config.disagree_thr_s
+            )
+            for k in range(m)
+        ]
+        pockets: list[tuple[int, int]] = []
+        k = 0
+        while k < m:
+            if not dis_flags[k]:
+                k += 1
+                continue
+            st = k
+            en = k + 1
+            while en < m:
+                nxt = en
+                while nxt < m and nxt - en <= config.max_bridge_words and not dis_flags[nxt]:
+                    nxt += 1
+                if nxt < m and nxt - en <= config.max_bridge_words and dis_flags[nxt]:
+                    en = nxt + 1
+                else:
+                    break
+            pockets.append((st, en))
+            k = en
+
+        def _max_gap(
+            sp_list: Sequence[tuple[float, float]],
+            p_start: int,
+            p_end: int,
+            prev_e: float,
+        ) -> tuple[float, float]:
+            mg = 0.0
+            mag = 0.0
+            pe = prev_e if p_start > 0 else sp_list[p_start][0]
+            for idx in range(p_start, p_end):
+                g = sp_list[idx][0] - pe
+                if g > mg:
+                    mg = g
+                if g >= 2.5:
+                    ag = _active_singing_s(pe + 0.15, sp_list[idx][0] - 0.15)
+                    if ag > mag:
+                        mag = ag
+                pe = sp_list[idx][1]
+            return mg, mag
+
+        swapped = [False] * m
+        for pi, pj in pockets:
+            prev_end = lane_out[pi - 1][1] if pi > 0 and math.isfinite(lane_out[pi - 1][1]) else 0.0
+            next_start = s7[pj][0] if pj < m and math.isfinite(s7[pj][0]) else 1e9
+            c3_s, c3_e = s3[pi][0], s3[pj - 1][1]
+            if not (math.isfinite(c3_s) and math.isfinite(c3_e)):
+                continue
+
+            choose_300 = False
+            reason = ""
+
+            # Rule 1A: Unexplained large internal/entry gap teleport guard
+            g7, ag7 = _max_gap(s7, pi, pj, prev_end)
+            g3, _ag3 = _max_gap(s3, pi, pj, prev_end)
+            if (
+                (
+                    g7 >= config.gap_min_s
+                    and (ag7 >= config.gap_min_active_s or g7 >= config.gap_huge_s)
+                )
+                and g3 <= config.gap_alt_max_s
+                and c3_s >= prev_end - 0.50
+                and c3_e <= next_start + 0.50
+                and _span_active_frac(s3, pi, pj) >= config.gap_alt_min_active_frac
+            ):
+                choose_300 = True
+                reason = "gap"
+
+            # Rule 1B: 2-of-3 independent singing consensus (300m + debiased w2v-bert vs 700m)
+            if not choose_300 and sw is not None:
+                d_73 = [
+                    abs(s7[idx][0] - s3[idx][0])
+                    for idx in range(pi, pj)
+                    if math.isfinite(s7[idx][0]) and math.isfinite(s3[idx][0])
+                ]
+                d_3w = [
+                    abs(s3[idx][0] - sw[idx][0])
+                    for idx in range(pi, pj)
+                    if math.isfinite(s3[idx][0]) and math.isfinite(sw[idx][0])
+                ]
+                d_7w = [
+                    abs(s7[idx][0] - sw[idx][0])
+                    for idx in range(pi, pj)
+                    if math.isfinite(s7[idx][0]) and math.isfinite(sw[idx][0])
+                ]
+                if d_73 and d_3w and d_7w:
+                    med_73 = float(np.median(d_73))
+                    med_3w = float(np.median(d_3w))
+                    med_7w = float(np.median(d_7w))
+                    if (
+                        med_73 >= config.c2of3_min_73_s
+                        and med_3w <= config.c2of3_max_3w_s
+                        and med_7w >= config.c2of3_min_7w_s
+                        and (med_7w - med_3w) >= config.c2of3_min_margin_s
+                        and c3_s >= prev_end - 0.30
+                        and c3_e <= next_start + 0.30
+                    ):
+                        choose_300 = True
+                        reason = "c23"
+
+            if choose_300:
+                for idx in range(pi, pj):
+                    lane_out[idx] = [s3[idx][0], s3[idx][1]]
+                    swapped[idx] = True
+                if reason == "gap":
+                    gap_swaps += pj - pi
+                else:
+                    c2of3_swaps += pj - pi
+
+        # 2. Tight-agreement micro-consensus on non-swapped words
+        for idx in range(m):
+            if swapped[idx]:
+                continue
+            a7 = lane_out[idx]
+            a3 = s3[idx]
+            if not (math.isfinite(a7[0]) and math.isfinite(a3[0])):
+                continue
+            aw = sw[idx] if (sw is not None and math.isfinite(sw[idx][0])) else None
+            ns, ne = a7[0], a7[1]
+            edited = False
+
+            if (
+                aw is not None
+                and abs(a7[0] - a3[0]) <= config.micro_start_agree_s
+                and abs(a7[0] - aw[0]) <= config.micro_start_agree_s
+            ):
+                ns = (
+                    config.w_start_700 * a7[0]
+                    + config.w_start_300 * a3[0]
+                    + config.w_start_wb * aw[0]
+                )
+                edited = True
+            elif abs(a7[0] - a3[0]) <= config.micro_start_agree_s:
+                ns = config.w_two_model_700 * a7[0] + config.w_two_model_300 * a3[0]
+                edited = True
+
+            if abs(a7[1] - a3[1]) <= config.micro_end_agree_s:
+                ne = config.w_two_model_700 * a7[1] + config.w_two_model_300 * a3[1]
+                edited = True
+
+            if edited and ne > ns + config.min_word_span_s:
+                lane_out[idx] = [round(ns, 4), round(ne, 4)]
+                micro_edits += 1
+
+        for k_glob, pair in zip(idxs, lane_out, strict=True):
+            out[k_glob] = (float(pair[0]), float(pair[1]))
+
+    stats = Phase122ConsensusStats(
+        gap_swaps=gap_swaps,
+        c2of3_swaps=c2of3_swaps,
+        micro_edits=micro_edits,
+        vocable_edits=0,
+        ctc_lag_ms=round(ctc_lag_s * 1000.0, 2),
+    )
+    return out, stats
+
+
+def apply_phase122_vocable_collapse_guard(
+    spans: Sequence[tuple[float, float]],
+    words: Sequence[str],
+    profile: Any | None,
+    *,
+    word_lanes: Sequence[int] | None = None,
+    config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
+) -> tuple[list[tuple[float, float]], int]:
+    """Redistribute severely crushed consonant-free vowel vocable runs onto SwiftF0 voiced singing.
+
+    Strictly label-free, `0.000000s` editorial-invariant, and `±12 dB` gain-invariant. Operates
+    only on primary `acoustic_lane == 0` runs of `>= vocable_min_run_len` vowel vocables whose
+    predicted duration is crushed to `<= vocable_max_coverage_ratio` of `>= vocable_min_active_s`
+    active voiced singing with `median duration <= vocable_max_med_dur_s`.
+    """
+    n = len(words)
+    out = [list(p) for p in spans]
+    if profile is None or n == 0 or len(spans) != n:
+        return [(float(p[0]), float(p[1])) for p in out], 0
+
+    act, eff_rel, f0m, ons, frame_s = _extract_gain_invariant_active_mask(profile)
+    n_f = len(act)
+    if n_f < 10:
+        return [(float(p[0]), float(p[1])) for p in out], 0
+    dur_s = float(getattr(profile, "duration", 0.0) or (n_f * frame_s))
+
+    # Precompute gain-invariant pitch-step + energy-dip re-attack salience
+    pitch_step = np.zeros(n_f, dtype=np.float64)
+    for fi in range(3, n_f - 1):
+        if act[fi] and f0m[fi] > 20.0:
+            prev_f = f0m[max(0, fi - 4) : fi]
+            prev_v = prev_f[prev_f > 20.0]
+            if len(prev_v) > 0:
+                dp = abs(f0m[fi] - float(np.median(prev_v)))
+                if 1.5 <= dp <= 18.0:
+                    pitch_step[fi] = min(1.0, dp / 5.0)
+            else:
+                pitch_step[fi] = 1.0
+
+    dip_reattack = np.zeros(n_f, dtype=np.float64)
+    for fi in range(5, n_f - 2):
+        if act[fi]:
+            local_min = float(np.min(eff_rel[fi - 5 : fi]))
+            if eff_rel[fi] - local_min >= 5.0:
+                dip_reattack[fi] = min(1.0, (eff_rel[fi] - local_min) / 10.0)
+
+    salience = np.clip(
+        0.50 * pitch_step + 0.35 * dip_reattack + 0.15 * np.clip(ons, 0.0, 1.0), 0.0, 1.5
+    )
+
+    lanes = [int(x) for x in word_lanes] if word_lanes is not None else [0] * n
+    l0_idxs = [k for k in range(n) if lanes[k] == 0]
+    m = len(l0_idxs)
+    edited_words = 0
+
+    pos = 0
+    while pos < m:
+        if not is_phase122_strict_vowel_vocable(words[l0_idxs[pos]]):
+            pos += 1
+            continue
+        end_pos = pos
+        while end_pos < m and is_phase122_strict_vowel_vocable(words[l0_idxs[end_pos]]):
+            end_pos += 1
+        run_len = end_pos - pos
+        if run_len < config.vocable_min_run_len:
+            pos = end_pos
+            continue
+
+        run_idxs = l0_idxs[pos:end_pos]
+        t_left = (
+            float(out[l0_idxs[pos - 1]][1])
+            if pos > 0 and math.isfinite(out[l0_idxs[pos - 1]][1])
+            else max(0.0, float(out[run_idxs[0]][0]) - 3.0)
+        )
+        t_right = (
+            float(out[l0_idxs[end_pos]][0])
+            if end_pos < m and math.isfinite(out[l0_idxs[end_pos]][0])
+            else min(dur_s, float(out[run_idxs[-1]][1]) + 10.0)
+        )
+        if not (math.isfinite(t_left) and math.isfinite(t_right)) or (
+            t_right - t_left < config.vocable_min_active_s
+        ):
+            pos = end_pos
+            continue
+
+        durs = [
+            max(0.0, out[k][1] - out[k][0])
+            for k in run_idxs
+            if math.isfinite(out[k][0]) and math.isfinite(out[k][1])
+        ]
+        if not durs:
+            pos = end_pos
+            continue
+        pred_tot = float(sum(durs))
+        med_dur = float(np.median(durs))
+
+        fi0 = max(0, int(round((t_left + 0.04) / frame_s)))
+        fi1 = min(n_f, int(round((t_right - 0.04) / frame_s)))
+        if fi1 <= fi0 + 10:
+            pos = end_pos
+            continue
+
+        sub_act = act[fi0:fi1]
+        act_s = float(sub_act.sum()) * frame_s
+        if act_s < max(config.vocable_min_active_s, 0.35 * run_len):
+            pos = end_pos
+            continue
+        if not (
+            pred_tot <= config.vocable_max_coverage_ratio * act_s
+            and med_dur <= config.vocable_max_med_dur_s
+        ):
+            pos = end_pos
+            continue
+
+        # Extract contiguous active voiced islands (merge <= 0.14s dips, drop < 0.14s blips)
+        raw_islands: list[tuple[int, int]] = []
+        in_isl = False
+        st = 0
+        for off in range(len(sub_act)):
+            if sub_act[off] and not in_isl:
+                in_isl = True
+                st = fi0 + off
+            elif not sub_act[off] and in_isl:
+                in_isl = False
+                raw_islands.append((st, fi0 + off))
+        if in_isl:
+            raw_islands.append((st, fi1))
+
+        merged_isl: list[tuple[int, int]] = []
+        for a, b in raw_islands:
+            if merged_isl and (a - merged_isl[-1][1]) * frame_s <= 0.14:
+                merged_isl[-1] = (merged_isl[-1][0], b)
+            else:
+                merged_isl.append((a, b))
+        voiced_islands = [(a, b) for a, b in merged_isl if (b - a) * frame_s >= 0.14]
+        if not voiced_islands:
+            pos = end_pos
+            continue
+
+        active_frames: list[int] = []
+        is_island_start: list[bool] = []
+        for a, b in voiced_islands:
+            for idx_f, fi in enumerate(range(a, b)):
+                active_frames.append(fi)
+                is_island_start.append(idx_f == 0)
+
+        n_act = len(active_frames)
+        if n_act < run_len * 3:
+            pos = end_pos
+            continue
+
+        syl_w = [float(estimate_phase122_vocable_syllables(words[k])) for k in run_idxs]
+        syl_tot = sum(syl_w)
+        targets = [max(3.0, n_act * (w / syl_tot)) for w in syl_w]
+
+        cand_pos = sorted(
+            set(
+                [0] + list(range(0, n_act, 3)) + [p for p, flg in enumerate(is_island_start) if flg]
+            )
+        )
+        n_cand = len(cand_pos)
+        if n_cand < run_len:
+            pos = end_pos
+            continue
+
+        cand_bonus = np.zeros(n_cand, dtype=np.float64)
+        for ci, p in enumerate(cand_pos):
+            fi = active_frames[p]
+            sal_loc = float(np.max(salience[max(0, fi - 2) : min(n_f, fi + 3)]))
+            isl_b = 1.2 if is_island_start[p] else 0.0
+            cand_bonus[ci] = isl_b + 0.8 * sal_loc
+
+        neg_inf = -1e18
+        dp = np.full((run_len, n_cand), neg_inf, dtype=np.float64)
+        back = np.full((run_len, n_cand), -1, dtype=np.int32)
+        dp[0, 0] = cand_bonus[0]
+
+        for w_idx in range(1, run_len):
+            tgt_prev = targets[w_idx - 1]
+            for ci in range(w_idx, n_cand):
+                p_cur = cand_pos[ci]
+                best_sc = neg_inf
+                best_prev = -1
+                for pi_c in range(w_idx - 1, ci):
+                    prev_sc = dp[w_idx - 1, pi_c]
+                    if prev_sc <= neg_inf * 0.5:
+                        continue
+                    dur_f = float(p_cur - cand_pos[pi_c])
+                    if dur_f < 2.0:
+                        continue
+                    ratio = dur_f / max(2.0, tgt_prev)
+                    dur_pen = -1.6 * (math.log(max(0.1, ratio)) ** 2)
+                    sc = prev_sc + dur_pen + cand_bonus[ci]
+                    if sc > best_sc:
+                        best_sc = sc
+                        best_prev = pi_c
+                dp[w_idx, ci] = best_sc
+                back[w_idx, ci] = best_prev
+
+        tgt_last = targets[run_len - 1]
+        best_final = neg_inf
+        best_c_last = -1
+        for ci in range(run_len - 1, n_cand):
+            if dp[run_len - 1, ci] <= neg_inf * 0.5:
+                continue
+            dur_f = float(n_act - cand_pos[ci])
+            if dur_f < 2.0:
+                continue
+            ratio = dur_f / max(2.0, tgt_last)
+            sc = dp[run_len - 1, ci] - 1.6 * (math.log(max(0.1, ratio)) ** 2)
+            if sc > best_final:
+                best_final = sc
+                best_c_last = ci
+
+        if best_c_last < 0:
+            pos = end_pos
+            continue
+
+        chosen_c = [0] * run_len
+        cur_c = best_c_last
+        for w_idx in range(run_len - 1, -1, -1):
+            chosen_c[w_idx] = cur_c
+            cur_c = int(back[w_idx, cur_c])
+
+        for w_idx, k_glob in enumerate(run_idxs):
+            p0 = cand_pos[chosen_c[w_idx]]
+            p1 = (cand_pos[chosen_c[w_idx + 1]] - 1) if w_idx + 1 < run_len else (n_act - 1)
+            p1 = max(p0, p1)
+            s_new = round(active_frames[p0] * frame_s, 3)
+            e_new = round(min(t_right - 0.02, (active_frames[p1] + 1) * frame_s), 3)
+            if e_new <= s_new + config.min_word_span_s:
+                e_new = round(min(t_right - 0.02, s_new + 0.08), 3)
+            out[k_glob] = [s_new, e_new]
+        edited_words += run_len
+        pos = end_pos
+
+    return [(float(p[0]), float(p[1])) for p in out], edited_words
+
+
+# Self-contained JSON/NPZ worker script executed inside the isolated Phase 12 Python venv
+# (`transformers`, `torch`, `safetensors`, `librosa`, `soundfile`, `numpy` — zero deepcuts imports).
+_W2VBERT_WORKER_SCRIPT = r"""
+import json
+import os
+import sys
+import warnings
+from pathlib import Path
+
+warnings.filterwarnings("ignore")
+
+payload = json.loads(sys.stdin.read())
+n_thr = max(1, int(payload.get("num_threads") or 4))
+for k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+    os.environ[k] = str(n_thr)
+
+import librosa
+import numpy as np
+import soundfile as sf
+import torch
+from safetensors.torch import load_file as load_safetensors
+from transformers import Wav2Vec2BertForCTC, Wav2Vec2BertProcessor
+
+torch.set_num_threads(n_thr)
+
+mdir = Path(str(payload["model_dir"]))
+out_npz = Path(str(payload["out_npz"]))
+
+wav, sr = sf.read(str(payload["audio_path"]), dtype="float32", always_2d=True)
+mono = wav.mean(axis=1).astype(np.float32)
+if sr != 16000:
+    mono = librosa.resample(mono, orig_sr=sr, target_sr=16000).astype(np.float32)
+sr = 16000
+
+proc = Wav2Vec2BertProcessor.from_pretrained(str(mdir))
+model = Wav2Vec2BertForCTC.from_pretrained(str(mdir)).eval()
+vocab = json.loads((mdir / "vocab.json").read_text(encoding="utf-8"))
+alpha = "abcdefghijklmnopqrstuvwxyz"
+col_idx = [vocab[c] for c in alpha] + [vocab["'"], vocab["|"], 0]
+
+aux_path = mdir / "aux_heads.safetensors"
+has_aux = aux_path.is_file()
+vad_w = vad_b = f0_w = f0_b = None
+if has_aux:
+    aux = load_safetensors(str(aux_path))
+    vad_w, vad_b = aux["vad.weight"], aux["vad.bias"]
+    f0_w, f0_b = aux["f0.weight"], aux["f0.bias"]
+
+n_tot = len(mono)
+n_f = max(1, int(round((n_tot / sr) * 50.0)))
+out = np.zeros((n_f, 29), dtype=np.float32)
+vad = np.zeros(n_f, dtype=np.float32) if has_aux else None
+f0_v = np.zeros(n_f, dtype=np.float32) if has_aux else None
+cov = np.zeros(n_f, dtype=bool)
+
+step, ctx = int(26.0 * sr), int(2.0 * sr)
+pos = 0
+while pos < n_tot:
+    k0, k1 = pos, min(n_tot, pos + step)
+    i0, i1 = max(0, k0 - ctx), min(n_tot, k1 + ctx)
+    seg = mono[i0:i1]
+    if len(seg) < 1600:
+        break
+    inputs = proc(seg, sampling_rate=sr, return_tensors="pt")
+    with torch.inference_mode():
+        res = model(**inputs, output_hidden_states=has_aux)
+        lp_full = torch.log_softmax(res.logits[0], dim=-1).numpy()
+        vl = fv = None
+        if has_aux:
+            h_last = res.hidden_states[-1][0]
+            vl = torch.sigmoid(torch.nn.functional.linear(h_last, vad_w, vad_b).squeeze(-1)).numpy()
+            f0_logits = torch.nn.functional.linear(h_last, f0_w, f0_b)
+            fv = torch.sigmoid(f0_logits[:, 0]).numpy()
+    lp29 = lp_full[:, col_idx]
+    tc = lp29.shape[0]
+    fts = (i0 / sr) + (np.arange(tc) + 0.5) * ((len(seg) / sr) / tc)
+    kt0, kt1 = k0 / sr, k1 / sr
+    for fi in range(tc):
+        ft = fts[fi]
+        if kt0 <= ft < kt1 or (k1 == n_tot and ft >= kt0):
+            gi = int(round(ft * 50.0 - 0.5))
+            if 0 <= gi < n_f and not cov[gi]:
+                out[gi] = lp29[fi]
+                if has_aux and vad is not None and f0_v is not None and vl is not None and fv is not None:
+                    vad[gi] = vl[fi]
+                    f0_v[gi] = fv[fi]
+                cov[gi] = True
+    pos += step
+
+if not np.all(cov):
+    idx = np.where(cov)[0]
+    if len(idx) > 0:
+        for gi in np.where(~cov)[0]:
+            ni = idx[np.argmin(np.abs(idx - gi))]
+            out[gi] = out[ni]
+            if has_aux and vad is not None and f0_v is not None:
+                vad[gi] = vad[ni]
+                f0_v[gi] = f0_v[ni]
+
+save_kw = {"lp29_f16": out.astype(np.float16), "dur_s": np.float32(n_tot / float(sr))}
+if has_aux and vad is not None and f0_v is not None:
+    save_kw["vad_f16"] = vad.astype(np.float16)
+    save_kw["f0_voiced_f16"] = f0_v.astype(np.float16)
+np.savez_compressed(out_npz, **save_kw)
+sys.stdout.write(json.dumps({"ok": True, "frames": int(n_f)}))
+"""
+
+
+def run_w2vbert_posterior_worker(
+    audio_path: str | Path,
+    *,
+    model_dir: str,
+    python_executable: str = "",
+    num_threads: int = 4,
+    timeout_s: float = 600.0,
+) -> W2vBertPosteriorBundle:
+    """Extract 50 Hz singing CTC posteriors + VAD/F0 aux heads via isolated Python worker."""
+    mdir = os.path.expanduser(model_dir.strip())
+    if not mdir or not Path(mdir).is_dir():
+        raise DeepcutsError(f"Phase 12.2 w2v-bert model directory not found: {mdir or '(empty)'}")
+    py_exe = (
+        os.path.expanduser(python_executable.strip())
+        if python_executable.strip()
+        else sys.executable
+    )
+    if not Path(py_exe).is_file():
+        raise DeepcutsError(f"Phase 12.2 w2v-bert Python executable not found: {py_exe}")
+
+    with tempfile.TemporaryDirectory(prefix="deepcuts_w2vbert_") as td:
+        out_npz = Path(td) / "posteriors.npz"
+        payload = {
+            "audio_path": str(Path(audio_path)),
+            "model_dir": mdir,
+            "out_npz": str(out_npz),
+            "num_threads": max(1, int(num_threads)),
+        }
+        proc = subprocess.run(
+            [py_exe, "-c", _W2VBERT_WORKER_SCRIPT],
+            input=json.dumps(payload, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            timeout=max(30.0, float(timeout_s)),
+            check=False,
+        )
+        if proc.returncode != 0:
+            err_tail = (proc.stderr or proc.stdout or "").strip()[-1200:]
+            raise DeepcutsError(
+                f"Phase 12.2 w2v-bert worker failed (exit={proc.returncode}): {err_tail}"
+            )
+        if not out_npz.is_file():
+            raise DeepcutsError("Phase 12.2 w2v-bert worker exited 0 without writing posteriors")
+        with np.load(out_npz) as z:
+            lp29 = z["lp29_f16"].astype(np.float32)
+            dur_s = float(z["dur_s"]) if "dur_s" in z else (lp29.shape[0] * 0.02)
+            frame_s = dur_s / max(1, int(lp29.shape[0]))
+            vad = z["vad_f16"].astype(np.float32) if "vad_f16" in z else None
+            f0_v = z["f0_voiced_f16"].astype(np.float32) if "f0_voiced_f16" in z else None
+        return W2vBertPosteriorBundle(
+            lp29=lp29,
+            frame_s=frame_s,
+            vad_prob=vad,
+            f0_voiced=f0_v,
+        )
+
+
+__all__ = [
+    "ConsensusMode",
+    "Phase122ConsensusConfig",
+    "Phase122ConsensusStats",
+    "W2vBertPosteriorBundle",
+    "W2vBertPosteriorRunner",
+    "apply_phase122_vocable_collapse_guard",
+    "combine_phase122_consensus_spans",
+    "debias_ctc_spans_to_primary",
+    "decode_w2vbert_corridor_spans",
+    "estimate_phase122_vocable_syllables",
+    "is_phase122_strict_vowel_vocable",
+    "run_w2vbert_posterior_worker",
+]

@@ -48,15 +48,18 @@ lead stem ──► [1. islands.py] Energy + Silero VAD + SwiftF0 voicing ──
 Legacy CTC strategies (`auto`, `global`, `anchored`) remain available via `--strategy auto`
 for direct comparison.
 
-### Phase 12 Singing-Trained Full-Mix Backbone (Opt-In)
+### Phase 12 Singing-Trained Full-Mix Backbone & 12.2 Multi-Model Consensus (Opt-In)
 
 When `align.use_phase12_singing_aligner = true` (or via `scripts/run_phase12_song.py`), alignment
-replaces the speech-trained cascade with a singing-trained full-mix forced aligner
-(`hcxlabs/echora-kara-700m-muq` / `echora-kara-300m`) composed with frozen Phase 11.1 `Pillar B`
+replaces the speech-trained cascade with an independent-family singing-trained full-mix backbone
+(`hcxlabs/echora-kara-700m-muq` + `echora-kara-300m` + `w2v-bert-2.0-music-lyrics-ctc`) composed
+with a strict vowel-only `SwiftF0` vocable collapse guard and frozen Phase 11.1 `Pillar B`
 voiced-sustain release physics on separated stems:
 
 ```
-audio.wav (full mix) ─► [phase12_singing_aligner.py] echora-kara (v3-sung + MuQ fusion)
+audio.wav (full mix) ─► [phase12_singing_aligner.py] echora-kara-700m-muq + echora-kara-300m
+                     ─► [phase122_singing_consensus.py] w2v-bert corridor CTC + lag self-cal
+                        + 2-of-3 teleport guard + 50/50 family micro-consensus + vocable DP
                                                            │
 stems/{vocals,lead,backing}.wav ─► [phase111_release_physics.py] Pillar B voiced-sustain holds
                                                            │
@@ -65,10 +68,11 @@ stems/{vocals,lead,backing}.wav ─► [phase111_release_physics.py] Pillar B vo
 ```
 
 Persistent singing weights and worker venv live under `~/.cache/deepcuts/phase12/`
-(`models/`, `resources/lid.176.ftz`, `venv/`) and are auto-discovered whenever `[align]` paths are
-left blank. Editorial punctuation, parentheses, `role`, `audio_route`, and `singer` metadata are
-stripped prior to phonetic normalization (`0.000000s` editorial invariance); `background_head`
-routing reads exclusively from physical `Word.acoustic_lane == 1`.
+(`models/{echora-kara-700m-muq,MuQ-large-msd-iter,echora-kara-300m,w2vbert_music_ctc}`,
+`resources/lid.176.ftz`, `venv/`) and are auto-discovered whenever `[align]` paths are left blank.
+Editorial punctuation, parentheses, `role`, `audio_route`, and `singer` metadata are stripped
+prior to phonetic normalization (`0.000000s` editorial invariance); `background_head` routing and
+lane-0 single-stream CTC isolation read exclusively from physical `Word.acoustic_lane`.
 
 ## Layout
 

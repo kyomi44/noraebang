@@ -1438,11 +1438,22 @@ def doctor(config: ConfigOpt = None) -> None:
             fusion_model=cfg.align.phase12_singing_fusion_model,
             python_executable=cfg.align.phase12_singing_python,
             lid_model=cfg.align.phase12_singing_lid_model,
+            consensus_mode=cfg.align.phase12_consensus_mode,
+            secondary_model_dir=cfg.align.phase12_secondary_model_dir,
+            w2vbert_model_dir=cfg.align.phase12_w2vbert_model_dir,
         )
     )
     p12_ready = bool(p12_probe.model_dir and Path(p12_probe.model_dir).exists())
     if p12_ready:
-        p12_detail = f"{Path(p12_probe.model_dir).name} (fusion={p12_probe.fusion}, opt-in)"
+        parts = [Path(p12_probe.model_dir).name]
+        if p12_probe.secondary_model_dir and Path(p12_probe.secondary_model_dir).exists():
+            parts.append("300m")
+        if p12_probe.w2vbert_model_dir and Path(p12_probe.w2vbert_model_dir).exists():
+            parts.append("w2v-bert")
+        p12_detail = (
+            f"{' + '.join(parts)} "
+            f"(fusion={p12_probe.fusion}, consensus={p12_probe.consensus_mode}, opt-in)"
+        )
     else:
         p12_detail = "optional: install echora-kara under ~/.cache/deepcuts/phase12"
     rows.append(("phase12 singing", p12_ready, p12_detail))

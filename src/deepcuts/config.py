@@ -267,6 +267,14 @@ class AlignConfig(BaseModel):
     """Compose frozen Phase 11.1 `Pillar B` Voiced-Sustain Release Extender on separated vocal stems after Phase 12 full-mix alignment."""
     phase12_enable_lane_background_head: bool = True
     """Route words explicitly stamped `Word.acoustic_lane == 1` (never editorial parentheses) through `echora-kara`'s background head."""
+    phase12_consensus_mode: Literal["off", "auto", "two_model", "three_model"] = "auto"
+    """Phase 12.2 multi-singing-model consensus mode (`'auto'` runs 3-model `700m-muq + 300m + w2v-bert` when installed locally, falling back cleanly to 2-model or single-model)."""
+    phase12_secondary_model_dir: str = ""
+    """Optional explicit path to secondary `echora-kara-300m` model for Phase 12.2 consensus; empty auto-discovers under `~/.cache/deepcuts/phase12/models/echora-kara-300m`."""
+    phase12_w2vbert_model_dir: str = ""
+    """Optional explicit path to `w2v-bert-2.0-music-lyrics-ctc` model for Phase 12.2 3-model consensus; empty auto-discovers under `~/.cache/deepcuts/phase12/models/w2vbert_music_ctc`."""
+    phase12_enable_vocable_guard: bool = True
+    """Phase 12.2 strict vowel-only `SwiftF0` vocable collapse guard (fires only when >=3 contiguous consonant-free vowel vocables collapse to <=25% of >=2.5s active voiced singing)."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
     use_mixed_performance_lattice: bool = True

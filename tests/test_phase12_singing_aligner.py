@@ -48,6 +48,10 @@ def test_phase12_config_defaults_and_example_toml_parity() -> None:
     assert cfg.align.phase12_singing_lid_model == ""
     assert cfg.align.phase12_enable_pillar_b is True
     assert cfg.align.phase12_enable_lane_background_head is True
+    assert cfg.align.phase12_consensus_mode == "auto"
+    assert cfg.align.phase12_secondary_model_dir == ""
+    assert cfg.align.phase12_w2vbert_model_dir == ""
+    assert cfg.align.phase12_enable_vocable_guard is True
     assert cfg.align.use_phase105_zero_encoder_damping is True
     assert cfg.align.use_mixed_performance_lattice is True
 
@@ -391,25 +395,40 @@ def test_phase12_runtime_cache_auto_discovery_and_explicit_precedence(tmp_path: 
     r300 = resolve_phase12_runtime_paths(base, cache_dir=tmp_path)
     assert r300.model_dir == str(m300)
     assert r300.fusion_model == ""
+    assert r300.secondary_model_dir == ""  # Never pairs 300m with itself!
+    assert r300.w2vbert_model_dir == ""
     assert r300.lid_model == str(lid)
     assert r300.python_executable == str(py_bin)
 
-    # Add 700m-muq + MuQ -> prefers 700m-muq and auto-discovers MuQ fusion model
+    # Add 700m-muq + MuQ + w2v-bert -> prefers 700m-muq and auto-discovers secondary 300m + w2v-bert
     m700 = tmp_path / "models" / "echora-kara-700m-muq"
     muq = tmp_path / "models" / "MuQ-large-msd-iter"
+    wb = tmp_path / "models" / "w2vbert_music_ctc"
     m700.mkdir(parents=True)
     muq.mkdir(parents=True)
+    wb.mkdir(parents=True)
     (m700 / "config.json").write_text("{}", encoding="utf-8")
+    (wb / "config.json").write_text("{}", encoding="utf-8")
+    (wb / "vocab.json").write_text("{}", encoding="utf-8")
 
     r700 = resolve_phase12_runtime_paths(base, cache_dir=tmp_path)
     assert r700.model_dir == str(m700)
     assert r700.fusion_model == str(muq)
+    assert r700.secondary_model_dir == str(m300)
+    assert r700.w2vbert_model_dir == str(wb)
 
     # Explicit overrides always win
-    explicit = Phase12SingingAlignerConfig(model_dir="/custom/model", fusion="off")
+    explicit = Phase12SingingAlignerConfig(
+        model_dir="/custom/model",
+        fusion="off",
+        secondary_model_dir="/custom/sec",
+        w2vbert_model_dir="/custom/wb",
+    )
     r_exp = resolve_phase12_runtime_paths(explicit, cache_dir=tmp_path)
     assert r_exp.model_dir == "/custom/model"
     assert r_exp.fusion_model == ""
+    assert r_exp.secondary_model_dir == "/custom/sec"
+    assert r_exp.w2vbert_model_dir == "/custom/wb"
 
 
 def test_phase12_worker_fail_closed_and_banner_json_parsing(
@@ -527,3 +546,221 @@ def test_phase12_fuzz_span_sanitization_and_editorial_invariance() -> None:
                 assert wi_out.start is not None and wi_out.end is not None
                 assert math.isfinite(wi_out.start) and math.isfinite(wi_out.end)
                 assert 0.0 <= wi_out.start < wi_out.end <= max(dur_s, 0.08) + 1e-3
+
+
+def test_phase122_ctc_lag_calibration_and_teleport_guards() -> None:
+    from deepcuts.phase122_singing_consensus import (
+        Phase122ConsensusConfig,
+        combine_phase122_consensus_spans,
+        debias_ctc_spans_to_primary,
+    )
+
+    # 20 closely agreeing anchor words with a constant +80ms CTC peak lag on w2v-bert
+    s700 = [(1.0 + i * 0.6, 1.4 + i * 0.6) for i in range(20)]
+    s300 = [(1.0 + i * 0.6 + 0.02, 1.4 + i * 0.6 - 0.02) for i in range(20)]
+    swb = [(1.0 + i * 0.6 + 0.08, 1.4 + i * 0.6 + 0.08) for i in range(20)]
+
+    deb, lag = debias_ctc_spans_to_primary(s700, s300, swb)
+    assert deb is not None
+    assert abs(lag - 0.08) < 1e-4
+    assert abs(deb[0][0] - s700[0][0]) < 1e-3
+
+    # Inject a synthetic +25s repeated-outro teleport on words 16..19 of 700m
+    s700_tele = list(s700)
+    for k in range(16, 20):
+        s700_tele[k] = (s700[k][0] + 25.0, s700[k][1] + 25.0)
+
+    combined, stats = combine_phase122_consensus_spans(s700_tele, s300, spans_wb=swb)
+    assert stats.c2of3_swaps == 4
+    assert abs(stats.ctc_lag_ms - 80.0) < 1.0
+    for k in range(16, 20):
+        assert combined[k] == s300[k]
+    # Non-swapped words apply 50/50 independent-family micro-consensus (0.35*700 + 0.15*300 + 0.50*wb_deb)
+    exp_s0 = round(0.35 * s700[0][0] + 0.15 * s300[0][0] + 0.50 * deb[0][0], 4)
+    exp_e0 = round(0.65 * s700[0][1] + 0.35 * s300[0][1], 4)
+    assert abs(combined[0][0] - exp_s0) < 1e-4
+    assert abs(combined[0][1] - exp_e0) < 1e-4
+
+    # 2-model unexplained-gap teleport guard (zero w2v-bert needed!)
+    n_f = 2000
+    prof_gap = SimpleNamespace(
+        frame_s=0.02,
+        duration=40.0,
+        eff_db=np.full(n_f, -12.0, dtype=np.float64),
+        f0_voiced=np.ones(n_f, dtype=np.float64),
+        f0_midi=np.full(n_f, 60.0, dtype=np.float64),
+        onset_strength=np.zeros(n_f, dtype=np.float64),
+    )
+    c2, st2 = combine_phase122_consensus_spans(
+        s700_tele, s300, spans_wb=None, profile=prof_gap, config=Phase122ConsensusConfig()
+    )
+    assert st2.gap_swaps == 4
+    for k in range(16, 20):
+        assert c2[k] == s300[k]
+
+
+def test_phase122_w2vbert_corridor_decoder_editorial_invariance() -> None:
+    from deepcuts.phase122_singing_consensus import decode_w2vbert_corridor_spans
+
+    n_f = 200  # 4.0s at 50 Hz
+    lp29 = np.full((n_f, 29), -10.0, dtype=np.float32)
+    lp29[:, 28] = -0.1  # blank default
+    # Emit "hi" at 1.00..1.30s (frames 50..65) and "go" at 2.00..2.30s (frames 100..115)
+    for fi, ch in ((52, "h"), (58, "i"), (102, "g"), (108, "o")):
+        col = ord(ch) - ord("a")
+        lp29[fi : fi + 4, :] = -10.0
+        lp29[fi : fi + 4, col] = -0.05
+    vad = np.zeros(n_f, dtype=np.float32)
+    vad[50:72] = 0.9
+    vad[100:130] = 0.9
+
+    sp_clean = decode_w2vbert_corridor_spans(
+        lp29, 0.02, ["hi", "go"], corridors_s=[(0.5, 2.0), (1.5, 3.0)], vad_prob=vad
+    )
+    sp_ed = decode_w2vbert_corridor_spans(
+        lp29, 0.02, ["(Hi!)", '["go,"]'], corridors_s=[(0.5, 2.0), (1.5, 3.0)], vad_prob=vad
+    )
+    assert sp_clean == sp_ed
+    assert 0.95 <= sp_clean[0][0] <= 1.15
+    assert 1.35 <= sp_clean[0][1] <= 1.50  # VAD release extended cleanly
+    assert 1.95 <= sp_clean[1][0] <= 2.15
+    assert 2.50 <= sp_clean[1][1] <= 2.70
+
+
+def test_phase122_strict_vocable_guard_and_12db_gain_invariance() -> None:
+    from deepcuts.phase122_singing_consensus import (
+        apply_phase122_vocable_collapse_guard,
+        is_phase122_strict_vowel_vocable,
+    )
+
+    assert is_phase122_strict_vowel_vocable("ah") is True
+    assert is_phase122_strict_vowel_vocable("(Oh-oh!)") is True
+    assert is_phase122_strict_vowel_vocable("aw") is True
+    assert is_phase122_strict_vowel_vocable("hmm") is True
+    # Ordinary words & consonant-initial vocables MUST NOT match
+    assert is_phase122_strict_vowel_vocable("mah") is False
+    assert is_phase122_strict_vowel_vocable("la") is False
+    assert is_phase122_strict_vowel_vocable("yeah") is False
+    assert is_phase122_strict_vowel_vocable("a") is False
+    assert is_phase122_strict_vowel_vocable("I") is False
+
+    frame_s = 0.02
+    n_f = 500  # 10.0s
+    t = np.arange(n_f, dtype=np.float64) * frame_s
+    # 4 clear voiced bars across 2.0..6.4s
+    active = (
+        ((t >= 2.0) & (t <= 2.9))
+        | ((t >= 3.1) & (t <= 4.0))
+        | ((t >= 4.2) & (t <= 5.1))
+        | ((t >= 5.3) & (t <= 6.2))
+    )
+    base_eff = np.where(active, -10.0, -55.0)
+    f0m = np.where((t >= 2.0) & (t < 3.0), 64.0, np.where((t >= 3.0) & (t < 4.1), 60.0, 57.0))
+
+    def _mk_prof(gain_db: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            frame_s=frame_s,
+            duration=10.0,
+            eff_db=base_eff + gain_db,
+            f0_voiced=np.where(active, 1.0, 0.0),
+            f0_midi=np.where(active, f0m, 0.0),
+            onset_strength=np.zeros(n_f, dtype=np.float64),
+        )
+
+    words = ["start", "ah", "ah", "ah", "ah", "end"]
+    words_ed = ["start", "(Ah!)", '"ah,"', "[ah]", "ah...", "end"]
+    # 4 "ah" tokens severely crushed into 0.40s (0.10s each) while 3.6s of singing is voiced!
+    crushed = [
+        (1.0, 1.8),
+        (2.0, 2.1),
+        (2.1, 2.2),
+        (2.2, 2.3),
+        (2.3, 2.4),
+        (6.6, 7.2),
+    ]
+    out_0, n_ed_0 = apply_phase122_vocable_collapse_guard(crushed, words, _mk_prof(0.0))
+    out_p12, n_ed_p12 = apply_phase122_vocable_collapse_guard(crushed, words, _mk_prof(+12.0))
+    out_m12, n_ed_m12 = apply_phase122_vocable_collapse_guard(crushed, words, _mk_prof(-12.0))
+    out_ed, n_ed_ed = apply_phase122_vocable_collapse_guard(crushed, words_ed, _mk_prof(0.0))
+
+    assert n_ed_0 == 4
+    assert n_ed_p12 == 4 and n_ed_m12 == 4 and n_ed_ed == 4
+    # Exact +-12 dB gain invariance and 0.000000s editorial invariance!
+    assert out_0 == out_p12 == out_m12 == out_ed
+    # Redistributed across the full 2.0..6.2s voiced region instead of crushed at 2.0..2.4s
+    assert out_0[1][0] <= 2.10
+    assert out_0[4][1] >= 5.80
+
+
+def test_phase122_e2e_three_model_dual_lane_and_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deepcuts.phase122_singing_consensus import (
+        W2vBertPosteriorBundle,
+        run_w2vbert_posterior_worker,
+    )
+
+    lines = [
+        Line(words=[Word(text="hi", acoustic_lane=0), Word(text="go", acoustic_lane=0)]),
+        Line(words=[Word(text="echo", acoustic_lane=1)]),
+    ]
+    n_f = 200
+    lp29 = np.full((n_f, 29), -10.0, dtype=np.float32)
+    lp29[:, 28] = -0.1
+    for fi, ch in ((50, "h"), (56, "i"), (100, "g"), (106, "o")):
+        lp29[fi : fi + 4, :] = -10.0
+        lp29[fi : fi + 4, ord(ch) - ord("a")] = -0.05
+    wb_bundle = W2vBertPosteriorBundle(lp29=lp29, frame_s=0.02)
+
+    cfg = Phase12SingingAlignerConfig(
+        model_dir="hcxlabs/echora-kara-700m-muq",
+        consensus_mode="three_model",
+        enable_pillar_b=False,
+    )
+    res = run_phase12_singing_aligner(
+        "/tmp/mix.wav",
+        lines,
+        duration_s=4.0,
+        config=cfg,
+        span_runner=lambda _req: [(1.00, 1.40), (2.00, 2.40), (1.20, 2.20)],
+        secondary_span_runner=lambda _req: [(1.04, 1.44), (2.04, 2.44), (1.24, 2.24)],
+        w2vbert_runner=lambda _audio: wb_bundle,
+    )
+    assert res.consensus_mode_used == "three_model"
+    assert "+c3" in res.backend_tag
+    assert _count_explicit_lane_finite_overlaps(res.lines) == (0, 0)
+    # Explicit lane-1 simultaneous backing vocal overlaps lane-0 legally and gets 2-model blend
+    w_bg = res.lines[1].words[0]
+    assert w_bg.start is not None and abs(w_bg.start - 1.214) < 0.002
+    assert w_bg.end is not None and abs(w_bg.end - 2.214) < 0.002
+
+    # Explicit three_model without secondary/w2vbert MUST fail closed
+    with pytest.raises(DeepcutsError, match="three_model"):
+        run_phase12_singing_aligner(
+            "/tmp/mix.wav",
+            lines,
+            duration_s=4.0,
+            config=cfg,
+            span_runner=lambda _req: [(1.0, 1.4), (2.0, 2.4), (1.2, 2.2)],
+        )
+
+    # Worker fail-closed checks
+    with pytest.raises(DeepcutsError, match="model directory not found"):
+        run_w2vbert_posterior_worker("/tmp/a.wav", model_dir=str(tmp_path / "missing"))
+    fake_m = tmp_path / "wb_m"
+    fake_m.mkdir()
+    with pytest.raises(DeepcutsError, match="Python executable not found"):
+        run_w2vbert_posterior_worker(
+            "/tmp/a.wav", model_dir=str(fake_m), python_executable=str(tmp_path / "nope")
+        )
+    fake_py = tmp_path / "py"
+    fake_py.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess(a[0], 1, stdout="", stderr="oom"),
+    )
+    with pytest.raises(DeepcutsError, match="w2v-bert worker failed"):
+        run_w2vbert_posterior_worker(
+            "/tmp/a.wav", model_dir=str(fake_m), python_executable=str(fake_py)
+        )

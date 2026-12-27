@@ -34,7 +34,7 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from deepcuts.errors import DeepcutsError
 from deepcuts.intra_phrase_fusion import _count_explicit_lane_finite_overlaps
@@ -45,10 +45,20 @@ from deepcuts.phase111_release_physics import (
     apply_phase111_release_physics,
 )
 
-PHASE12_SINGING_ALIGNER_CODE_FILES: tuple[str, ...] = ("phase12_singing_aligner.py",)
+if TYPE_CHECKING:
+    from deepcuts.phase122_singing_consensus import (
+        Phase122ConsensusConfig,
+        W2vBertPosteriorRunner,
+    )
+
+PHASE12_SINGING_ALIGNER_CODE_FILES: tuple[str, ...] = (
+    "phase12_singing_aligner.py",
+    "phase122_singing_consensus.py",
+)
 DEFAULT_PHASE12_CACHE_DIR = Path("~/.cache/deepcuts/phase12")
 
 FusionMode = Literal["auto", "on", "off"]
+ConsensusMode = Literal["off", "auto", "two_model", "three_model"]
 
 _ISO639_3_TO_2: dict[str, str] = {
     "eng": "en",
@@ -261,11 +271,31 @@ def resolve_phase12_runtime_paths(
         if cand_py.is_file():
             py_exe = str(cand_py)
 
+    secondary_model_dir = cfg.secondary_model_dir.strip()
+    if not secondary_model_dir:
+        cand_300 = models_dir / "echora-kara-300m"
+        if (cand_300 / "config.json").is_file():
+            prim_resolved = (
+                Path(os.path.expanduser(model_dir)).resolve()
+                if model_dir and Path(os.path.expanduser(model_dir)).exists()
+                else None
+            )
+            if prim_resolved is None or prim_resolved != cand_300.resolve():
+                secondary_model_dir = str(cand_300)
+
+    w2vbert_model_dir = cfg.w2vbert_model_dir.strip()
+    if not w2vbert_model_dir:
+        cand_wb = models_dir / "w2vbert_music_ctc"
+        if (cand_wb / "config.json").is_file() and (cand_wb / "vocab.json").is_file():
+            w2vbert_model_dir = str(cand_wb)
+
     if (
         model_dir == cfg.model_dir
         and fusion_model == cfg.fusion_model
         and lid_model == cfg.lid_model
         and py_exe == cfg.python_executable
+        and secondary_model_dir == cfg.secondary_model_dir
+        and w2vbert_model_dir == cfg.w2vbert_model_dir
     ):
         return cfg
 
@@ -276,6 +306,8 @@ def resolve_phase12_runtime_paths(
             "fusion_model": fusion_model,
             "lid_model": lid_model,
             "python_executable": py_exe,
+            "secondary_model_dir": secondary_model_dir,
+            "w2vbert_model_dir": w2vbert_model_dir,
         }
     )
 
@@ -294,6 +326,10 @@ class Phase12SingingAlignerConfig:
     num_threads: int = 4
     enable_pillar_b: bool = True
     enable_lane_background_head: bool = True
+    consensus_mode: ConsensusMode = "auto"
+    secondary_model_dir: str = ""
+    w2vbert_model_dir: str = ""
+    enable_vocable_guard: bool = True
     # Official Echora Kara v3-sung blank-free paced Viterbi defaults
     label_rules: str = "v3-sung"
     text_bonus: float = 0.4
@@ -373,6 +409,8 @@ class Phase12SingingAlignerResult:
     interpolated_words_count: int
     pillar_b_result: Phase111ReleasePhysicsResult | None
     pillar_b_edits_count: int
+    consensus_mode_used: Literal["off", "two_model", "three_model"] = "off"
+    consensus_stats: dict[str, int | float] = field(default_factory=dict)
 
 
 Phase12SpanRunner = Callable[[Phase12AlignmentRequest], Sequence[tuple[float, float]]]
@@ -858,11 +896,17 @@ def run_phase12_singing_aligner(
     backing_levels_db: Sequence[float] | None = None,
     stem_frame_s: float = 0.05,
     span_runner: Phase12SpanRunner | None = None,
+    secondary_span_runner: Phase12SpanRunner | None = None,
+    w2vbert_runner: W2vBertPosteriorRunner | None = None,
+    consensus_config: Phase122ConsensusConfig | None = None,
 ) -> Phase12SingingAlignerResult:
     """Align `lines` directly against `audio_path` using the Phase 12 singing-trained backbone.
 
-    Optionally composes frozen Phase 11.1 `Pillar B` Voiced-Sustain Release Physics on separated
-    vocal stems when `config.enable_pillar_b` is `True` and `profile` is provided.
+    When Phase 12.2 consensus models (`echora-kara-300m` and/or `w2v-bert-2.0-music-lyrics-ctc`)
+    are available and `config.consensus_mode != "off"`, applies label-free CTC peak-lag
+    calibration, 2-of-3 teleport protection, 50/50 independent-family micro-consensus, and
+    the strict vowel-only `SwiftF0` vocable collapse guard before composing frozen Phase 11.1
+    `Pillar B` Voiced-Sustain Release Physics on separated vocal stems.
     """
     cfg = config if config is not None else Phase12SingingAlignerConfig()
     if span_runner is None:
@@ -870,7 +914,7 @@ def run_phase12_singing_aligner(
     req = build_phase12_alignment_request(audio_path, lines, cfg)
 
     if span_runner is not None:
-        raw_spans = list(span_runner(req))
+        raw_spans = [(float(s), float(e)) for s, e in span_runner(req)]
     else:
         raw_spans = run_echora_kara_worker(
             req,
@@ -878,12 +922,162 @@ def run_phase12_singing_aligner(
             timeout_s=cfg.worker_timeout_s,
         )
 
+    sec_dir = os.path.expanduser(cfg.secondary_model_dir.strip())
+    wb_dir = os.path.expanduser(cfg.w2vbert_model_dir.strip())
+    has_secondary = secondary_span_runner is not None or (
+        span_runner is None and bool(sec_dir) and Path(sec_dir).is_dir()
+    )
+    has_w2vbert = w2vbert_runner is not None or (
+        span_runner is None and bool(wb_dir) and Path(wb_dir).is_dir()
+    )
+
+    eff_consensus: Literal["off", "two_model", "three_model"]
+    if cfg.consensus_mode == "off":
+        eff_consensus = "off"
+    elif cfg.consensus_mode == "three_model":
+        if not has_secondary or not has_w2vbert:
+            raise DeepcutsError(
+                "Phase 12.2 consensus_mode='three_model' requires both secondary echora-kara-300m "
+                f"(found={has_secondary}) and w2v-bert-2.0-music-lyrics-ctc (found={has_w2vbert})."
+            )
+        eff_consensus = "three_model"
+    elif cfg.consensus_mode == "two_model":
+        if not has_secondary:
+            raise DeepcutsError(
+                "Phase 12.2 consensus_mode='two_model' requires secondary echora-kara-300m."
+            )
+        eff_consensus = "two_model"
+    else:  # "auto"
+        if has_secondary and has_w2vbert:
+            eff_consensus = "three_model"
+        elif has_secondary:
+            eff_consensus = "two_model"
+        else:
+            eff_consensus = "off"
+
+    flat_words = [w.text for ln in lines for w in ln.words]
+    flat_lanes = [
+        1 if getattr(w, "acoustic_lane", None) == 1 else 0 for ln in lines for w in ln.words
+    ]
+    consensus_stats_dict: dict[str, int | float] = {}
+
+    if eff_consensus != "off" or (cfg.enable_vocable_guard and profile is not None):
+        from deepcuts.phase122_singing_consensus import (
+            Phase122ConsensusConfig,
+            apply_phase122_vocable_collapse_guard,
+            combine_phase122_consensus_spans,
+            decode_w2vbert_corridor_spans,
+            run_w2vbert_posterior_worker,
+        )
+
+        c_cfg = consensus_config if consensus_config is not None else Phase122ConsensusConfig()
+
+        if eff_consensus in ("two_model", "three_model"):
+            sec_cfg = Phase12SingingAlignerConfig(
+                **{
+                    **{
+                        k: getattr(cfg, k) for k in Phase12SingingAlignerConfig.__dataclass_fields__
+                    },
+                    "model_dir": sec_dir or cfg.secondary_model_dir or "echora-kara-300m",
+                    "fusion": "off",
+                    "fusion_model": "",
+                }
+            )
+            sec_req = build_phase12_alignment_request(audio_path, lines, sec_cfg)
+            if secondary_span_runner is not None:
+                spans_300 = [(float(s), float(e)) for s, e in secondary_span_runner(sec_req)]
+            else:
+                spans_300 = run_echora_kara_worker(
+                    sec_req,
+                    python_executable=cfg.python_executable,
+                    timeout_s=cfg.worker_timeout_s,
+                )
+
+            spans_wb: list[tuple[float, float]] | None = None
+            wb_vad = None
+            wb_frame_s = 0.02
+            if eff_consensus == "three_model":
+                if w2vbert_runner is not None:
+                    wb_bundle = w2vbert_runner(req.audio_path)
+                else:
+                    wb_bundle = run_w2vbert_posterior_worker(
+                        req.audio_path,
+                        model_dir=wb_dir,
+                        python_executable=cfg.python_executable,
+                        num_threads=cfg.num_threads,
+                        timeout_s=cfg.worker_timeout_s,
+                    )
+                wb_vad = wb_bundle.vad_prob
+                wb_frame_s = wb_bundle.frame_s
+                # Decode single-stream w2v-bert strictly on primary acoustic_lane == 0 words
+                l0_idxs = [k for k, lane in enumerate(flat_lanes) if lane == 0]
+                if l0_idxs:
+                    max_t = float(wb_bundle.lp29.shape[0]) * wb_bundle.frame_s
+                    l0_words = [flat_words[k] for k in l0_idxs]
+                    corridors: list[tuple[float, float]] = []
+                    for k in l0_idxs:
+                        xs = [v for v in (raw_spans[k][0], spans_300[k][0]) if math.isfinite(v)]
+                        xe = [v for v in (raw_spans[k][1], spans_300[k][1]) if math.isfinite(v)]
+                        if xs and xe:
+                            corridors.append(
+                                (
+                                    max(0.0, min(xs) - c_cfg.corridor_pad_s),
+                                    min(max_t, max(xe) + c_cfg.corridor_pad_s),
+                                )
+                            )
+                        else:
+                            corridors.append((0.0, max_t))
+                    l0_wb_spans = decode_w2vbert_corridor_spans(
+                        wb_bundle.lp29,
+                        wb_bundle.frame_s,
+                        l0_words,
+                        corridors_s=corridors,
+                        soft_slope_per_s=c_cfg.corridor_soft_slope_per_s,
+                        hard_pad_s=c_cfg.corridor_hard_pad_s,
+                        vad_prob=wb_bundle.vad_prob,
+                        f0_voiced=wb_bundle.f0_voiced,
+                    )
+                    spans_wb = [(float("nan"), float("nan"))] * len(flat_words)
+                    for k, sp_val in zip(l0_idxs, l0_wb_spans, strict=True):
+                        spans_wb[k] = sp_val
+
+            raw_spans, c_stats = combine_phase122_consensus_spans(
+                raw_spans,
+                spans_300,
+                spans_wb=spans_wb,
+                wb_vad=wb_vad,
+                wb_frame_s=wb_frame_s,
+                profile=profile,
+                word_lanes=flat_lanes,
+                config=c_cfg,
+            )
+            consensus_stats_dict = {
+                "gap_swaps": c_stats.gap_swaps,
+                "c2of3_swaps": c_stats.c2of3_swaps,
+                "micro_edits": c_stats.micro_edits,
+                "ctc_lag_ms": c_stats.ctc_lag_ms,
+                "vocable_edits": 0,
+            }
+
+        if cfg.enable_vocable_guard and c_cfg.enable_vocable_guard and profile is not None:
+            raw_spans, n_voc = apply_phase122_vocable_collapse_guard(
+                raw_spans,
+                flat_words,
+                profile,
+                word_lanes=flat_lanes,
+                config=c_cfg,
+            )
+            consensus_stats_dict["vocable_edits"] = n_voc
+
+    prov_base = (
+        f"phase122_consensus_{eff_consensus}" if eff_consensus != "off" else "phase12_echora_kara"
+    )
     aligned_lines, n_interp = apply_phase12_word_spans_to_lines(
         lines,
         raw_spans,
         duration_s=duration_s,
         min_word_span_s=cfg.min_word_span_s,
-        provenance="phase12_echora_kara",
+        provenance=prov_base,
     )
 
     pb_res: Phase111ReleasePhysicsResult | None = None
@@ -912,9 +1106,7 @@ def run_phase12_singing_aligner(
             if 0 <= ed.line_idx < len(aligned_lines) and 0 <= ed.word_idx < len(
                 aligned_lines[ed.line_idx].words
             ):
-                aligned_lines[ed.line_idx].words[
-                    ed.word_idx
-                ].provenance = "phase12_echora_kara+pillar_b"
+                aligned_lines[ed.line_idx].words[ed.word_idx].provenance = f"{prov_base}+pillar_b"
 
     overlaps = _count_explicit_lane_finite_overlaps(aligned_lines)
     if overlaps != (0, 0):
@@ -922,8 +1114,11 @@ def run_phase12_singing_aligner(
 
     model_leaf = Path(req.model_dir).name if req.model_dir else "echora_kara"
     safe_leaf = re.sub(r"[^a-zA-Z0-9._-]+", "_", model_leaf).strip("_") or "echora_kara"
+    c_suffix = (
+        "+c3" if eff_consensus == "three_model" else ("+c2" if eff_consensus == "two_model" else "")
+    )
     pb_suffix = "+pillar_b" if (cfg.enable_pillar_b and profile is not None) else ""
-    backend_tag = f"phase12_singing_aligner:{safe_leaf}{pb_suffix}"
+    backend_tag = f"phase12_singing_aligner:{safe_leaf}{c_suffix}{pb_suffix}"
 
     return Phase12SingingAlignerResult(
         lines=aligned_lines,
@@ -936,12 +1131,15 @@ def run_phase12_singing_aligner(
         interpolated_words_count=n_interp,
         pillar_b_result=pb_res,
         pillar_b_edits_count=pb_edits,
+        consensus_mode_used=eff_consensus,
+        consensus_stats=consensus_stats_dict,
     )
 
 
 __all__ = [
     "DEFAULT_PHASE12_CACHE_DIR",
     "PHASE12_SINGING_ALIGNER_CODE_FILES",
+    "ConsensusMode",
     "FusionMode",
     "Phase12AlignmentRequest",
     "Phase12SingingAlignerConfig",

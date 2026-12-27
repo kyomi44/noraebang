@@ -99,6 +99,10 @@ phase12_singing_python = ""
 phase12_singing_lid_model = ""
 phase12_enable_pillar_b = true
 phase12_enable_lane_background_head = true
+phase12_consensus_mode = "auto"
+phase12_secondary_model_dir = ""
+phase12_w2vbert_model_dir = ""
+phase12_enable_vocable_guard = true
 use_mixed_performance_lattice = true
 
 [diarize]

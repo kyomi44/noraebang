@@ -95,6 +95,17 @@ def main() -> None:
         help="'auto' (700m-muq from ~/.cache/deepcuts/phase12), '700m-muq', '300m', or explicit path",
     )
     ap.add_argument(
+        "--consensus",
+        default="auto",
+        choices=("auto", "off", "two_model", "three_model"),
+        help="Phase 12.2 multi-singing-model consensus mode (default: auto = 700m-muq + 300m + w2v-bert)",
+    )
+    ap.add_argument(
+        "--no-vocable-guard",
+        action="store_true",
+        help="Disable Phase 12.2 strict vowel-only SwiftF0 vocable collapse guard",
+    )
+    ap.add_argument(
         "--no-pillar-b", action="store_true", help="Disable Phase 11.1 Pillar B sustain extender"
     )
     ap.add_argument(
@@ -142,13 +153,14 @@ def main() -> None:
         target_sd = src_sd
     else:
         meta_src = src_sd.load_meta()
-        eff_slug = _slugify(args.slug or f"{meta_src.title}-p12")
+        eff_slug = _slugify(args.slug or f"{meta_src.title}-p122")
         out_dir = (
             args.out_dir.expanduser().resolve()
             if args.out_dir is not None
             else Path(os.path.expanduser(str(DEFAULT_PHASE12_CACHE_DIR))) / "previews" / eff_slug
         )
-        target_sd = _stage_readonly_copy(src, out_dir, title_suffix=" (Phase 12)")
+        suffix = " (Phase 12.1)" if args.consensus == "off" else " (Phase 12.2)"
+        target_sd = _stage_readonly_copy(src, out_dir, title_suffix=suffix)
 
     meta = target_sd.load_meta()
     stems = target_sd.load_stems() if target_sd.stems_path.exists() else None
@@ -203,20 +215,25 @@ def main() -> None:
             num_threads=args.threads,
             enable_pillar_b=not args.no_pillar_b,
             enable_lane_background_head=not args.no_bg_head,
+            consensus_mode=args.consensus,  # type: ignore[arg-type]
+            enable_vocable_guard=not args.no_vocable_guard,
         )
     )
     print(
         f"Phase 12 aligning {meta.artist} — {meta.title}\n"
-        f"  model:  {p12_cfg.model_dir}\n"
-        f"  fusion: {p12_cfg.fusion} ({p12_cfg.fusion_model or 'none'})\n"
-        f"  python: {p12_cfg.python_executable or sys.executable}",
+        f"  primary:   {p12_cfg.model_dir} (fusion={p12_cfg.fusion}, {p12_cfg.fusion_model or 'none'})\n"
+        f"  secondary: {p12_cfg.secondary_model_dir or 'none'}\n"
+        f"  w2v-bert:  {p12_cfg.w2vbert_model_dir or 'none'}\n"
+        f"  consensus: {p12_cfg.consensus_mode} | vocable_guard={p12_cfg.enable_vocable_guard}\n"
+        f"  python:    {p12_cfg.python_executable or sys.executable}",
         flush=True,
     )
 
     prof = None
     l_db = b_db = None
     s_fs = 0.05
-    if not args.no_pillar_b and stems is not None and stems.vocals.exists():
+    need_prof = (not args.no_pillar_b) or (not args.no_vocable_guard) or args.consensus != "off"
+    if need_prof and stems is not None and stems.vocals.exists():
         prof = extract_label_free_acoustic_profile(
             src, stem_name="vocals.wav", use_f0=True, use_ctc_posteriors=True
         )
@@ -256,7 +273,9 @@ def main() -> None:
     rep = run_song_preflight(target_sd)
     print(
         f"Done -> {target_sd.root}\n"
-        f"  aligner: {res.backend_tag} | pillar_b_edits={res.pillar_b_edits_count} | interp={res.interpolated_words_count}\n"
+        f"  aligner:   {res.backend_tag}\n"
+        f"  consensus: mode={res.consensus_mode_used} stats={res.consensus_stats}\n"
+        f"  edits:     pillar_b={res.pillar_b_edits_count} | interp={res.interpolated_words_count}\n"
         f"  preflight: status={rep.status}, issues={len(rep.issues)}",
         flush=True,
     )

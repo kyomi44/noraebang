@@ -901,13 +901,22 @@ class Pipeline:
             device=acfg.device,
             enable_pillar_b=acfg.phase12_enable_pillar_b,
             enable_lane_background_head=acfg.phase12_enable_lane_background_head,
+            consensus_mode=acfg.phase12_consensus_mode,
+            secondary_model_dir=acfg.phase12_secondary_model_dir,
+            w2vbert_model_dir=acfg.phase12_w2vbert_model_dir,
+            enable_vocable_guard=acfg.phase12_enable_vocable_guard,
         )
 
         prof = None
         lead_db = None
         back_db = None
         stem_fs = 0.05
-        if acfg.phase12_enable_pillar_b and stems.vocals.exists():
+        need_prof = (
+            acfg.phase12_enable_pillar_b
+            or acfg.phase12_enable_vocable_guard
+            or acfg.phase12_consensus_mode != "off"
+        )
+        if need_prof and stems.vocals.exists():
             try:
                 from deepcuts.acoustic_signals import extract_label_free_acoustic_profile
                 from deepcuts.stages.align.islands import extract_vocal_features
@@ -966,6 +975,7 @@ class Pipeline:
         )
         note = (
             f" + phase12[fusion:{p12_res.fusion_mode}, "
+            f"consensus:{p12_res.consensus_mode_used}, "
             f"bg_lane:{int(p12_res.used_lane_background_head)}, "
             f"pb:{p12_res.pillar_b_edits_count}, interp:{p12_res.interpolated_words_count}]"
         )
