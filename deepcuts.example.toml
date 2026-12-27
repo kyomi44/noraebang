@@ -91,6 +91,14 @@ use_phase105_zero_encoder_damping = true
 phase105_zero_encoder_damping_model = "evals/models/phase105_zero_encoder_damping_frozen.json"
 use_phase113_symmetric_backbone = false
 phase113_symmetric_backbone_model = "evals/models/phase113_symmetric_backbone_frozen.json"
+use_phase12_singing_aligner = false
+phase12_singing_model_dir = ""
+phase12_singing_fusion = "auto"
+phase12_singing_fusion_model = ""
+phase12_singing_python = ""
+phase12_singing_lid_model = ""
+phase12_enable_pillar_b = true
+phase12_enable_lane_background_head = true
 use_mixed_performance_lattice = true
 
 [diarize]

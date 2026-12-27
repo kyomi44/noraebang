@@ -1426,6 +1426,26 @@ def doctor(config: ConfigOpt = None) -> None:
             )
         except DeepcutsError as exc:
             rows.append(("worker", False, str(exc)))
+    from deepcuts.phase12_singing_aligner import (
+        Phase12SingingAlignerConfig,
+        resolve_phase12_runtime_paths,
+    )
+
+    p12_probe = resolve_phase12_runtime_paths(
+        Phase12SingingAlignerConfig(
+            model_dir=cfg.align.phase12_singing_model_dir,
+            fusion=cfg.align.phase12_singing_fusion,
+            fusion_model=cfg.align.phase12_singing_fusion_model,
+            python_executable=cfg.align.phase12_singing_python,
+            lid_model=cfg.align.phase12_singing_lid_model,
+        )
+    )
+    p12_ready = bool(p12_probe.model_dir and Path(p12_probe.model_dir).exists())
+    if p12_ready:
+        p12_detail = f"{Path(p12_probe.model_dir).name} (fusion={p12_probe.fusion}, opt-in)"
+    else:
+        p12_detail = "optional: install echora-kara under ~/.cache/deepcuts/phase12"
+    rows.append(("phase12 singing", p12_ready, p12_detail))
     rows.append(("library", True, str(cfg.library_path)))
     table = Table(show_edge=False, show_header=False)
     for name, ok, detail in rows:

@@ -40,6 +40,7 @@ _CONFLICTING_TIMING_REFINER_OR_LATTICE_FLAGS: tuple[str, ...] = (
     "use_phase103_dedup_max_marginal",
     "use_phase104_lineage_coherence",
     "use_phase113_symmetric_backbone",
+    "use_phase12_singing_aligner",
 )
 
 _ISOLATED_LEGACY_POST_STAGE_FLAGS: frozenset[str] = frozenset(
@@ -124,11 +125,13 @@ class Pipeline:
         console: Console | None = None,
         *,
         cohere_runner: object | None = None,
+        phase12_runner: object | None = None,
     ):
         self.cfg = cfg
         self.force = {f.strip().lower() for f in force}
         self.console = console or Console(stderr=True)
         self.cohere_runner = cohere_runner
+        self.phase12_runner = phase12_runner
 
     def forced(self, stage: str) -> bool:
         if stage in ("ear_verified", "holdout"):
@@ -348,6 +351,18 @@ class Pipeline:
         }
         fp_inputs: list[Path | None] = [lyrics.path, stem]
         acfg_fp = self.cfg.align
+        if acfg_fp.use_phase12_singing_aligner:
+            from deepcuts.errors import DeepcutsError
+
+            if _effective_use_phase105(acfg_fp) or any(
+                bool(getattr(acfg_fp, fn, False))
+                for fn in _CONFLICTING_TIMING_REFINER_OR_LATTICE_FLAGS
+                if fn != "use_phase12_singing_aligner"
+            ):
+                raise DeepcutsError(
+                    "Mutually exclusive alignment timing flags enabled simultaneously: "
+                    "do not combine use_phase12_singing_aligner with Phase 9.1..11.3 refiners/lattices."
+                )
         if acfg_fp.use_phase93_sequence_selector:
             from deepcuts.acoustic_signals import compute_song_stem_sha256s
             from deepcuts.phase92_contract import load_phase92_bundle
@@ -399,6 +414,7 @@ class Pipeline:
             or acfg_fp.use_phase104_lineage_coherence
             or acfg_fp.use_phase105_zero_encoder_damping
             or acfg_fp.use_phase113_symmetric_backbone
+            or acfg_fp.use_phase12_singing_aligner
             or acfg_fp.use_mixed_performance_lattice
         ):
             repo_root_fp = Path(__file__).resolve().parents[2]
@@ -539,6 +555,24 @@ class Pipeline:
                 params["phase113_transitive_code_sha256"] = (
                     compute_phase113_transitive_code_sha256()
                 )
+            if acfg_fp.use_phase12_singing_aligner:
+                if song.audio.exists():
+                    fp_inputs.append(song.audio)
+                from deepcuts.phase12_singing_aligner import (
+                    compute_phase12_singing_aligner_code_sha256,
+                )
+
+                params["phase12_singing_aligner_code_sha256"] = (
+                    compute_phase12_singing_aligner_code_sha256()
+                )
+                if acfg_fp.phase12_enable_pillar_b:
+                    from deepcuts.phase111_release_physics import (
+                        compute_phase111_release_physics_code_sha256,
+                    )
+
+                    params["phase111_release_physics_code_sha256"] = (
+                        compute_phase111_release_physics_code_sha256()
+                    )
             if acfg_fp.use_mixed_performance_lattice:
                 from deepcuts.mixed_performance_lattice import (
                     compute_mixed_performance_lattice_code_sha256,
@@ -600,6 +634,25 @@ class Pipeline:
                 if self.cfg.singer_attribution.enabled:
                     self.attribute_singers(song, stems, aln)
                 return aln
+        if self.cfg.align.use_phase12_singing_aligner:
+            aln, p12_note = self._run_phase12_singing_alignment(
+                song,
+                meta,
+                lyrics,
+                stems,
+                stem,
+            )
+            repair_note = p12_note
+            if mpl_res is not None:
+                aln = self._finalize_mixed_performance_alignment(song, stems, aln, mpl_res)
+                repair_note += mpl_note
+            aln.clear_ear_verified()
+            song.save_alignment(aln)
+            song.mark("align", fp)
+            self._done("align", f"{aln.aligner}/{aln.strategy}{repair_note}")
+            if self.cfg.singer_attribution.enabled:
+                self.attribute_singers(song, stems, aln)
+            return aln
         if self.cfg.align.use_selector:
             from deepcuts.acoustic_signals import (
                 compute_song_stem_sha256s,
@@ -821,6 +874,102 @@ class Pipeline:
         if self.cfg.singer_attribution.enabled:
             self.attribute_singers(song, stems, aln)
         return aln
+
+    def _run_phase12_singing_alignment(
+        self,
+        song: SongDir,
+        meta: Any,
+        lyrics: Lyrics,
+        stems: StemSet,
+        stem: Path,
+    ) -> tuple[Alignment, str]:
+        """Run Phase 12 full-mix singing-trained forced alignment + optional frozen Pillar B."""
+        from deepcuts.phase12_singing_aligner import (
+            Phase12SingingAlignerConfig,
+            run_phase12_singing_aligner,
+        )
+
+        acfg = self.cfg.align
+        mix_audio = song.audio if song.audio.exists() else stem
+        p12_cfg = Phase12SingingAlignerConfig(
+            model_dir=acfg.phase12_singing_model_dir,
+            fusion=acfg.phase12_singing_fusion,
+            fusion_model=acfg.phase12_singing_fusion_model,
+            python_executable=acfg.phase12_singing_python,
+            lid_model=acfg.phase12_singing_lid_model,
+            language=meta.language,
+            device=acfg.device,
+            enable_pillar_b=acfg.phase12_enable_pillar_b,
+            enable_lane_background_head=acfg.phase12_enable_lane_background_head,
+        )
+
+        prof = None
+        lead_db = None
+        back_db = None
+        stem_fs = 0.05
+        if acfg.phase12_enable_pillar_b and stems.vocals.exists():
+            try:
+                from deepcuts.acoustic_signals import extract_label_free_acoustic_profile
+                from deepcuts.stages.align.islands import extract_vocal_features
+
+                prof = extract_label_free_acoustic_profile(
+                    song.root,
+                    stem_name=stem.name,
+                    use_f0=acfg.use_f0,
+                    use_ctc_posteriors=True,
+                )
+                if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+                    lf = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
+                    bf = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
+                    lead_db, back_db, stem_fs = lf.levels_db, bf.levels_db, lf.frame_s
+            except Exception:
+                prof = None
+
+        runner = self.phase12_runner if callable(self.phase12_runner) else None
+        with self._step(f"Aligning lyrics to {mix_audio.name} (Phase 12 singing backbone)"):
+            p12_res = run_phase12_singing_aligner(
+                mix_audio,
+                lyrics.lines,
+                duration_s=float(meta.duration),
+                config=p12_cfg,
+                profile=prof,
+                lead_levels_db=lead_db,
+                backing_levels_db=back_db,
+                stem_frame_s=stem_fs,
+                span_runner=runner,  # type: ignore[arg-type]
+            )
+
+        uncovered_spans: list[tuple[float, float]] = []
+        if stems.vocals.exists():
+            try:
+                from deepcuts.evals import find_uncovered_vocal_windows
+
+                uncovered_wins = find_uncovered_vocal_windows(
+                    stems.vocals,
+                    p12_res.lines,
+                    lead_wav=stems.lead if (stems.lead and stems.lead.exists()) else None,
+                    backing_wav=(
+                        stems.backing if (stems.backing and stems.backing.exists()) else None
+                    ),
+                )
+                uncovered_spans = [(round(w[0], 2), round(w[1], 2)) for w in uncovered_wins]
+            except Exception:
+                uncovered_spans = []
+
+        aln = Alignment(
+            lines=p12_res.lines,
+            aligner=p12_res.backend_tag,
+            stem=mix_audio.name,
+            strategy="singing_full_mix",
+            uncovered_vocal_spans=uncovered_spans,
+            compute_backend="local",
+        )
+        note = (
+            f" + phase12[fusion:{p12_res.fusion_mode}, "
+            f"bg_lane:{int(p12_res.used_lane_background_head)}, "
+            f"pb:{p12_res.pillar_b_edits_count}, interp:{p12_res.interpolated_words_count}]"
+        )
+        return (aln, note)
 
     def _has_explicit_post_selector_request(self) -> bool:
         acfg = self.cfg.align

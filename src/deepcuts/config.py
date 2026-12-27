@@ -251,6 +251,22 @@ class AlignConfig(BaseModel):
     """Phase 11.3 (opt-in `8/8`-retrospective-qualified challenger pending prospective ear-check; `False` retains active `Phase 10.5 + Mixed Performance Lattice` default): Strictly base-blind, `±12 dB` stale-floor gain-invariant multi-partner CTC DP symmetric `1D->2D` backbone (`L2_v1_dpFix_a50`) composed with Phase 11.1 `Pillar B` Voiced-Sustain Protector/Extender (`0` new decoder hyperparameters)."""
     phase113_symmetric_backbone_model: str = "evals/models/phase113_symmetric_backbone_frozen.json"
     """Path to the self-contained SHA-256-verified FrozenPhase113SymmetricBackboneBundle JSON used when `use_phase113_symmetric_backbone=True`."""
+    use_phase12_singing_aligner: bool = False
+    """Phase 12 (opt-in singing-trained full-mix forced-alignment backbone; `False` retains active `Phase 10.5 + Mixed Performance Lattice` default): Replaces speech-trained aligner cascades with `echora-kara` (`700m-muq` / `300m`) on the full mix composed with frozen Phase 11.1 `Pillar B` voiced-sustain release physics."""
+    phase12_singing_model_dir: str = ""
+    """Local path or Hugging Face model ID for `echora-kara` (e.g. `hcxlabs/echora-kara-700m-muq` or local directory) when `use_phase12_singing_aligner=True`."""
+    phase12_singing_fusion: Literal["auto", "on", "off"] = "auto"
+    """MuQ musical-context fusion mode for `echora-kara` (`'auto'` enables fusion when `phase12_singing_fusion_model` is set or model dir indicates MuQ)."""
+    phase12_singing_fusion_model: str = ""
+    """Optional local path or HF ID for `OpenMuQ/MuQ-large-msd-iter` used when `phase12_singing_fusion` resolves to `'on'`."""
+    phase12_singing_python: str = ""
+    """Optional path to an isolated Python interpreter with `echora_kara` + `torch` installed; empty runs in the active environment."""
+    phase12_singing_lid_model: str = ""
+    """Optional path to fastText `lid.176.ftz` passed via `ECHORA_KARA_LID_MODEL` for `v3-sung` lyrics normalization."""
+    phase12_enable_pillar_b: bool = True
+    """Compose frozen Phase 11.1 `Pillar B` Voiced-Sustain Release Extender on separated vocal stems after Phase 12 full-mix alignment."""
+    phase12_enable_lane_background_head: bool = True
+    """Route words explicitly stamped `Word.acoustic_lane == 1` (never editorial parentheses) through `echora-kara`'s background head."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
     use_mixed_performance_lattice: bool = True
