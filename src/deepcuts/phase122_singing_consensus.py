@@ -145,12 +145,18 @@ class Phase122ConsensusConfig:
     tail_trim_min_body_vo: float = 0.35
     tail_trim_min_body_p50_db: float = -20.0
     tail_trim_roformer_gate_floor_db: float = -55.0
+    # Phase 12.4: Outer-anchor guarded floor-crush interior seam rescue via clean-stem w2v-bert
+    enable_crush_seam_rescue: bool = True
+    crush_seam_max_dur_s: float = 0.16
+    crush_seam_min_wb_dur_s: float = 0.32
+    crush_seam_min_shift_s: float = 0.25
+    crush_seam_max_outer_73_s: float = 1.0
     min_word_span_s: float = 0.04
 
 
 @dataclass(frozen=True)
 class Phase122ConsensusStats:
-    """Diagnostic telemetry emitted by Phase 12.2/12.3 consensus and boundary physics."""
+    """Diagnostic telemetry emitted by Phase 12.2–12.4 consensus and boundary physics."""
 
     gap_swaps: int = 0
     c2of3_swaps: int = 0
@@ -161,6 +167,7 @@ class Phase122ConsensusStats:
     start_outlier_edits: int = 0
     end_consensus_edits: int = 0
     tail_trim_edits: int = 0
+    crush_seam_edits: int = 0
 
 
 def is_phase122_strict_vowel_vocable(text: str) -> bool:
@@ -611,6 +618,154 @@ def apply_phase123_word_2of3_start_arb(
             if ce > ns + min_span:
                 out[k] = [ns, ce]
                 edited += 1
+
+    return [(float(p[0]), float(p[1])) for p in out], edited
+
+
+def apply_phase124_anchored_crush_seam_rescue(
+    spans: Sequence[tuple[float, float]],
+    spans_700: Sequence[tuple[float, float]],
+    spans_300: Sequence[tuple[float, float]],
+    spans_wb_se: Sequence[tuple[float, float]] | None,
+    profile: Any | None,
+    *,
+    word_lanes: Sequence[int] | None = None,
+    config: Phase122ConsensusConfig = Phase122ConsensusConfig(),
+) -> tuple[list[tuple[float, float]], int]:
+    """Rescue Echora-Kara `min_token_ms=100` floor-crushed interior seams using clean-stem `w2v-bert`.
+
+    Strictly zero-training, `0.000000s` editorial-invariant, and `±12 dB` gain-invariant.
+    Operates strictly on primary `acoustic_lane == 0` adjacent pairs `(A, B)` whose outer phrase
+    boundaries are anchored by agreeing `(700m, 300m)` predictions (`<= crush_seam_max_outer_73_s`),
+    preventing edits inside multi-second teleport pockets:
+    - **Pattern A (forward hold theft):** `A` is crushed (`<= crush_seam_max_dur_s`) right before `B`
+      (`|B.start - A.end| <= 0.08s`), while `w2v-bert` anchors `A.start` and places `B.start`
+      `>= crush_seam_min_shift_s` later across active voiced `vocals.wav` singing.
+    - **Pattern B (backward hold theft):** `B` is crushed right after a long word `A` (`>= 0.80s`)
+      that absorbed `B`'s hold, while `w2v-bert` anchors `A.start` and places the interior seam
+      `>= crush_seam_min_shift_s` earlier across active voiced `vocals.wav` singing.
+    """
+    n = len(spans)
+    out = [list(p) for p in spans]
+    if (
+        not config.enable_crush_seam_rescue
+        or spans_wb_se is None
+        or n == 0
+        or len(spans_700) != n
+        or len(spans_300) != n
+        or len(spans_wb_se) != n
+    ):
+        return [(float(p[0]), float(p[1])) for p in out], 0
+
+    eff_rel = np.zeros(0, dtype=np.float64)
+    vo = np.zeros(0, dtype=np.float64)
+    fs = 0.02
+    if profile is not None:
+        fs = float(getattr(profile, "frame_s", 0.02) or 0.02)
+        raw_eff = np.nan_to_num(
+            np.asarray(getattr(profile, "eff_db", []), dtype=np.float64), nan=-200.0, neginf=-200.0
+        )
+        raw_vo = np.nan_to_num(
+            np.asarray(getattr(profile, "f0_voiced", []), dtype=np.float64), nan=0.0
+        )
+        nf = min(len(raw_eff), len(raw_vo))
+        if nf >= 10:
+            raw_eff, raw_vo = raw_eff[:nf], raw_vo[:nf]
+            eff_rel = np.round(raw_eff - float(np.percentile(raw_eff, 95)), 2)
+            vo = raw_vo
+
+    nf = len(eff_rel)
+
+    def _vo_ok(t0: float, t1: float) -> bool:
+        if nf < 10:
+            return True
+        a = max(0, int(round(t0 / fs)))
+        b = min(nf, max(a + 1, int(round(t1 / fs))))
+        return float(np.mean(vo[a:b] > 0.5)) >= 0.40 and float(np.median(eff_rel[a:b])) >= -22.0
+
+    lanes = [int(x) for x in word_lanes] if word_lanes is not None else [0] * n
+    l0 = [k for k in range(n) if lanes[k] == 0]
+    m = len(l0)
+    crush_dur = float(config.crush_seam_max_dur_s)
+    min_wb_dur = float(config.crush_seam_min_wb_dur_s)
+    min_shift = float(config.crush_seam_min_shift_s)
+    max_outer_73 = float(config.crush_seam_max_outer_73_s)
+    edited = 0
+
+    for pos in range(m):
+        k = l0[pos]
+        cs, ce = out[k]
+        ws, we = spans_wb_se[k]
+        if not (
+            math.isfinite(cs) and math.isfinite(ce) and math.isfinite(ws) and math.isfinite(we)
+        ):
+            continue
+        if (ce - cs) > crush_dur or (we - ws) < min_wb_dur:
+            continue
+
+        # Pattern A: word k is crushed right before word kn (kn stole k's hold)
+        if pos + 1 < m:
+            kn = l0[pos + 1]
+            ns, ne = out[kn]
+            wns, wne = spans_wb_se[kn]
+            outer_ok = (
+                math.isfinite(spans_700[k][0])
+                and math.isfinite(spans_300[k][0])
+                and abs(spans_700[k][0] - spans_300[k][0]) <= max_outer_73
+                and math.isfinite(spans_700[kn][1])
+                and math.isfinite(spans_300[kn][1])
+                and abs(spans_700[kn][1] - spans_300[kn][1]) <= max_outer_73
+            )
+            if (
+                outer_ok
+                and math.isfinite(ns)
+                and math.isfinite(ne)
+                and math.isfinite(wns)
+                and math.isfinite(wne)
+                and abs(cs - ws) <= 0.20
+                and abs(ns - ce) <= 0.08
+                and (wns - ns) >= min_shift
+                and wns <= ne - 0.12
+                and _vo_ok(cs, wns)
+            ):
+                seam = round(min(ne - 0.08, max(cs + 0.12, wns)), 4)
+                out[k][1] = seam
+                out[kn][0] = seam
+                edited += 2
+                continue
+
+        # Pattern B: word k is crushed right after a long word kp (kp stole k's hold)
+        if pos > 0:
+            kp = l0[pos - 1]
+            ps, pe = out[kp]
+            wps, wpe = spans_wb_se[kp]
+            outer_ok = (
+                math.isfinite(spans_700[kp][0])
+                and math.isfinite(spans_300[kp][0])
+                and abs(spans_700[kp][0] - spans_300[kp][0]) <= max_outer_73
+                and math.isfinite(spans_700[k][1])
+                and math.isfinite(spans_300[k][1])
+                and abs(spans_700[k][1] - spans_300[k][1]) <= max_outer_73
+            )
+            if (
+                outer_ok
+                and math.isfinite(ps)
+                and math.isfinite(pe)
+                and math.isfinite(wps)
+                and math.isfinite(wpe)
+                and (pe - ps) >= 0.80
+                and abs(ps - wps) <= 0.25
+                and abs(cs - pe) <= 0.08
+                and (cs - ws) >= min_shift
+                and ws >= ps + 0.25
+                and abs(wpe - ws) <= 0.25
+                and _vo_ok(ws, ce)
+            ):
+                seam = round(max(ps + 0.15, min(ce - 0.10, ws)), 4)
+                out[kp][1] = seam
+                out[k][0] = seam
+                edited += 2
+                continue
 
     return [(float(p[0]), float(p[1])) for p in out], edited
 
@@ -1490,6 +1645,7 @@ __all__ = [
     "apply_phase123_clean_stem_end_consensus",
     "apply_phase123_clean_stem_tail_trim",
     "apply_phase123_word_2of3_start_arb",
+    "apply_phase124_anchored_crush_seam_rescue",
     "build_clean_stem_w2vbert_activity",
     "combine_phase122_consensus_spans",
     "debias_ctc_spans_independent_se",

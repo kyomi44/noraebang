@@ -48,21 +48,23 @@ lead stem ──► [1. islands.py] Energy + Silero VAD + SwiftF0 voicing ──
 Legacy CTC strategies (`auto`, `global`, `anchored`) remain available via `--strategy auto`
 for direct comparison.
 
-### Phase 12 Singing-Trained Full-Mix Backbone & 12.2/12.3 Multi-Model Consensus (Opt-In)
+### Phase 12 Singing-Trained Full-Mix Backbone & 12.2–12.4 Multi-Model Consensus (Opt-In)
 
 When `align.use_phase12_singing_aligner = true` (or via `scripts/run_phase12_song.py`), alignment
 replaces the speech-trained cascade with an independent-family singing-trained full-mix backbone
 (`hcxlabs/echora-kara-700m-muq` + `echora-kara-300m` + `w2v-bert-2.0-music-lyrics-ctc`) composed
 with clean-stem-guided `w2v-bert` release tracking, independent start/end CTC lag calibration,
-word-level 2-of-3 start outlier arbitration, 3-model clean-stem end micro-consensus, a strict
-vowel-only `SwiftF0` vocable collapse guard, frozen Phase 11.1 `Pillar B` voiced-sustain release
-physics, and a body-verified, RoFormer-gate-safe clean-stem unvoiced-silence tail trimmer:
+word-level 2-of-3 start outlier arbitration, outer-anchor guarded floor-crush interior seam rescue,
+3-model clean-stem end micro-consensus, a strict vowel-only `SwiftF0` vocable collapse guard,
+frozen Phase 11.1 `Pillar B` voiced-sustain release physics, and a body-verified, RoFormer-gate-safe
+clean-stem unvoiced-silence tail trimmer:
 
 ```
 audio.wav (full mix) ─► [phase12_singing_aligner.py] echora-kara-700m-muq + echora-kara-300m
                      ─► [phase122_singing_consensus.py] clean-stem w2v-bert corridor CTC
                         + independent (S, E) lag self-cal + 2-of-3 teleport & start outlier arb
-                        + 3-model (S, E) micro-consensus + strict vowel vocable DP
+                        + anchored floor-crush seam rescue + 3-model (S, E) micro-consensus
+                        + strict vowel vocable DP
                                                            │
 stems/{vocals,lead,backing}.wav ─► [phase111_release_physics.py] Pillar B voiced-sustain holds
                                 ─► [phase122_singing_consensus.py] body-verified silent tail trim

@@ -53,6 +53,7 @@ def test_phase12_config_defaults_and_example_toml_parity() -> None:
     assert cfg.align.phase12_w2vbert_model_dir == ""
     assert cfg.align.phase12_enable_vocable_guard is True
     assert cfg.align.phase12_enable_clean_stem_tail_trim is True
+    assert cfg.align.phase12_enable_crush_seam_rescue is True
     assert cfg.align.use_phase105_zero_encoder_damping is True
     assert cfg.align.use_mixed_performance_lattice is True
 
@@ -895,3 +896,66 @@ def test_phase123_clean_stem_tail_trim_gain_invariance_and_roformer_gate_guard()
     assert out_0[0].words[1].end == 5.6
     assert out_0[0].words[2].end == 8.0
     assert _count_explicit_lane_finite_overlaps(out_0) == (0, 0)
+
+
+def test_phase124_anchored_crush_seam_rescue_gain_invariance_and_teleport_guard() -> None:
+    from deepcuts.phase122_singing_consensus import apply_phase124_anchored_crush_seam_rescue
+
+    frame_s = 0.02
+    n_f = 1000  # 20.0s
+    t = np.arange(n_f, dtype=np.float64) * frame_s
+    # Active singing across 1.0..18.0s
+    active = (t >= 1.0) & (t <= 18.0)
+    base_eff = np.where(active, -10.0, -55.0)
+    vo = np.where(active, 1.0, 0.0)
+
+    def _mk_prof(gain_db: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            frame_s=frame_s,
+            duration=20.0,
+            eff_db=base_eff + gain_db,
+            f0_voiced=vo,
+        )
+
+    # Pair (0,1): Pattern A forward hold theft — word 0 crushed to 0.08s, word 1 stole its hold
+    # Pair (2,3): Pattern B backward hold theft — word 2 stretched 3.0s, word 3 crushed to 0.12s
+    # Pair (4,5): Multi-second 700m-vs-300m teleport pocket (+6.0s divergence) -> MUST BE BLOCKED!
+    spans = [
+        (1.00, 1.08),
+        (1.08, 2.20),
+        (4.00, 7.00),
+        (7.00, 7.12),
+        (10.00, 12.00),
+        (12.00, 12.10),
+    ]
+    s700 = list(spans)
+    s300 = [
+        (1.02, 1.10),
+        (1.10, 2.18),
+        (4.02, 6.98),
+        (6.98, 7.10),
+        (16.00, 18.00),  # +6.0s teleport disagreement with s700!
+        (18.00, 18.10),
+    ]
+    wb = [
+        (1.04, 1.52),
+        (1.52, 2.24),
+        (4.04, 5.40),
+        (5.40, 7.20),
+        (10.05, 10.50),
+        (10.50, 12.15),
+    ]
+
+    out_0, n0 = apply_phase124_anchored_crush_seam_rescue(spans, s700, s300, wb, _mk_prof(0.0))
+    out_p12, np12 = apply_phase124_anchored_crush_seam_rescue(
+        spans, s700, s300, wb, _mk_prof(+12.0)
+    )
+    out_m12, nm12 = apply_phase124_anchored_crush_seam_rescue(
+        spans, s700, s300, wb, _mk_prof(-12.0)
+    )
+
+    assert n0 == np12 == nm12 == 4  # Pairs (0,1) and (2,3) fixed; pair (4,5) blocked!
+    assert out_0 == out_p12 == out_m12  # Exact +-12 dB gain invariance!
+    assert out_0[0] == (1.00, 1.52) and out_0[1] == (1.52, 2.20)
+    assert out_0[2] == (4.00, 5.40) and out_0[3] == (5.40, 7.12)
+    assert out_0[4] == spans[4] and out_0[5] == spans[5]  # Teleport pocket strictly untouched!

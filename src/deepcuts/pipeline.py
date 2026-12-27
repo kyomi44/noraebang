@@ -906,6 +906,7 @@ class Pipeline:
             w2vbert_model_dir=acfg.phase12_w2vbert_model_dir,
             enable_vocable_guard=acfg.phase12_enable_vocable_guard,
             enable_clean_stem_tail_trim=acfg.phase12_enable_clean_stem_tail_trim,
+            enable_crush_seam_rescue=acfg.phase12_enable_crush_seam_rescue,
         )
 
         prof = None

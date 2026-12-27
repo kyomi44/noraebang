@@ -120,6 +120,11 @@ def main() -> None:
         help="Disable Phase 12.3 body-verified clean-stem unvoiced-silence tail trimmer",
     )
     ap.add_argument(
+        "--no-crush-seam",
+        action="store_true",
+        help="Disable Phase 12.4 outer-anchor guarded floor-crush interior seam rescue",
+    )
+    ap.add_argument(
         "--no-stem-routing",
         action="store_true",
         help="Disable Layer A duet-aware bidirectional karaoke stem routing (routed_lead/backing)",
@@ -172,13 +177,13 @@ def main() -> None:
         target_sd = src_sd
     else:
         meta_src = src_sd.load_meta()
-        eff_slug = _slugify(args.slug or f"{meta_src.title}-p123")
+        eff_slug = _slugify(args.slug or f"{meta_src.title}-p124")
         out_dir = (
             args.out_dir.expanduser().resolve()
             if args.out_dir is not None
             else Path(os.path.expanduser(str(DEFAULT_PHASE12_CACHE_DIR))) / "previews" / eff_slug
         )
-        suffix = " (Phase 12.1)" if args.consensus == "off" else " (Phase 12.3)"
+        suffix = " (Phase 12.1)" if args.consensus == "off" else " (Phase 12.4)"
         target_sd = _stage_readonly_copy(src, out_dir, title_suffix=suffix)
 
     meta = target_sd.load_meta()
@@ -237,6 +242,7 @@ def main() -> None:
             consensus_mode=args.consensus,  # type: ignore[arg-type]
             enable_vocable_guard=not args.no_vocable_guard,
             enable_clean_stem_tail_trim=not args.no_tail_trim,
+            enable_crush_seam_rescue=not args.no_crush_seam,
         )
     )
     print(
@@ -244,7 +250,8 @@ def main() -> None:
         f"  primary:   {p12_cfg.model_dir} (fusion={p12_cfg.fusion}, {p12_cfg.fusion_model or 'none'})\n"
         f"  secondary: {p12_cfg.secondary_model_dir or 'none'}\n"
         f"  w2v-bert:  {p12_cfg.w2vbert_model_dir or 'none'}\n"
-        f"  consensus: {p12_cfg.consensus_mode} | vocable_guard={p12_cfg.enable_vocable_guard} | tail_trim={p12_cfg.enable_clean_stem_tail_trim}\n"
+        f"  consensus: {p12_cfg.consensus_mode} | vocable_guard={p12_cfg.enable_vocable_guard} "
+        f"| tail_trim={p12_cfg.enable_clean_stem_tail_trim} | crush_seam={p12_cfg.enable_crush_seam_rescue}\n"
         f"  python:    {p12_cfg.python_executable or sys.executable}",
         flush=True,
     )

@@ -331,6 +331,7 @@ class Phase12SingingAlignerConfig:
     w2vbert_model_dir: str = ""
     enable_vocable_guard: bool = True
     enable_clean_stem_tail_trim: bool = True
+    enable_crush_seam_rescue: bool = True
     # Official Echora Kara v3-sung blank-free paced Viterbi defaults
     label_rules: str = "v3-sung"
     text_bonus: float = 0.4
@@ -968,6 +969,7 @@ def run_phase12_singing_aligner(
             apply_phase122_vocable_collapse_guard,
             apply_phase123_clean_stem_end_consensus,
             apply_phase123_word_2of3_start_arb,
+            apply_phase124_anchored_crush_seam_rescue,
             build_clean_stem_w2vbert_activity,
             combine_phase122_consensus_spans,
             debias_ctc_spans_independent_se,
@@ -1094,6 +1096,7 @@ def run_phase12_singing_aligner(
                 "start_outlier_edits": 0,
                 "end_consensus_edits": 0,
                 "tail_trim_edits": 0,
+                "crush_seam_edits": 0,
             }
 
         if cfg.enable_vocable_guard and c_cfg.enable_vocable_guard and profile is not None:
@@ -1106,7 +1109,7 @@ def run_phase12_singing_aligner(
             )
             consensus_stats_dict["vocable_edits"] = n_voc
 
-        # Phase 12.3: word-level 2-of-3 start outlier arbitration + clean-stem 3-model end consensus
+        # Phase 12.3/12.4: word-level 2-of-3 start arb -> end consensus -> anchored crush-seam rescue
         if spans_300_orig is not None and spans_wb_se is not None:
             if c_cfg.enable_word_2of3_start_arb:
                 raw_spans, n_start_arb = apply_phase123_word_2of3_start_arb(
@@ -1128,6 +1131,17 @@ def run_phase12_singing_aligner(
                     config=c_cfg,
                 )
                 consensus_stats_dict["end_consensus_edits"] = n_end_cons
+            if cfg.enable_crush_seam_rescue and c_cfg.enable_crush_seam_rescue:
+                raw_spans, n_crush = apply_phase124_anchored_crush_seam_rescue(
+                    raw_spans,
+                    s7_orig,
+                    spans_300_orig,
+                    spans_wb_se,
+                    profile,
+                    word_lanes=flat_lanes,
+                    config=c_cfg,
+                )
+                consensus_stats_dict["crush_seam_edits"] = n_crush
 
     prov_base = (
         f"phase122_consensus_{eff_consensus}" if eff_consensus != "off" else "phase12_echora_kara"

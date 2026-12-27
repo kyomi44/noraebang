@@ -277,6 +277,8 @@ class AlignConfig(BaseModel):
     """Phase 12.2 strict vowel-only `SwiftF0` vocable collapse guard (fires only when >=3 contiguous consonant-free vowel vocables collapse to <=25% of >=2.5s active voiced singing)."""
     phase12_enable_clean_stem_tail_trim: bool = True
     """Phase 12.3 body-verified, RoFormer-gate-safe clean-stem unvoiced-silence tail trimmer on separated `vocals.wav`."""
+    phase12_enable_crush_seam_rescue: bool = True
+    """Phase 12.4 outer-anchor guarded floor-crush interior seam rescue via clean-stem `w2v-bert`."""
     reconcile_uncovered_lead_vocals: bool = False
     """Phase 9.5D (opt-in foreground-lead vocal & vocalization reconciler; `False` preserves fixed-transcript benchmark parity): Reconstructs missing foreground-lead vocal lines (`lead.wav - backing.wav >= +5.0 dB` and `SwiftF0 f0_confidence >= 0.80`) inside uncovered `>= 2.4s` gaps."""
     use_mixed_performance_lattice: bool = True
