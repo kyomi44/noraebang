@@ -1,6 +1,7 @@
 {
   "schema_version": "phase125_blind_freeze_v1",
   "arm_id": "phase125_hybrid_clean_stem_300m_f0gate24",
+  "song": "David Bowie - Ziggy Stardust",
   "slug": "david_bowie_ziggy_stardust",
   "artist": "David Bowie",
   "title": "Ziggy Stardust",
@@ -2781,5 +2782,5 @@
     "ear_verified_at": null,
     "ear_verified_timing_sha256": null
   },
-  "payload_sha256": "74a6960ed5d6cbd5fdfd81f22ff45e231f486351f898622a5ef8e59c71b12302"
+  "payload_sha256": "3cbb4b8427a5264ae5d6d715fea8321bcc952d3f0685f5b938398db8c9667032"
 }

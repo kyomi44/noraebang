@@ -1,6 +1,7 @@
 {
   "schema_version": "phase125_blind_freeze_v1",
   "arm_id": "phase125_hybrid_clean_stem_300m_f0gate24",
+  "song": "Charli XCX - Sympathy is a knife",
   "slug": "charli_xcx_sympathy_is_a_knife",
   "artist": "Charli XCX",
   "title": "Sympathy is a knife",
@@ -4671,5 +4672,5 @@
     "ear_verified_at": null,
     "ear_verified_timing_sha256": null
   },
-  "payload_sha256": "c86566f2c0583e839771a2ecf37c76f4619e0e74c83d2a81c00d3541675774cc"
+  "payload_sha256": "f7eab858ef3f3fdae08e5b19a27355e6bd94d4b7fdfeb06e617f0447b648a66c"
 }

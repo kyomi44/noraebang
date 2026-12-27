@@ -115,8 +115,21 @@ def test_freeze_phase12_challenger_o_excl_readonly_and_sha_integrity(
 
     assert out_p.is_file()
     assert out_p.name == "bjork_secret_track_phase125_blind_freeze.json"
+    assert doc["song"] == "Björk - Secret Track"
     assert seen_primary == [str(song_root / "audio.wav")]
     assert seen_secondary == [str(song_root / "stems" / "vocals.wav")]
+
+    # Preflight compatibility: discover_sealed_songs MUST accept our emitted *_blind_freeze.json!
+    from deepcuts.preflight import discover_sealed_songs
+
+    ev_root = tmp_path / "evals_check"
+    ev_freeze = ev_root / "runs" / "phase125_blind_freeze" / out_p.name
+    ev_freeze.parent.mkdir(parents=True)
+    ev_freeze.write_text(out_p.read_text(encoding="utf-8"), encoding="utf-8")
+    sealed_map = discover_sealed_songs(evals_root=ev_root, library_root=tmp_path)
+    assert (
+        sealed_map.get("Björk - Secret Track") == "prospective_blind_freeze:phase125_blind_freeze"
+    )
     assert doc["model_provenance"]["secondary_clean_stem_used"] is True
     assert doc["model_provenance"]["profile_f0_source"] == "swift_f0"
     assert doc["model_provenance"]["profile_has_ctc_posteriors"] is True

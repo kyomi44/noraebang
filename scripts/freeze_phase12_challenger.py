@@ -379,6 +379,7 @@ def freeze_phase12_track(
     doc_core: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "arm_id": arm_id,
+        "song": unicodedata.normalize("NFC", f"{meta.artist} - {meta.title}"),
         "slug": eff_slug,
         "artist": meta.artist,
         "title": meta.title,
