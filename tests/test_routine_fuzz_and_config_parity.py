@@ -42,6 +42,7 @@ from deepcuts.phase101_mbr_lattice import FrozenPhase101MbrLatticeBundle
 from deepcuts.phase103_dedup_max_marginal import FrozenPhase103DedupMaxMarginalBundle
 from deepcuts.phase104_anchorfree_lineage_coherence import FrozenPhase104LineageCoherenceBundle
 from deepcuts.phase105_zero_encoder_damping import FrozenPhase105ZeroEncoderDampingBundle
+from deepcuts.phase113_symmetric_backbone import FrozenPhase113SymmetricBackboneBundle
 from deepcuts.preflight import alignment_from_room_doc, run_room_json_preflight
 from deepcuts.publish import build_publishable_room_json
 from deepcuts.research_harness import LOCKED_HISTORICAL_SELECTOR_BUNDLES, ReadOnlyBenchmarkGuard
@@ -106,7 +107,9 @@ def test_example_toml_matches_default_config_exactly() -> None:
     raw_toml = tomllib.loads(toml_path.read_text(encoding="utf-8"))
     align_toml = raw_toml.get("align", {})
     for field_name in type(default_cfg.align).model_fields:
-        if field_name.startswith(("use_phase10", "phase10")):
+        if field_name.startswith(
+            ("use_phase10", "phase10", "use_phase11", "phase11", "use_phase12", "phase12")
+        ):
             assert field_name in align_toml, (
                 f"AlignConfig field {field_name!r} missing from [align] in deepcuts.example.toml"
             )
@@ -177,6 +180,7 @@ def test_all_frozen_model_bundles_verify_code_sha_and_integrity() -> None:
                 FrozenPhase104LineageCoherenceBundle,
             ),
             ("phase105_zero_encoder_damping_frozen.json", FrozenPhase105ZeroEncoderDampingBundle),
+            ("phase113_symmetric_backbone_frozen.json", FrozenPhase113SymmetricBackboneBundle),
         ):
             _, rec_sha = loader_cls.load(models_dir / fname, verify_code_sha=True)
             assert len(rec_sha) == 64

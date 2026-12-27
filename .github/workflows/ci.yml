@@ -38,7 +38,7 @@ jobs:
           cache-dependency-glob: "uv.lock"
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: uv sync --extra dev
-      - run: uv run pytest
+      - run: uv run pytest -n auto
 
   player:
     runs-on: ubuntu-latest
