@@ -54,6 +54,7 @@ def test_phase12_config_defaults_and_example_toml_parity() -> None:
     assert cfg.align.phase12_enable_vocable_guard is True
     assert cfg.align.phase12_enable_clean_stem_tail_trim is True
     assert cfg.align.phase12_enable_crush_seam_rescue is True
+    assert cfg.align.phase12_enable_clean_stem_secondary is True
     assert cfg.align.use_phase105_zero_encoder_damping is True
     assert cfg.align.use_mixed_performance_lattice is True
 
@@ -582,23 +583,15 @@ def test_phase122_ctc_lag_calibration_and_teleport_guards() -> None:
     exp_e0 = round(0.65 * s700[0][1] + 0.35 * s300[0][1], 4)
     assert abs(combined[0][0] - exp_s0) < 1e-4
     assert abs(combined[0][1] - exp_e0) < 1e-4
+    assert stats.gap_swaps == 0
 
-    # 2-model unexplained-gap teleport guard (zero w2v-bert needed!)
-    n_f = 2000
-    prof_gap = SimpleNamespace(
-        frame_s=0.02,
-        duration=40.0,
-        eff_db=np.full(n_f, -12.0, dtype=np.float64),
-        f0_voiced=np.ones(n_f, dtype=np.float64),
-        f0_midi=np.full(n_f, 60.0, dtype=np.float64),
-        onset_strength=np.zeros(n_f, dtype=np.float64),
-    )
+    # Two-model fallback (no w2v-bert): agreeing spans still blend via 0.65/0.35 micro-consensus
     c2, st2 = combine_phase122_consensus_spans(
-        s700_tele, s300, spans_wb=None, profile=prof_gap, config=Phase122ConsensusConfig()
+        s700_tele, s300, spans_wb=None, config=Phase122ConsensusConfig()
     )
-    assert st2.gap_swaps == 4
-    for k in range(16, 20):
-        assert c2[k] == s300[k]
+    assert st2.gap_swaps == 0
+    assert st2.c2of3_swaps == 0
+    assert abs(c2[0][0] - round(0.65 * s700[0][0] + 0.35 * s300[0][0], 4)) < 1e-4
 
 
 def test_phase122_w2vbert_corridor_decoder_editorial_invariance() -> None:
@@ -959,3 +952,201 @@ def test_phase124_anchored_crush_seam_rescue_gain_invariance_and_teleport_guard(
     assert out_0[0] == (1.00, 1.52) and out_0[1] == (1.52, 2.20)
     assert out_0[2] == (4.00, 5.40) and out_0[3] == (5.40, 7.12)
     assert out_0[4] == spans[4] and out_0[5] == spans[5]  # Teleport pocket strictly untouched!
+
+
+def test_phase125_clean_stem_f0_reverb_gate_and_gain_invariance() -> None:
+    from deepcuts.phase122_singing_consensus import (
+        build_clean_stem_w2vbert_activity,
+        decode_w2vbert_corridor_spans,
+    )
+
+    frame_s = 0.02
+    n_f = 250  # 5.0s
+    t = np.arange(n_f, dtype=np.float64) * frame_s
+    # Sung word 1.0..1.8s at -10 dB, followed by -36 dB room reverb tail 1.8..3.4s where SwiftF0
+    # still reports f0_voiced=1.0!
+    sung = (t >= 1.0) & (t <= 1.8)
+    reverb = (t > 1.8) & (t <= 3.4)
+    base_eff = np.where(sung, -10.0, np.where(reverb, -36.0, -55.0))
+    vo = np.where(sung | reverb, 1.0, 0.0)
+
+    def _mk_prof(gain_db: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            frame_s=frame_s,
+            duration=5.0,
+            eff_db=base_eff + gain_db,
+            f0_voiced=vo,
+        )
+
+    act0 = build_clean_stem_w2vbert_activity(_mk_prof(0.0), n_f, frame_s, f0_gate_db=-24.0)
+    act_p12 = build_clean_stem_w2vbert_activity(_mk_prof(+12.0), n_f, frame_s, f0_gate_db=-24.0)
+    act_m12 = build_clean_stem_w2vbert_activity(_mk_prof(-12.0), n_f, frame_s, f0_gate_db=-24.0)
+    assert act0 is not None and act_p12 is not None and act_m12 is not None
+    # Bit-for-bit +-12 dB gain invariance
+    assert np.array_equal(act0[0], act_p12[0]) and np.array_equal(act0[0], act_m12[0])
+    assert np.array_equal(act0[1], act_p12[1]) and np.array_equal(act0[1], act_m12[1])
+    # Voicing preserved inside sung body (1.2s = frame 60) and zeroed in -26 dB reverb tail (2.5s = frame 125)
+    assert act0[1][60] > 0.9
+    assert act0[1][125] == 0.0
+
+    # Verify corridor decoder stops cleanly near 1.8s instead of dragging +1.5s into reverb
+    lp29 = np.full((n_f, 29), -10.0, dtype=np.float32)
+    lp29[:, 28] = -0.1
+    for fi, ch in ((52, "g"), (58, "o")):
+        lp29[fi : fi + 4, :] = -10.0
+        lp29[fi : fi + 4, ord(ch) - ord("a")] = -0.05
+    sp_gated = decode_w2vbert_corridor_spans(
+        lp29,
+        frame_s,
+        ["go"],
+        corridors_s=[(0.5, 4.0)],
+        vad_prob=act0[0],
+        f0_voiced=act0[1],
+    )
+    sp_ungated = decode_w2vbert_corridor_spans(
+        lp29,
+        frame_s,
+        ["go"],
+        corridors_s=[(0.5, 4.0)],
+        vad_prob=act0[0],
+        f0_voiced=vo.astype(np.float32),
+    )
+    assert sp_gated[0][1] <= 1.90
+    assert sp_ungated[0][1] >= 3.20
+
+    # Critic P1.4 regression: None / +inf attributes must never crash build_clean_stem_w2vbert_activity
+    assert (
+        build_clean_stem_w2vbert_activity(
+            SimpleNamespace(frame_s=frame_s, eff_db=None, f0_voiced=vo), n_f, frame_s
+        )
+        is None
+    )
+    eff_inf = base_eff.copy()
+    eff_inf[0] = float("inf")
+    act_inf = build_clean_stem_w2vbert_activity(
+        SimpleNamespace(frame_s=frame_s, eff_db=eff_inf, f0_voiced=vo), n_f, frame_s
+    )
+    assert (
+        act_inf is not None and np.all(np.isfinite(act_inf[0])) and np.all(np.isfinite(act_inf[1]))
+    )
+
+
+def test_phase125_clean_stem_secondary_routing_w2vbert_reuse_and_lag_fallback(
+    tmp_path: Path,
+) -> None:
+    from deepcuts.phase122_singing_consensus import (
+        Phase122ConsensusConfig,
+        W2vBertPosteriorBundle,
+    )
+
+    mix_wav = tmp_path / "audio.wav"
+    voc_wav = tmp_path / "vocals.wav"
+    mix_wav.write_bytes(b"RIFF0000WAVE")
+    voc_wav.write_bytes(b"RIFF0000WAVE")
+
+    lines = [Line(words=[Word(text="hi", acoustic_lane=0), Word(text="go", acoustic_lane=0)])]
+    n_f = 200
+    lp29 = np.full((n_f, 29), -10.0, dtype=np.float32)
+    lp29[:, 28] = -0.1
+    for fi, ch in ((50, "h"), (56, "i"), (100, "g"), (106, "o")):
+        lp29[fi : fi + 4, :] = -10.0
+        lp29[fi : fi + 4, ord(ch) - ord("a")] = -0.05
+    wb_bundle = W2vBertPosteriorBundle(lp29=lp29, frame_s=0.02)
+
+    seen_primary: list[str] = []
+    seen_secondary: list[str] = []
+    wb_calls: list[str] = []
+
+    def _p_run(req: Phase12AlignmentRequest) -> list[tuple[float, float]]:
+        seen_primary.append(req.audio_path)
+        return [(1.00, 1.40), (2.00, 2.40)]
+
+    def _s_run(req: Phase12AlignmentRequest) -> list[tuple[float, float]]:
+        seen_secondary.append(req.audio_path)
+        return [(1.02, 1.42), (2.02, 2.42)]
+
+    def _wb_run(audio_p: str) -> W2vBertPosteriorBundle:
+        wb_calls.append(audio_p)
+        return wb_bundle
+
+    cfg = Phase12SingingAlignerConfig(
+        model_dir="hcxlabs/echora-kara-700m-muq",
+        consensus_mode="three_model",
+        enable_pillar_b=False,
+        enable_clean_stem_secondary=True,
+    )
+    res1 = run_phase12_singing_aligner(
+        mix_wav,
+        lines,
+        duration_s=4.0,
+        config=cfg,
+        secondary_audio_path=voc_wav,
+        span_runner=_p_run,
+        secondary_span_runner=_s_run,
+        w2vbert_runner=_wb_run,
+    )
+    assert seen_primary[-1] == str(mix_wav)
+    assert seen_secondary[-1] == str(voc_wav)
+    assert wb_calls == [str(mix_wav)]
+    assert res1.consensus_stats["secondary_clean_stem"] == 1
+    assert res1.w2vbert_bundle is wb_bundle
+
+    # Pass 2 reusing precomputed_w2vbert_bundle MUST skip w2vbert_runner completely!
+    res2 = run_phase12_singing_aligner(
+        mix_wav,
+        lines,
+        duration_s=4.0,
+        config=cfg,
+        secondary_audio_path=voc_wav,
+        precomputed_w2vbert_bundle=res1.w2vbert_bundle,
+        span_runner=_p_run,
+        secondary_span_runner=_s_run,
+        w2vbert_runner=_wb_run,
+    )
+    assert len(wb_calls) == 1
+    assert [(w.start, w.end) for w in res2.lines[0].words] == [
+        (w.start, w.end) for w in res1.lines[0].words
+    ]
+
+    # Missing vocals.wav gracefully falls back to full-mix audio for secondary 300m
+    res_fb = run_phase12_singing_aligner(
+        mix_wav,
+        lines,
+        duration_s=4.0,
+        config=cfg,
+        secondary_audio_path=tmp_path / "nonexistent_vocals.wav",
+        precomputed_w2vbert_bundle=wb_bundle,
+        span_runner=_p_run,
+        secondary_span_runner=_s_run,
+    )
+    assert seen_secondary[-1] == str(mix_wav)
+    assert res_fb.consensus_stats["secondary_clean_stem"] == 0
+
+    # Critic P1.1 regression: if secondary_audio_path resolves to the SAME file as audio_path
+    # (e.g. mix_audio fell back to vocals.wav), secondary_clean_stem MUST honestly report 0!
+    res_same = run_phase12_singing_aligner(
+        voc_wav,
+        lines,
+        duration_s=4.0,
+        config=cfg,
+        secondary_audio_path=voc_wav,
+        precomputed_w2vbert_bundle=wb_bundle,
+        span_runner=_p_run,
+        secondary_span_runner=_s_run,
+    )
+    assert res_same.consensus_stats["secondary_clean_stem"] == 0
+
+    # Critic P1.2 regression test: enable_independent_end_lag=False MUST still populate spans_wb_se
+    # via debias_ctc_spans_to_primary rather than silently disabling Phase 12.3 end consensus!
+    res_shared_lag = run_phase12_singing_aligner(
+        mix_wav,
+        lines,
+        duration_s=4.0,
+        config=cfg,
+        secondary_audio_path=voc_wav,
+        precomputed_w2vbert_bundle=wb_bundle,
+        span_runner=lambda _r: [(1.00, 1.38), (2.00, 2.38)],
+        secondary_span_runner=lambda _r: [(1.02, 1.40), (2.02, 2.40)],
+        consensus_config=Phase122ConsensusConfig(enable_independent_end_lag=False),
+    )
+    assert res_shared_lag.consensus_stats["end_consensus_edits"] > 0

@@ -689,6 +689,7 @@ class Phase13GapReconcilerConfig:
     repeat_snap_min_sim: float = 0.72
     repeat_snap_min_len_ratio: float = 0.65
     repeat_snap_max_len_ratio: float = 1.50
+    repeat_snap_max_word_diff: int = 0
     edge_min_distinct_lexical_words: int = 2
     frame_s: float = 0.02
 
@@ -747,8 +748,9 @@ def _select_same_song_official_snap(
     """Match an uncovered `echora-kiki` segment back to an earlier official phrase cleanly.
 
     Uses both direct `kiki_norm <-> official_norm` similarity and self-template
-    `kiki_norm <-> earlier_kiki_norm` similarity, strictly bounded by a word-length ratio
-    guard (`[0.65, 1.50]`) so a single repeat never snaps onto a doubled chorus line.
+    `kiki_norm <-> earlier_kiki_norm` similarity, strictly bounded by exact normalized word-count
+    parity (`repeat_snap_max_word_diff=0` by default, alongside `[0.65, 1.50]` ratio bounds) so a
+    repeat never injects phantom words or truncates sung words onto a mismatched official phrase.
     """
     if not kiki_norm:
         return (None, 0.0)
@@ -762,7 +764,12 @@ def _select_same_song_official_snap(
         if not prev_off_norm:
             continue
         ratio = len(prev_off_norm) / float(k_len)
-        if ratio < cfg.repeat_snap_min_len_ratio or ratio > cfg.repeat_snap_max_len_ratio:
+        len_diff = abs(len(prev_off_norm) - k_len)
+        if (
+            ratio < cfg.repeat_snap_min_len_ratio
+            or ratio > cfg.repeat_snap_max_len_ratio
+            or len_diff > cfg.repeat_snap_max_word_diff
+        ):
             continue
         direct_sim = difflib.SequenceMatcher(None, kiki_norm, prev_off_norm).ratio()
         self_sim = difflib.SequenceMatcher(None, kiki_norm, prev_kn).ratio() if prev_kn else 0.0
@@ -771,7 +778,6 @@ def _select_same_song_official_snap(
         if eff_sim < cfg.repeat_snap_min_sim:
             continue
         # Composite tie-break favors direct lexical agreement + exact word count match.
-        len_diff = abs(len(prev_off_norm) - k_len)
         score = eff_sim + 0.05 * direct_sim - 0.01 * len_diff
         if score > best_score + 1e-9 or (
             abs(score - best_score) <= 1e-9 and len_diff < best_len_diff

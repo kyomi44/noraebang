@@ -287,6 +287,8 @@ class AlignConfig(BaseModel):
     """Phase 12.3 body-verified, RoFormer-gate-safe clean-stem unvoiced-silence tail trimmer on separated `vocals.wav`."""
     phase12_enable_crush_seam_rescue: bool = True
     """Phase 12.4 outer-anchor guarded floor-crush interior seam rescue via clean-stem `w2v-bert`."""
+    phase12_enable_clean_stem_secondary: bool = True
+    """Phase 12.5 hybrid full-mix + clean-stem ensemble: route secondary `echora-kara-300m` onto separated `vocals.wav` when available while keeping primary `700m-muq` and `w2v-bert` on full-mix `audio.wav`."""
     use_phase13_gap_reconciler: bool = False
     """Phase 13 (opt-in alongside `use_phase12_singing_aligner=True`): Strictly additive uncovered-sung-gap recovery using `hcxlabs/echora-kiki` + same-song official repeat snapping (`0` auto-mutation of existing official lines, `±12 dB` gain-invariant)."""
     reconcile_uncovered_lead_vocals: bool = False

@@ -241,6 +241,33 @@ def test_gap_reconciler_recovers_missing_interior_and_snapped_outro_with_zero_fp
         for g in res.recovered_gaps
     ]
 
+    # Critic P0.4 regression: 5-word truncated repeat MUST NOT snap onto 7-word official phrase
+    # (phantom "a shot" injection) OR onto a 4-word official prefix (dropping sung "take")!
+    official_with_prefix = [
+        *official,
+        _mk_line([(w, None, None) for w in ["(I", "want", "you", "to)"]]),
+    ]
+    aligned_with_prefix = [
+        *aligned,
+        _mk_line(
+            [("(I", 55.0, 55.3), ("want", 55.3, 55.6), ("you", 55.6, 55.9), ("to)", 55.9, 56.2)]
+        ),
+    ]
+    kiki_trunc = [
+        *kiki_segs,
+        EchoraKikiSegment(55.0, 56.2, "I want you to"),
+    ]
+    kiki_trunc[9] = EchoraKikiSegment(76.0, 78.2, "I want you to take")
+    res_trunc = reconcile_official_lyrics_with_echora_kiki(
+        official_with_prefix,
+        aligned_with_prefix,
+        kiki_trunc,
+        vocal_rms_db=rms_db,
+        config=Phase13GapReconcilerConfig(),
+    )
+    assert res_trunc.recovered_gaps[2].snapped_to_official is False
+    assert res_trunc.recovered_gaps[2].final_text == "I want you to take"
+
 
 def test_ctc_typo_review_candidates_non_mutating() -> None:
     # Build synthetic 50 Hz w2v-bert log-posteriors strongly emitting "oh as the leaves"

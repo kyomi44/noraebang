@@ -125,6 +125,11 @@ def main() -> None:
         help="Disable Phase 12.4 outer-anchor guarded floor-crush interior seam rescue",
     )
     ap.add_argument(
+        "--no-clean-stem-secondary",
+        action="store_true",
+        help="Disable Phase 12.5 clean-stem vocals.wav routing for secondary echora-kara-300m",
+    )
+    ap.add_argument(
         "--transcribe-kiki",
         action="store_true",
         help="Phase 13 standalone mode: transcribe lyrics directly from vocals.wav/audio.wav with echora-kiki instead of loading existing lyrics",
@@ -187,13 +192,13 @@ def main() -> None:
         target_sd = src_sd
     else:
         meta_src = src_sd.load_meta()
-        eff_slug = _slugify(args.slug or f"{meta_src.title}-p124")
+        eff_slug = _slugify(args.slug or f"{meta_src.title}-p125")
         out_dir = (
             args.out_dir.expanduser().resolve()
             if args.out_dir is not None
             else Path(os.path.expanduser(str(DEFAULT_PHASE12_CACHE_DIR))) / "previews" / eff_slug
         )
-        suffix = " (Phase 12.1)" if args.consensus == "off" else " (Phase 12.4)"
+        suffix = " (Phase 12.1)" if args.consensus == "off" else " (Phase 12.5)"
         target_sd = _stage_readonly_copy(src, out_dir, title_suffix=suffix)
 
     meta = target_sd.load_meta()
@@ -270,12 +275,13 @@ def main() -> None:
             enable_vocable_guard=not args.no_vocable_guard,
             enable_clean_stem_tail_trim=not args.no_tail_trim,
             enable_crush_seam_rescue=not args.no_crush_seam,
+            enable_clean_stem_secondary=not args.no_clean_stem_secondary,
         )
     )
     print(
         f"Phase 12 aligning {meta.artist} — {meta.title}\n"
         f"  primary:   {p12_cfg.model_dir} (fusion={p12_cfg.fusion}, {p12_cfg.fusion_model or 'none'})\n"
-        f"  secondary: {p12_cfg.secondary_model_dir or 'none'}\n"
+        f"  secondary: {p12_cfg.secondary_model_dir or 'none'} (clean_stem={p12_cfg.enable_clean_stem_secondary})\n"
         f"  w2v-bert:  {p12_cfg.w2vbert_model_dir or 'none'}\n"
         f"  consensus: {p12_cfg.consensus_mode} | vocable_guard={p12_cfg.enable_vocable_guard} "
         f"| tail_trim={p12_cfg.enable_clean_stem_tail_trim} | crush_seam={p12_cfg.enable_crush_seam_rescue}\n"
@@ -294,19 +300,21 @@ def main() -> None:
     )
     if need_prof and stems is not None and stems.vocals.exists():
         prof = extract_label_free_acoustic_profile(
-            src, stem_name="vocals.wav", use_f0=True, use_ctc_posteriors=True
+            src, stem_name="vocals.wav", use_f0=True, use_ctc_posteriors=not args.no_pillar_b
         )
         if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
             lf = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
             bf = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
             l_db, b_db, s_fs = lf.levels_db, bf.levels_db, lf.frame_s
 
+    sec_vocals = stems.vocals if (stems is not None and stems.vocals.exists()) else None
     res = run_phase12_singing_aligner(
         mix_audio,
         untimed_lines,
         duration_s=meta.duration,
         config=p12_cfg,
         profile=prof,
+        secondary_audio_path=sec_vocals,
         lead_levels_db=l_db,
         backing_levels_db=b_db,
         stem_frame_s=s_fs,
@@ -347,6 +355,8 @@ def main() -> None:
                 duration_s=meta.duration,
                 config=p12_cfg,
                 profile=prof,
+                secondary_audio_path=sec_vocals,
+                precomputed_w2vbert_bundle=res.w2vbert_bundle,
                 lead_levels_db=l_db,
                 backing_levels_db=b_db,
                 stem_frame_s=s_fs,

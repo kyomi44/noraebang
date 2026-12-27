@@ -1,14 +1,15 @@
-"""Phase 12.2 — Independent-Family Multi-Singing-Model Consensus & Vocable Collapse Guard.
+"""Phase 12.2–12.5 — Independent-Family Hybrid Singing Consensus & Clean-Stem Boundary Physics.
 
-Composes three complementary singing-trained full-mix aligners without any label-fitted parameters
+Composes three complementary singing-trained aligners without any label-fitted parameters
 or song-specific rules:
 
-1. **Primary Family (`echora-kara-700m-muq` + `echora-kara-300m`):** Frame-supervised blank-free
-   paced Viterbi singing aligners operating on the full mix (`v3-sung` vocal phonetics + MuQ
-   musical-context fusion on 700M).
+1. **Primary Family (`echora-kara-700m-muq` full mix + `echora-kara-300m` clean vocals stem):**
+   Frame-supervised blank-free paced Viterbi singing aligners (`v3-sung` vocal phonetics + MuQ
+   musical-context fusion on full-mix 700M, decorrelated against clean-stem `vocals.wav` 300M).
 2. **Independent Second Family (`w2v-bert-2.0-music-lyrics-ctc`, MIT):** 600M Conformer music-CTC
-   acoustic model with auxiliary vocal-activity (`VAD`) and voicing (`F0`) heads, decoded via fast
-   pure-NumPy corridor-guided CTC Viterbi (`~30-60 ms/song`, zero PyTorch in `deepcuts` core).
+   acoustic model on the full mix, decoded via fast pure-NumPy corridor-guided CTC Viterbi guided
+   by `-24 dB` reverb-gated separated-vocal `SwiftF0` voicing (`~30-60 ms/song`, zero PyTorch in
+   `deepcuts` core).
 3. **Strict Vowel-Only `SwiftF0` Vocable Collapse Guard:** Gain-invariant (`±12 dB`) and
    editorial-invariant (`0.000000s`) 1D dynamic-programming redistributor that fires strictly when
    `>= 3` contiguous consonant-free vowel vocables (`ah/aw/oh/uh/um/mm/hm/oo/ee`) are crushed into
@@ -19,10 +20,9 @@ Key First-Principles Mechanisms:
   systematically `+25..120 ms` after frame-supervised acoustic onsets. Estimating the song-wide
   median offset across closely agreeing words (`|700m - 300m| <= 0.15s`, `|wb - 700m| <= 0.35s`,
   clipped to `±0.15s`) removes CTC peak lag with zero ground-truth labels.
-- **Teleport / Outlier Pocket Guard:** On contiguous `>= 0.45s` `700m` vs `300m` disagreements,
-  switches to `300m` when either (a) `700m` opens an unexplained `>= 5s` gap across `>= 1.5s` of
-  active singing while `300m` stays continuous, or (b) `300m` + debiased `w2v-bert` form a tight
-  2-of-3 consensus (`med_3w <= 0.25s`, `med_7w >= 0.65s`, margin `>= 0.40s`).
+- **2-of-3 Teleport / Outlier Pocket Guard:** On contiguous `>= 0.45s` `700m` vs `300m`
+  disagreements, switches to `300m` when `300m` + debiased `w2v-bert` form a tight 2-of-3
+  consensus (`med_3w <= 0.25s`, `med_7w >= 0.65s`, margin `>= 0.40s`).
 - **50/50 Independent-Family Micro-Consensus:** On tightly agreeing words (`<= 0.25s`), combines
   `0.50` Echora-Kara family (`0.35 * 700m + 0.15 * 300m`) + `0.50` debiased `w2v-bert` on starts,
   and `0.65 * 700m + 0.35 * 300m` on ends (minimum-variance unbiased ensemble across two
@@ -92,13 +92,7 @@ class Phase122ConsensusConfig:
 
     disagree_thr_s: float = 0.45
     max_bridge_words: int = 2
-    # Rule 1A: 2-model unexplained gap/teleport guard
-    gap_min_s: float = 5.0
-    gap_min_active_s: float = 1.5
-    gap_huge_s: float = 12.0
-    gap_alt_max_s: float = 3.0
-    gap_alt_min_active_frac: float = 0.30
-    # Rule 1B: 2-of-3 independent singing consensus
+    # 2-of-3 independent singing consensus (300m + debiased w2v-bert vs 700m)
     c2of3_min_73_s: float = 0.45
     c2of3_max_3w_s: float = 0.25
     c2of3_min_7w_s: float = 0.65
@@ -126,8 +120,9 @@ class Phase122ConsensusConfig:
     vocable_min_active_s: float = 2.5
     vocable_max_coverage_ratio: float = 0.25
     vocable_max_med_dur_s: float = 0.18
-    # Phase 12.3: Clean-stem w2v-bert release + independent end-lag consensus + 2-of-3 start arb + tail trim
+    # Phase 12.3/12.5: Clean-stem w2v-bert release (with -24 dB f0_voiced reverb gate)
     use_clean_stem_w2vbert_release: bool = True
+    clean_stem_f0_gate_db: float = -24.0
     enable_independent_end_lag: bool = True
     ctc_end_lag_agree_73_s: float = 0.20
     ctc_end_lag_agree_7w_s: float = 0.45
@@ -526,29 +521,54 @@ def build_clean_stem_w2vbert_activity(
     profile: Any | None,
     n_frames: int,
     target_frame_s: float,
+    *,
+    f0_gate_db: float = -24.0,
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """Build strictly `±12 dB` gain-invariant `(vad_prob, f0_voiced)` tracks from `vocals.wav` profile.
 
     Replaces noisy full-mix `w2v-bert` VAD/F0 with separated-vocal `SwiftF0` voicing and
     `p95`-normalized relative loudness (`round(eff - p95, 2)`) resampled onto the `w2v-bert` grid.
+    Gates `f0_voiced` to `0.0` whenever relative vocal loudness drops below `f0_gate_db` so
+    quiet room-reverb pitch tracking cannot drag `w2v-bert` word ends into post-word tails.
     """
     if profile is None or n_frames <= 0:
         return None
+    eff_raw = getattr(profile, "eff_db", None)
+    vo_raw = getattr(profile, "f0_voiced", None)
+    if eff_raw is None or vo_raw is None:
+        return None
     prof_fs = float(getattr(profile, "frame_s", 0.02) or 0.02)
-    eff = np.nan_to_num(
-        np.asarray(getattr(profile, "eff_db", []), dtype=np.float64), nan=-200.0, neginf=-200.0
+    eff = np.clip(
+        np.nan_to_num(
+            np.asarray(eff_raw, dtype=np.float64).ravel(),
+            nan=-200.0,
+            neginf=-200.0,
+            posinf=120.0,
+        ),
+        -300.0,
+        300.0,
     )
-    vo = np.nan_to_num(np.asarray(getattr(profile, "f0_voiced", []), dtype=np.float64), nan=0.0)
+    vo = np.clip(
+        np.nan_to_num(
+            np.asarray(vo_raw, dtype=np.float64).ravel(),
+            nan=0.0,
+            neginf=0.0,
+            posinf=1.0,
+        ),
+        0.0,
+        1.0,
+    )
     n_src = min(len(eff), len(vo))
     if n_src < 10:
         return None
     eff, vo = eff[:n_src], vo[:n_src]
     eff_rel = np.round(eff - float(np.percentile(eff, 95)), 2)
     clean_act = np.clip((eff_rel + 22.0) / 18.0, 0.0, 1.0)
+    vo_gated = np.where(eff_rel >= float(f0_gate_db), vo, 0.0)
     t_src = np.arange(n_src, dtype=np.float64) * prof_fs
     t_dst = np.arange(n_frames, dtype=np.float64) * max(1e-4, float(target_frame_s))
     vad_dst = np.interp(t_dst, t_src, clean_act).astype(np.float32)
-    vo_dst = np.interp(t_dst, t_src, vo).astype(np.float32)
+    vo_dst = np.interp(t_dst, t_src, vo_gated).astype(np.float32)
     return vad_dst, vo_dst
 
 
@@ -1024,35 +1044,8 @@ def combine_phase122_consensus_spans(
             for k, val in zip(l0_idx, l0_wb_deb, strict=True):
                 wb_debiased[k] = val
 
-    act_prof, _eff_rel, _f0m, _ons, prof_fs = _extract_gain_invariant_active_mask(profile)
-
-    def _active_singing_s(t0: float, t1: float) -> float:
-        if t1 <= t0:
-            return 0.0
-        if wb_vad is not None and len(wb_vad) > 0:
-            i0 = max(0, int(round(t0 / wb_frame_s)))
-            i1 = min(len(wb_vad), int(round(t1 / wb_frame_s)))
-            if i1 > i0:
-                return float((wb_vad[i0:i1] >= 0.45).sum()) * wb_frame_s
-        if len(act_prof) > 0:
-            i0 = max(0, int(round(t0 / prof_fs)))
-            i1 = min(len(act_prof), int(round(t1 / prof_fs)))
-            if i1 > i0:
-                return float(act_prof[i0:i1].sum()) * prof_fs
-        return 0.0
-
-    def _span_active_frac(lane_spans: Sequence[tuple[float, float]], i: int, j: int) -> float:
-        tot = 0.0
-        act = 0.0
-        for idx in range(i, j):
-            s_v, e_v = lane_spans[idx]
-            if math.isfinite(s_v) and math.isfinite(e_v) and e_v > s_v:
-                tot += e_v - s_v
-                act += _active_singing_s(s_v, e_v)
-        return act / max(1e-6, tot)
-
+    _ = (wb_vad, wb_frame_s, profile)
     out = [tuple(p) for p in spans_700]
-    gap_swaps = 0
     c2of3_swaps = 0
     micro_edits = 0
 
@@ -1095,26 +1088,6 @@ def combine_phase122_consensus_spans(
             pockets.append((st, en))
             k = en
 
-        def _max_gap(
-            sp_list: Sequence[tuple[float, float]],
-            p_start: int,
-            p_end: int,
-            prev_e: float,
-        ) -> tuple[float, float]:
-            mg = 0.0
-            mag = 0.0
-            pe = prev_e if p_start > 0 else sp_list[p_start][0]
-            for idx in range(p_start, p_end):
-                g = sp_list[idx][0] - pe
-                if g > mg:
-                    mg = g
-                if g >= 2.5:
-                    ag = _active_singing_s(pe + 0.15, sp_list[idx][0] - 0.15)
-                    if ag > mag:
-                        mag = ag
-                pe = sp_list[idx][1]
-            return mg, mag
-
         swapped = [False] * m
         for pi, pj in pockets:
             prev_end = lane_out[pi - 1][1] if pi > 0 and math.isfinite(lane_out[pi - 1][1]) else 0.0
@@ -1123,27 +1096,9 @@ def combine_phase122_consensus_spans(
             if not (math.isfinite(c3_s) and math.isfinite(c3_e)):
                 continue
 
+            # 2-of-3 independent singing consensus (300m + debiased w2v-bert vs 700m)
             choose_300 = False
-            reason = ""
-
-            # Rule 1A: Unexplained large internal/entry gap teleport guard
-            g7, ag7 = _max_gap(s7, pi, pj, prev_end)
-            g3, _ag3 = _max_gap(s3, pi, pj, prev_end)
-            if (
-                (
-                    g7 >= config.gap_min_s
-                    and (ag7 >= config.gap_min_active_s or g7 >= config.gap_huge_s)
-                )
-                and g3 <= config.gap_alt_max_s
-                and c3_s >= prev_end - 0.50
-                and c3_e <= next_start + 0.50
-                and _span_active_frac(s3, pi, pj) >= config.gap_alt_min_active_frac
-            ):
-                choose_300 = True
-                reason = "gap"
-
-            # Rule 1B: 2-of-3 independent singing consensus (300m + debiased w2v-bert vs 700m)
-            if not choose_300 and sw is not None:
+            if sw is not None:
                 d_73 = [
                     abs(s7[idx][0] - s3[idx][0])
                     for idx in range(pi, pj)
@@ -1172,16 +1127,12 @@ def combine_phase122_consensus_spans(
                         and c3_e <= next_start + 0.30
                     ):
                         choose_300 = True
-                        reason = "c23"
 
             if choose_300:
                 for idx in range(pi, pj):
                     lane_out[idx] = [s3[idx][0], s3[idx][1]]
                     swapped[idx] = True
-                if reason == "gap":
-                    gap_swaps += pj - pi
-                else:
-                    c2of3_swaps += pj - pi
+                c2of3_swaps += pj - pi
 
         # 2. Tight-agreement micro-consensus on non-swapped words
         for idx in range(m):
@@ -1222,7 +1173,7 @@ def combine_phase122_consensus_spans(
             out[k_glob] = (float(pair[0]), float(pair[1]))
 
     stats = Phase122ConsensusStats(
-        gap_swaps=gap_swaps,
+        gap_swaps=0,
         c2of3_swaps=c2of3_swaps,
         micro_edits=micro_edits,
         vocable_edits=0,

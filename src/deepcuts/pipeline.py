@@ -953,6 +953,7 @@ class Pipeline:
             enable_vocable_guard=acfg.phase12_enable_vocable_guard,
             enable_clean_stem_tail_trim=acfg.phase12_enable_clean_stem_tail_trim,
             enable_crush_seam_rescue=acfg.phase12_enable_crush_seam_rescue,
+            enable_clean_stem_secondary=acfg.phase12_enable_clean_stem_secondary,
         )
 
         prof = None
@@ -968,21 +969,32 @@ class Pipeline:
         if need_prof and stems.vocals.exists():
             try:
                 from deepcuts.acoustic_signals import extract_label_free_acoustic_profile
-                from deepcuts.stages.align.islands import extract_vocal_features
 
                 prof = extract_label_free_acoustic_profile(
                     song.root,
-                    stem_name=stem.name,
-                    use_f0=acfg.use_f0,
-                    use_ctc_posteriors=True,
+                    stem_name="vocals.wav",
+                    use_f0=True,
+                    use_ctc_posteriors=acfg.phase12_enable_pillar_b,
                 )
-                if stems.lead and stems.lead.exists() and stems.backing and stems.backing.exists():
+            except Exception:
+                prof = None
+            if (
+                prof is not None
+                and stems.lead
+                and stems.lead.exists()
+                and stems.backing
+                and stems.backing.exists()
+            ):
+                try:
+                    from deepcuts.stages.align.islands import extract_vocal_features
+
                     lf = extract_vocal_features(stems.lead, use_vad=False, use_f0=False)
                     bf = extract_vocal_features(stems.backing, use_vad=False, use_f0=False)
                     lead_db, back_db, stem_fs = lf.levels_db, bf.levels_db, lf.frame_s
-            except Exception:
-                prof = None
+                except Exception:
+                    lead_db, back_db = None, None
 
+        sec_vocals = stems.vocals if stems.vocals.exists() else None
         runner = self.phase12_runner if callable(self.phase12_runner) else None
         with self._step(f"Aligning lyrics to {mix_audio.name} (Phase 12 singing backbone)"):
             p12_res = run_phase12_singing_aligner(
@@ -991,6 +1003,7 @@ class Pipeline:
                 duration_s=float(meta.duration),
                 config=p12_cfg,
                 profile=prof,
+                secondary_audio_path=sec_vocals,
                 lead_levels_db=lead_db,
                 backing_levels_db=back_db,
                 stem_frame_s=stem_fs,
@@ -1044,6 +1057,8 @@ class Pipeline:
                         duration_s=float(meta.duration),
                         config=p12_cfg,
                         profile=prof,
+                        secondary_audio_path=sec_vocals,
+                        precomputed_w2vbert_bundle=p12_res.w2vbert_bundle,
                         lead_levels_db=lead_db,
                         backing_levels_db=back_db,
                         stem_frame_s=stem_fs,

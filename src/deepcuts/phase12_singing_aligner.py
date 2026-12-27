@@ -332,6 +332,7 @@ class Phase12SingingAlignerConfig:
     enable_vocable_guard: bool = True
     enable_clean_stem_tail_trim: bool = True
     enable_crush_seam_rescue: bool = True
+    enable_clean_stem_secondary: bool = True
     # Official Echora Kara v3-sung blank-free paced Viterbi defaults
     label_rules: str = "v3-sung"
     text_bonus: float = 0.4
@@ -413,6 +414,7 @@ class Phase12SingingAlignerResult:
     pillar_b_edits_count: int
     consensus_mode_used: Literal["off", "two_model", "three_model"] = "off"
     consensus_stats: dict[str, int | float] = field(default_factory=dict)
+    w2vbert_bundle: Any | None = None
 
 
 Phase12SpanRunner = Callable[[Phase12AlignmentRequest], Sequence[tuple[float, float]]]
@@ -894,6 +896,8 @@ def run_phase12_singing_aligner(
     duration_s: float,
     config: Phase12SingingAlignerConfig | None = None,
     profile: Any | None = None,
+    secondary_audio_path: str | Path | None = None,
+    precomputed_w2vbert_bundle: Any | None = None,
     lead_levels_db: Sequence[float] | None = None,
     backing_levels_db: Sequence[float] | None = None,
     stem_frame_s: float = 0.05,
@@ -929,8 +933,10 @@ def run_phase12_singing_aligner(
     has_secondary = secondary_span_runner is not None or (
         span_runner is None and bool(sec_dir) and Path(sec_dir).is_dir()
     )
-    has_w2vbert = w2vbert_runner is not None or (
-        span_runner is None and bool(wb_dir) and Path(wb_dir).is_dir()
+    has_w2vbert = (
+        precomputed_w2vbert_bundle is not None
+        or w2vbert_runner is not None
+        or (span_runner is None and bool(wb_dir) and Path(wb_dir).is_dir())
     )
 
     eff_consensus: Literal["off", "two_model", "three_model"]
@@ -962,6 +968,7 @@ def run_phase12_singing_aligner(
         1 if getattr(w, "acoustic_lane", None) == 1 else 0 for ln in lines for w in ln.words
     ]
     consensus_stats_dict: dict[str, int | float] = {}
+    wb_bundle_out: Any | None = None
 
     if eff_consensus != "off" or (cfg.enable_vocable_guard and profile is not None):
         from deepcuts.phase122_singing_consensus import (
@@ -973,6 +980,7 @@ def run_phase12_singing_aligner(
             build_clean_stem_w2vbert_activity,
             combine_phase122_consensus_spans,
             debias_ctc_spans_independent_se,
+            debias_ctc_spans_to_primary,
             decode_w2vbert_corridor_spans,
             run_w2vbert_posterior_worker,
         )
@@ -982,6 +990,7 @@ def run_phase12_singing_aligner(
         spans_300_orig: list[tuple[float, float]] | None = None
         spans_wb_se: list[tuple[float, float]] | None = None
         ctc_end_lag_s = 0.0
+        used_clean_stem_sec = False
 
         if eff_consensus in ("two_model", "three_model"):
             sec_cfg = Phase12SingingAlignerConfig(
@@ -994,7 +1003,24 @@ def run_phase12_singing_aligner(
                     "fusion_model": "",
                 }
             )
-            sec_req = build_phase12_alignment_request(audio_path, lines, sec_cfg)
+            # Phase 12.5: route non-MuQ secondary 300m onto clean separated `vocals.wav` when
+            # present and distinct from primary `audio_path`, breaking correlated dense-mix
+            # failures at zero extra runtime while staying immune to RoFormer vocal-gutting.
+            use_clean_sec = False
+            if (
+                cfg.enable_clean_stem_secondary
+                and secondary_audio_path is not None
+                and Path(secondary_audio_path).is_file()
+            ):
+                try:
+                    use_clean_sec = (
+                        Path(secondary_audio_path).resolve() != Path(audio_path).resolve()
+                    )
+                except OSError:
+                    use_clean_sec = str(secondary_audio_path) != str(audio_path)
+            used_clean_stem_sec = use_clean_sec
+            sec_audio = secondary_audio_path if use_clean_sec else audio_path
+            sec_req = build_phase12_alignment_request(sec_audio, lines, sec_cfg)
             if secondary_span_runner is not None:
                 spans_300 = [(float(s), float(e)) for s, e in secondary_span_runner(sec_req)]
             else:
@@ -1009,7 +1035,9 @@ def run_phase12_singing_aligner(
             wb_vad = None
             wb_frame_s = 0.02
             if eff_consensus == "three_model":
-                if w2vbert_runner is not None:
+                if precomputed_w2vbert_bundle is not None:
+                    wb_bundle = precomputed_w2vbert_bundle
+                elif w2vbert_runner is not None:
                     wb_bundle = w2vbert_runner(req.audio_path)
                 else:
                     wb_bundle = run_w2vbert_posterior_worker(
@@ -1019,15 +1047,20 @@ def run_phase12_singing_aligner(
                         num_threads=cfg.num_threads,
                         timeout_s=cfg.worker_timeout_s,
                     )
+                wb_bundle_out = wb_bundle
                 wb_vad = wb_bundle.vad_prob
                 wb_frame_s = wb_bundle.frame_s
-                # Phase 12.3: prefer gain-invariant separated vocals.wav activity for w2v-bert
-                # release tracking when profile is available (graceful fallback to full-mix VAD/F0).
+                # Phase 12.3/12.5: prefer gain-invariant separated vocals.wav activity (with
+                # -24 dB f0_voiced reverb gating) for w2v-bert release tracking when profile is
+                # available (graceful fallback to full-mix VAD/F0).
                 dec_vad = wb_bundle.vad_prob
                 dec_f0v = wb_bundle.f0_voiced
                 if c_cfg.use_clean_stem_w2vbert_release and profile is not None:
                     clean_pair = build_clean_stem_w2vbert_activity(
-                        profile, int(wb_bundle.lp29.shape[0]), wb_bundle.frame_s
+                        profile,
+                        int(wb_bundle.lp29.shape[0]),
+                        wb_bundle.frame_s,
+                        f0_gate_db=c_cfg.clean_stem_f0_gate_db,
                     )
                     if clean_pair is not None:
                         dec_vad, dec_f0v = clean_pair
@@ -1071,10 +1104,17 @@ def run_phase12_singing_aligner(
                             l0_wb_spans,
                             config=c_cfg,
                         )
-                        if l0_wb_se is not None:
-                            spans_wb_se = [(float("nan"), float("nan"))] * len(flat_words)
-                            for k, sp_val in zip(l0_idxs, l0_wb_se, strict=True):
-                                spans_wb_se[k] = sp_val
+                    else:
+                        l0_wb_se, ctc_end_lag_s = debias_ctc_spans_to_primary(
+                            [s7_orig[k] for k in l0_idxs],
+                            [spans_300[k] for k in l0_idxs],
+                            l0_wb_spans,
+                            config=c_cfg,
+                        )
+                    if l0_wb_se is not None:
+                        spans_wb_se = [(float("nan"), float("nan"))] * len(flat_words)
+                        for k, sp_val in zip(l0_idxs, l0_wb_se, strict=True):
+                            spans_wb_se[k] = sp_val
 
             raw_spans, c_stats = combine_phase122_consensus_spans(
                 raw_spans,
@@ -1097,6 +1137,7 @@ def run_phase12_singing_aligner(
                 "end_consensus_edits": 0,
                 "tail_trim_edits": 0,
                 "crush_seam_edits": 0,
+                "secondary_clean_stem": int(used_clean_stem_sec),
             }
 
         if cfg.enable_vocable_guard and c_cfg.enable_vocable_guard and profile is not None:
@@ -1220,6 +1261,7 @@ def run_phase12_singing_aligner(
         pillar_b_edits_count=pb_edits,
         consensus_mode_used=eff_consensus,
         consensus_stats=consensus_stats_dict,
+        w2vbert_bundle=wb_bundle_out,
     )
 
 

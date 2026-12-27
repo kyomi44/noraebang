@@ -109,6 +109,7 @@ phase12_w2vbert_model_dir = ""
 phase12_enable_vocable_guard = true
 phase12_enable_clean_stem_tail_trim = true
 phase12_enable_crush_seam_rescue = true
+phase12_enable_clean_stem_secondary = true
 use_phase13_gap_reconciler = false
 use_mixed_performance_lattice = true
 
