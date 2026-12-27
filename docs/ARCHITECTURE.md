@@ -74,6 +74,25 @@ Editorial punctuation, parentheses, `role`, `audio_route`, and `singer` metadata
 prior to phonetic normalization (`0.000000s` editorial invariance); `background_head` routing and
 lane-0 single-stream CTC isolation read exclusively from physical `Word.acoustic_lane`.
 
+### Layer A — Duet-Aware & RoFormer-Agnostic Vocal Stem Routing (`stem_router.py`)
+
+Post-alignment vocal stem routing decouples **acoustic simultaneity** (`solo_moment` vs
+`simultaneous_harmony` / `simultaneous_dual_lane`), **singer identity** (`singer_attribution.json`
+or explicit `line.singer`), and **subjective karaoke arrangement** (`audio_route: auto | sing | keep`):
+
+- **Duet co-lead recovery:** When `singer_attribution.json` or explicit `line.singer` confirms
+  multiple co-leads (e.g. Jonah + Yaelle on *ear — Ceremony*), solo co-lead phrases misrouted by
+  RoFormer into `backing.wav` transfer complementarily into `routed_lead.wav` (`misplaced_duet_colead`)
+  while genuine simultaneous non-unison harmonies stay protected on `routed_backing.wav`.
+- **Song-level RoFormer-collapse rescue:** When a separator systematically dumps `>= 40%` of an
+  unannotated song's solo lines into `backing.wav` (`>= 8` lines, zero harmony), solo lines recover
+  automatically while preserving every genuine multi-voice harmony.
+- **Orthogonal `ROUTE: KEEP`:** Explicit `audio_route="keep"` recovers `lead -> backing` on any
+  lead-dominant solo moment regardless of white vs. purple lyric `role`.
+- **Lossless per-singer duet stems:** On duet/ensemble tracks, `export_duet_singer_stems` partitions
+  `routed_lead.wav` into `routed_singer_<ID>.wav` + `routed_singer_shared.wav` with exact linear-PCM
+  sum conservation (`< 1e-5` residual) while keeping raw stems byte-for-byte immutable.
+
 ## Layout
 
 `stages/render/layout.py::schedule` decides row, appear and disappear time for each line. The

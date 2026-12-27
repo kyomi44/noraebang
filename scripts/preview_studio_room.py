@@ -118,7 +118,33 @@ def _build_overlay_track_entry(
     title = title_override or str(meta.get("title") or song_dir.name)
     artist = str(meta.get("artist") or "Unknown Artist")
     album = str(meta.get("album") or title)
-    return {
+
+    vocal_mode = "solo"
+    routing_summary: dict[str, Any] | None = None
+    report_p = song_dir / "stems" / "stem_routing_report.json"
+    if report_p.is_file():
+        try:
+            rdoc = json.loads(report_p.read_text(encoding="utf-8"))
+            if isinstance(rdoc, dict):
+                svm = str(rdoc.get("song_vocal_mode") or "solo")
+                if svm in ("duet", "ensemble"):
+                    vocal_mode = "duet"
+                routing_summary = {
+                    "song_vocal_mode": svm,
+                    "co_lead_singers": list(rdoc.get("co_lead_singers") or []),
+                    "singer_roster": dict(rdoc.get("singer_roster") or {}),
+                    "transferred_back_to_lead_count": int(
+                        rdoc.get("transferred_back_to_lead_count") or 0
+                    ),
+                    "recovered_lead_to_back_count": int(
+                        rdoc.get("recovered_lead_to_back_count") or 0
+                    ),
+                    "preserved_count": int(rdoc.get("preserved_count") or 0),
+                }
+        except Exception:
+            routing_summary = None
+
+    entry: dict[str, Any] = {
         "slug": slug,
         "catalog_id": "LOCAL",
         "title": title,
@@ -136,11 +162,14 @@ def _build_overlay_track_entry(
         },
         "duration_s": duration_s,
         "status": "live",
-        "mode": "solo",
+        "mode": vocal_mode,
         "vocal_entry_s": int(max(0, round(first_start - 2.0))),
         "room_data": f"/registry/rooms/{slug}.json",
         "ear_verified": bool(meta.get("ear_verified", False)),
     }
+    if routing_summary is not None:
+        entry["vocal_routing"] = routing_summary
+    return entry
 
 
 def make_studio_preview_server(

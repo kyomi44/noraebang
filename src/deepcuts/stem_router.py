@@ -42,10 +42,13 @@ from deepcuts.workspace import SongDir
 
 RoutingEventKind = Literal["solo_lead", "solo_backing", "overlapping_backing"]
 RoleKnowledgeState = Literal["lead", "backing", "unknown"]
+VocalSimultaneity = Literal["solo_moment", "simultaneous_harmony", "simultaneous_dual_lane"]
+SongVocalMode = Literal["solo", "duet", "ensemble"]
 RoutingClassification = Literal[
     "clean_solo_lead",
     "lead_duplicate_bleed",
     "misplaced_primary_vocal",
+    "misplaced_duet_colead",
     "independent_backing_response",
     "misplaced_backing_response",
     "non_unison_harmony_swell",
@@ -58,6 +61,172 @@ RoutingAction = Literal[
     "recover_lead_to_back",
     "preserve_backing",
 ]
+
+
+@dataclass(frozen=True)
+class LineSingerEvidence:
+    """Objective singer attribution for one lyric line (from explicit `line.singer` or sidecar)."""
+
+    line_index: int
+    singer_id: str | None = None
+    singer_name: str | None = None
+    confidence: str = "unknown"
+    also_heard: str | None = None
+    is_simultaneous_stack: bool = False
+
+
+@dataclass(frozen=True)
+class SingerRoutingContext:
+    """Song-level multi-singer / duet attribution context for Layer A vocal routing."""
+
+    song_vocal_mode: SongVocalMode = "solo"
+    co_lead_singers: tuple[str, ...] = ()
+    singer_roster: dict[str, str] = None  # type: ignore[assignment]
+    by_line: dict[int, LineSingerEvidence] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.singer_roster is None:
+            object.__setattr__(self, "singer_roster", {})
+        if self.by_line is None:
+            object.__setattr__(self, "by_line", {})
+
+
+def _norm_line_text_for_match(text: str) -> str:
+    return "".join(ch for ch in (text or "").lower() if ch.isalnum())
+
+
+def build_singer_routing_context(
+    lines: list[Line],
+    singer_attribution_doc: dict[str, Any] | None = None,
+) -> SingerRoutingContext:
+    """Build a fail-safe `SingerRoutingContext` from explicit `line.singer` tags and/or a
+    `singer_attribution.json` sidecar (e.g. VoicePalette schema v2).
+
+    Explicit `line.singer` labels always take precedence. Sidecar lines are matched strictly by
+    `line_index` and verified against normalized line text so stale sidecars never misattribute.
+    """
+    roster: dict[str, str] = {}
+    is_multi_sidecar = False
+    sa_by_idx: dict[int, dict[str, Any]] = {}
+
+    if isinstance(singer_attribution_doc, dict):
+        diag = singer_attribution_doc.get("diagnosis") or {}
+        if isinstance(diag, dict):
+            is_multi_sidecar = bool(diag.get("is_likely_multi_singer", False))
+            for entry in diag.get("roster") or []:
+                if isinstance(entry, dict) and entry.get("id"):
+                    sid = str(entry["id"]).strip()
+                    sname = str(entry.get("name") or sid).strip()
+                    if sid:
+                        roster[sid] = sname
+        sa_lines = singer_attribution_doc.get("lines") or []
+        if isinstance(sa_lines, list):
+            for row in sa_lines:
+                if isinstance(row, dict) and isinstance(row.get("line_index"), int):
+                    sa_by_idx[int(row["line_index"])] = row
+
+    by_line: dict[int, LineSingerEvidence] = {}
+    active_single_singers: set[str] = set()
+    explicit_singers: set[str] = set()
+
+    for li, ln in enumerate(lines):
+        exp_s = (getattr(ln, "singer", None) or "").strip()
+        if exp_s:
+            is_stack = exp_s.upper() in ("AB", "BOTH") or "+" in exp_s
+            sname = roster.get(exp_s, exp_s)
+            by_line[li] = LineSingerEvidence(
+                line_index=li,
+                singer_id=exp_s,
+                singer_name=sname,
+                confidence="explicit",
+                also_heard=None,
+                is_simultaneous_stack=is_stack,
+            )
+            if (
+                not is_stack and _word_role_state(ln.words[0], ln) != "backing"
+                if ln.words
+                else False
+            ):
+                explicit_singers.add(exp_s)
+                active_single_singers.add(exp_s)
+                roster.setdefault(exp_s, sname)
+            continue
+
+        row = sa_by_idx.get(li)
+        if row is None:
+            continue
+        # Fail-safe text agreement check so stale sidecars after lyric edits never misattribute
+        sa_txt = _norm_line_text_for_match(str(row.get("text") or ""))
+        ln_txt = _norm_line_text_for_match(ln.text)
+        if sa_txt and ln_txt and sa_txt != ln_txt and sa_txt not in ln_txt and ln_txt not in sa_txt:
+            continue
+
+        pred_lbl = str(row.get("predicted_label") or "").strip()
+        pred_name = str(row.get("predicted_singer_name") or "").strip() or None
+        conf = str(row.get("confidence") or "unknown").strip().lower()
+        also_raw = row.get("also_heard")
+        also_heard = str(also_raw).strip() if also_raw else None
+        if not pred_lbl or pred_lbl.lower() in ("unsure", "unknown", "other", "none"):
+            continue
+
+        is_stack = pred_lbl.upper() in ("AB", "BOTH") or "+" in pred_lbl or bool(also_heard)
+        resolved_name = pred_name or roster.get(pred_lbl, pred_lbl)
+        by_line[li] = LineSingerEvidence(
+            line_index=li,
+            singer_id=pred_lbl,
+            singer_name=resolved_name,
+            confidence=conf,
+            also_heard=also_heard,
+            is_simultaneous_stack=is_stack,
+        )
+        if (
+            conf in ("sure", "leaning")
+            and pred_lbl.upper() not in ("AB", "BOTH")
+            and "+" not in pred_lbl
+        ):
+            active_single_singers.add(pred_lbl)
+            roster.setdefault(pred_lbl, resolved_name)
+
+    # Determine song vocal mode & confirmed co-lead singers
+    if len(explicit_singers) >= 2:
+        co_leads = tuple(sorted(explicit_singers))
+    elif is_multi_sidecar and len(active_single_singers) >= 2:
+        co_leads = tuple(sorted(active_single_singers))
+    elif len(explicit_singers) == 1:
+        co_leads = tuple(sorted(explicit_singers))
+    else:
+        co_leads = ()
+
+    if len(co_leads) >= 3:
+        mode: SongVocalMode = "ensemble"
+    elif len(co_leads) == 2:
+        mode = "duet"
+    else:
+        mode = "solo"
+
+    return SingerRoutingContext(
+        song_vocal_mode=mode,
+        co_lead_singers=co_leads,
+        singer_roster=roster,
+        by_line=by_line,
+    )
+
+
+def load_singer_routing_context(
+    song_dir_root: Path,
+    lines: list[Line],
+) -> SingerRoutingContext:
+    """Load optional `singer_attribution.json` from `song_dir_root` and merge with `lines`."""
+    sa_path = Path(song_dir_root) / "singer_attribution.json"
+    doc: dict[str, Any] | None = None
+    if sa_path.is_file():
+        try:
+            loaded = json.loads(sa_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                doc = loaded
+        except Exception:
+            doc = None
+    return build_singer_routing_context(lines, singer_attribution_doc=doc)
 
 
 @dataclass(frozen=True)
@@ -74,6 +243,10 @@ class VocalRoutingEvent:
     role_state: RoleKnowledgeState = "lead"
     has_overlapping_words: bool = False
     overlaps_uncovered_vocal_gap: bool = False
+    singer_id: str | None = None
+    singer_name: str | None = None
+    is_confirmed_colead: bool = False
+    singer_simultaneous_stack: bool = False
 
     @property
     def duration_s(self) -> float:
@@ -124,6 +297,9 @@ class EventRoutingDecision:
     needs_review: bool
     reason: str
     evidence: EventStemEvidence
+    singer_id: str | None = None
+    singer_name: str | None = None
+    simultaneity: VocalSimultaneity = "solo_moment"
 
 
 @dataclass(frozen=True)
@@ -150,6 +326,18 @@ class StemRoutingReport:
     harmonic_overlap_debleed_enabled: bool = False
     harmonic_overlap_spans_processed: int = 0
     harmonic_overlap_extracted_rms_db: float = -120.0
+    song_vocal_mode: SongVocalMode = "solo"
+    co_lead_singers: tuple[str, ...] = ()
+    singer_roster: dict[str, str] = None  # type: ignore[assignment]
+    singer_stem_paths: dict[str, str] = None  # type: ignore[assignment]
+    max_singer_sum_residual: float = 0.0
+    roformer_collapse_detected: bool = False
+
+    def __post_init__(self) -> None:
+        if self.singer_roster is None:
+            object.__setattr__(self, "singer_roster", {})
+        if self.singer_stem_paths is None:
+            object.__setattr__(self, "singer_stem_paths", {})
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -807,13 +995,24 @@ def classify_vocal_routing_event(
     *,
     env_start_s: float,
     env_end_s: float,
+    roformer_collapse_detected: bool = False,
 ) -> EventRoutingDecision:
     """Classify a single `VocalRoutingEvent` into a bidirectional linear-PCM transfer action."""
     ctc_l = ev.ctc_lead if ev.ctc_lead is not None else 0.0
     ctc_b = ev.ctc_back if ev.ctc_back is not None else 0.0
 
-    # 0. Explicit editorial override (`audio_route = "sing" | "keep"`)
-    if event.explicit_route == "sing":
+    def _dec(
+        *,
+        env_s: float,
+        env_e: float,
+        classification: RoutingClassification,
+        action: RoutingAction,
+        alpha: float,
+        beta: float,
+        needs_review: bool,
+        reason: str,
+        simultaneity: VocalSimultaneity = "solo_moment",
+    ) -> EventRoutingDecision:
         return EventRoutingDecision(
             event_id=event.event_id,
             line_index=event.line_index,
@@ -821,93 +1020,116 @@ def classify_vocal_routing_event(
             text=event.text,
             start_s=event.start_s,
             end_s=event.end_s,
-            envelope_start_s=env_start_s,
-            envelope_end_s=env_end_s,
+            envelope_start_s=env_s,
+            envelope_end_s=env_e,
+            classification=classification,
+            action=action,
+            alpha_lead_to_back=alpha,
+            beta_back_to_lead=beta,
+            needs_review=needs_review,
+            reason=reason,
+            evidence=ev,
+            singer_id=event.singer_id,
+            singer_name=event.singer_name,
+            simultaneity=simultaneity,
+        )
+
+    # 0. Explicit editorial override (`audio_route = "sing" | "keep"`)
+    if event.explicit_route == "sing":
+        return _dec(
+            env_s=env_start_s,
+            env_e=env_end_s,
             classification="explicit_sing_override",
             action="transfer_back_to_lead",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=1.0,
+            alpha=0.0,
+            beta=1.0,
             needs_review=False,
             reason="Explicit audio_route='sing' override transfers backing energy to lead.",
-            evidence=ev,
+            simultaneity=(
+                "simultaneous_dual_lane"
+                if event.event_kind == "overlapping_backing"
+                else "solo_moment"
+            ),
         )
 
     if event.explicit_route == "keep":
+        # Layer A orthogonal recovery: `ROUTE: KEEP` recovers lead->backing on ANY non-overlapping
+        # vocal moment where RoFormer placed the voice into lead.wav (independent of white/purple role!).
         if event.event_kind == "solo_backing" and ev.lead_rms_db >= max(
             -45.0, ev.back_rms_db - 4.0
         ):
-            return EventRoutingDecision(
-                event_id=event.event_id,
-                line_index=event.line_index,
-                event_kind=event.event_kind,
-                text=event.text,
-                start_s=event.start_s,
-                end_s=event.end_s,
-                envelope_start_s=env_start_s,
-                envelope_end_s=env_end_s,
+            return _dec(
+                env_s=env_start_s,
+                env_e=env_end_s,
                 classification="explicit_keep_override",
                 action="recover_lead_to_back",
-                alpha_lead_to_back=1.0,
-                beta_back_to_lead=0.0,
+                alpha=1.0,
+                beta=0.0,
                 needs_review=False,
                 reason="Explicit audio_route='keep' on solo backing recovers lead-stem energy into backing.",
-                evidence=ev,
+                simultaneity="solo_moment",
             )
-        return EventRoutingDecision(
-            event_id=event.event_id,
-            line_index=event.line_index,
-            event_kind=event.event_kind,
-            text=event.text,
-            start_s=event.start_s,
-            end_s=event.end_s,
-            envelope_start_s=event.start_s,
-            envelope_end_s=event.end_s,
+        if (
+            event.event_kind == "solo_lead"
+            and not event.has_overlapping_words
+            and ev.lead_rms_db >= -44.0
+            and ev.lead_rms_db >= ev.back_rms_db + 6.0
+        ):
+            return _dec(
+                env_s=env_start_s,
+                env_e=env_end_s,
+                classification="explicit_keep_override",
+                action="recover_lead_to_back",
+                alpha=1.0,
+                beta=0.0,
+                needs_review=False,
+                reason=(
+                    f"Explicit audio_route='keep' on lead-dominant solo moment recovers lead->backing "
+                    f"(lead={ev.lead_rms_db:.1f} dB vs back={ev.back_rms_db:.1f} dB)."
+                ),
+                simultaneity="solo_moment",
+            )
+        return _dec(
+            env_s=event.start_s,
+            env_e=event.end_s,
             classification="explicit_keep_override",
             action="preserve_backing",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=0.0,
+            alpha=0.0,
+            beta=0.0,
             needs_review=False,
             reason="Explicit audio_route='keep' preserves backing stem in karaoke mix.",
-            evidence=ev,
+            simultaneity=(
+                "simultaneous_dual_lane"
+                if event.event_kind == "overlapping_backing"
+                else "solo_moment"
+            ),
         )
 
     if event.overlaps_uncovered_vocal_gap:
-        return EventRoutingDecision(
-            event_id=event.event_id,
-            line_index=event.line_index,
-            event_kind=event.event_kind,
-            text=event.text,
-            start_s=event.start_s,
-            end_s=event.end_s,
-            envelope_start_s=event.start_s,
-            envelope_end_s=event.end_s,
+        return _dec(
+            env_s=event.start_s,
+            env_e=event.end_s,
             classification="ambiguous_overlap",
             action="preserve_backing",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=0.0,
+            alpha=0.0,
+            beta=0.0,
             needs_review=True,
             reason="Overlaps unresolved uncovered vocal transcript gap; skipping automatic stem transfer.",
-            evidence=ev,
+            simultaneity="simultaneous_dual_lane",
         )
 
     # 1. Overlapping dual-lane backing counter-melody (e.g. Play P21/P36/P56 "(no matter whatchu say)")
     if event.event_kind == "overlapping_backing":
-        return EventRoutingDecision(
-            event_id=event.event_id,
-            line_index=event.line_index,
-            event_kind=event.event_kind,
-            text=event.text,
-            start_s=event.start_s,
-            end_s=event.end_s,
-            envelope_start_s=event.start_s,
-            envelope_end_s=event.end_s,
+        return _dec(
+            env_s=event.start_s,
+            env_e=event.end_s,
             classification="independent_backing_response",
             action="preserve_backing",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=0.0,
+            alpha=0.0,
+            beta=0.0,
             needs_review=False,
             reason="Overlapping dual-lane backing counter-melody protected on karaoke backing stem.",
-            evidence=ev,
+            simultaneity="simultaneous_dual_lane",
         )
 
     # 2. Non-overlapping solo backing response (e.g. Play P34 "(Or lose it!)" & P35 "(They better be your fight)")
@@ -917,118 +1139,52 @@ def classify_vocal_routing_event(
             or (ctc_l >= 0.11 and (ev.lead_voiced_frac >= 0.20 or ev.lead_rms_db >= -41.0))
         )
         if has_misplaced_lead_component:
-            return EventRoutingDecision(
-                event_id=event.event_id,
-                line_index=event.line_index,
-                event_kind=event.event_kind,
-                text=event.text,
-                start_s=event.start_s,
-                end_s=event.end_s,
-                envelope_start_s=env_start_s,
-                envelope_end_s=env_end_s,
+            return _dec(
+                env_s=env_start_s,
+                env_e=env_end_s,
                 classification="misplaced_backing_response",
                 action="recover_lead_to_back",
-                alpha_lead_to_back=1.0,
-                beta_back_to_lead=0.0,
+                alpha=1.0,
+                beta=0.0,
                 needs_review=False,
                 reason=(
                     f"Solo backing response leaked/routed into lead stem "
                     f"(lead={ev.lead_rms_db:.1f} dB, back={ev.back_rms_db:.1f} dB, ctc_lead={ctc_l:.3f}); "
                     f"recovering lead->backing."
                 ),
-                evidence=ev,
+                simultaneity="solo_moment",
             )
-        return EventRoutingDecision(
-            event_id=event.event_id,
-            line_index=event.line_index,
-            event_kind=event.event_kind,
-            text=event.text,
-            start_s=event.start_s,
-            end_s=event.end_s,
-            envelope_start_s=event.start_s,
-            envelope_end_s=event.end_s,
+        return _dec(
+            env_s=event.start_s,
+            env_e=event.end_s,
             classification="independent_backing_response",
             action="preserve_backing",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=0.0,
+            alpha=0.0,
+            beta=0.0,
             needs_review=False,
             reason="Solo backing response already isolated on backing stem.",
-            evidence=ev,
+            simultaneity="solo_moment",
         )
 
-    # 3. Active solo lead event (`event.event_kind == "solo_lead"`)
+    # 3. Active solo lead / duet co-lead event (`event.event_kind == "solo_lead"`)
     # 3a. Backing stem already quiet across both mean (< -49 dB) and local word peaks (< -41.5 dB)
     if ev.back_rms_db < -49.0 and ev.back_peak_db < -41.5:
-        return EventRoutingDecision(
-            event_id=event.event_id,
-            line_index=event.line_index,
-            event_kind=event.event_kind,
-            text=event.text,
-            start_s=event.start_s,
-            end_s=event.end_s,
-            envelope_start_s=event.start_s,
-            envelope_end_s=event.end_s,
+        return _dec(
+            env_s=event.start_s,
+            env_e=event.end_s,
             classification="clean_solo_lead",
             action="preserve_backing",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=0.0,
+            alpha=0.0,
+            beta=0.0,
             needs_review=False,
             reason=f"Backing stem already quiet ({ev.back_rms_db:.1f} dB < -49 dB).",
-            evidence=ev,
+            simultaneity="solo_moment",
         )
 
-    # 3b. Misplaced primary lead vocal (separator routed primary singer predominantly to backing.wav,
-    #     e.g. Play P31 [-33.2 vs -21.6 dB], P32 [-72 vs -18 dB], P33 [-88 vs -14 dB])
-    if ev.back_rms_db >= ev.lead_rms_db + 4.5 and (
-        ctc_b >= 0.065 or ev.back_voiced_frac >= 0.18 or ev.lead_rms_db < -46.0
-    ):
-        if event.role_state == "unknown":
-            return EventRoutingDecision(
-                event_id=event.event_id,
-                line_index=event.line_index,
-                event_kind=event.event_kind,
-                text=event.text,
-                start_s=event.start_s,
-                end_s=event.end_s,
-                envelope_start_s=event.start_s,
-                envelope_end_s=event.end_s,
-                classification="ambiguous_overlap",
-                action="preserve_backing",
-                alpha_lead_to_back=0.0,
-                beta_back_to_lead=0.0,
-                needs_review=True,
-                reason=(
-                    f"Backing-dominant vocal with unknown role preserved for explicit sing/keep "
-                    f"confirmation (back={ev.back_rms_db:.1f} dB vs lead={ev.lead_rms_db:.1f} dB)."
-                ),
-                evidence=ev,
-            )
-        return EventRoutingDecision(
-            event_id=event.event_id,
-            line_index=event.line_index,
-            event_kind=event.event_kind,
-            text=event.text,
-            start_s=event.start_s,
-            end_s=event.end_s,
-            envelope_start_s=env_start_s,
-            envelope_end_s=env_end_s,
-            classification="misplaced_primary_vocal",
-            action="transfer_back_to_lead",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=1.0,
-            needs_review=False,
-            reason=(
-                f"Primary lead vocal routed to backing stem "
-                f"(back={ev.back_rms_db:.1f} dB vs lead={ev.lead_rms_db:.1f} dB, ctc_back={ctc_b:.3f})."
-            ),
-            evidence=ev,
-        )
-
-    # 3c. Genuine non-unison harmony swell or parallel 3rd/4th/5th/6th vocal overdub under an
-    #     intact lead (e.g. Play P47 & P67 5.0-st F#4 harmony swell, and Radiation P05-P07 /
-    #     P14-P19 / P21-P24 / P26 harmonic overdubs & wordless pads). Stereo chorus, reverb, and
-    #     slapback delays preserve pitch (0 st or 12 st); they never transpose into a sustained
-    #     diatonic harmony interval (1.8..10.2 st) with low unison agreement.
+    # Layer A simultaneous non-unison harmony guard: evaluate BEFORE co-lead / collapse rescue
+    # so genuine 2nd-voice harmonies (e.g. Ceremony P01-02/P05/P07/P10/P13, Milk P19/P21/P24/P30,
+    # Play P47/P67, Radiation P14-P26) are ALWAYS protected on backing.wav!
+    harm_frac = ev.joint_harmony_frames / max(1, ev.joint_voiced_frames)
     is_distinct_non_unison_harmony = (
         ev.lead_rms_db >= ev.back_rms_db - 4.2
         and ev.lagged_f0_agreement < 0.44
@@ -1036,27 +1192,130 @@ def classify_vocal_routing_event(
         and ev.joint_harmony_frames >= 6
         and 1.8 <= ev.median_harmony_interval_st <= 10.2
     )
+    has_substantive_harmony_overdub = (
+        ev.lead_rms_db >= -36.5
+        and ev.joint_harmony_frames >= 10
+        and harm_frac >= 0.12
+        and 1.8 <= ev.median_harmony_interval_st <= 10.2
+    )
+    is_unison_colead_line = (
+        event.is_confirmed_colead
+        and not event.has_overlapping_words
+        and not has_substantive_harmony_overdub
+        and not is_distinct_non_unison_harmony
+        and (
+            not event.singer_simultaneous_stack
+            or (ev.lagged_f0_agreement >= 0.70 and ev.joint_harmony_frames <= 3)
+        )
+    )
+    is_collapse_solo_lead = (
+        roformer_collapse_detected
+        and event.role_state == "unknown"
+        and not event.has_overlapping_words
+        and not has_substantive_harmony_overdub
+        and not is_distinct_non_unison_harmony
+        and ev.joint_harmony_frames < 6
+    )
+
     if is_distinct_non_unison_harmony:
-        return EventRoutingDecision(
-            event_id=event.event_id,
-            line_index=event.line_index,
-            event_kind=event.event_kind,
-            text=event.text,
-            start_s=event.start_s,
-            end_s=event.end_s,
-            envelope_start_s=event.start_s,
-            envelope_end_s=event.end_s,
+        return _dec(
+            env_s=event.start_s,
+            env_e=event.end_s,
             classification="non_unison_harmony_swell",
             action="preserve_backing",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=0.0,
+            alpha=0.0,
+            beta=0.0,
             needs_review=False,
             reason=(
                 f"Preserving genuine non-unison harmony overdub/swell on backing "
                 f"(interval={ev.median_harmony_interval_st:.1f} st, lagF0={ev.lagged_f0_agreement:.2f}, "
                 f"ctc_back={ctc_b:.3f})."
             ),
-            evidence=ev,
+            simultaneity="simultaneous_harmony",
+        )
+
+    # 3b. Misplaced primary lead or confirmed duet co-lead vocal
+    #     (separator routed primary/duet singer predominantly to backing.wav, e.g. Play P31-33,
+    #     Ceremony Yaelle/Jonah solo lines, or Milk RoFormer-collapsed solo lines)
+    if ev.back_rms_db >= ev.lead_rms_db + 4.5 and (
+        ctc_b >= 0.065 or ev.back_voiced_frac >= 0.18 or ev.lead_rms_db < -46.0
+    ):
+        if event.role_state == "unknown":
+            if has_substantive_harmony_overdub:
+                return _dec(
+                    env_s=event.start_s,
+                    env_e=event.end_s,
+                    classification="non_unison_harmony_swell",
+                    action="preserve_backing",
+                    alpha=0.0,
+                    beta=0.0,
+                    needs_review=False,
+                    reason=(
+                        f"Preserving simultaneous non-unison harmony stack on backing "
+                        f"(harm={ev.joint_harmony_frames}/{ev.joint_voiced_frames} @ "
+                        f"{ev.median_harmony_interval_st:.1f} st)."
+                    ),
+                    simultaneity="simultaneous_harmony",
+                )
+            if is_unison_colead_line:
+                who = event.singer_name or event.singer_id or "co-lead"
+                return _dec(
+                    env_s=env_start_s,
+                    env_e=env_end_s,
+                    classification="misplaced_duet_colead",
+                    action="transfer_back_to_lead",
+                    alpha=0.0,
+                    beta=1.0,
+                    needs_review=False,
+                    reason=(
+                        f"Confirmed duet co-lead ({who}) routed to backing stem by separator "
+                        f"(back={ev.back_rms_db:.1f} dB vs lead={ev.lead_rms_db:.1f} dB, ctc_back={ctc_b:.3f}); "
+                        f"transferring back->lead."
+                    ),
+                    simultaneity="solo_moment",
+                )
+            if is_collapse_solo_lead:
+                return _dec(
+                    env_s=env_start_s,
+                    env_e=env_end_s,
+                    classification="misplaced_primary_vocal",
+                    action="transfer_back_to_lead",
+                    alpha=0.0,
+                    beta=1.0,
+                    needs_review=False,
+                    reason=(
+                        f"Song-level separator lead collapse detected; recovering solo vocal line "
+                        f"(back={ev.back_rms_db:.1f} dB vs lead={ev.lead_rms_db:.1f} dB, harm={ev.joint_harmony_frames})."
+                    ),
+                    simultaneity="solo_moment",
+                )
+            return _dec(
+                env_s=event.start_s,
+                env_e=event.end_s,
+                classification="ambiguous_overlap",
+                action="preserve_backing",
+                alpha=0.0,
+                beta=0.0,
+                needs_review=True,
+                reason=(
+                    f"Backing-dominant vocal with unknown role preserved for explicit sing/keep "
+                    f"confirmation (back={ev.back_rms_db:.1f} dB vs lead={ev.lead_rms_db:.1f} dB)."
+                ),
+                simultaneity="solo_moment",
+            )
+        return _dec(
+            env_s=env_start_s,
+            env_e=env_end_s,
+            classification="misplaced_primary_vocal",
+            action="transfer_back_to_lead",
+            alpha=0.0,
+            beta=1.0,
+            needs_review=False,
+            reason=(
+                f"Primary lead vocal routed to backing stem "
+                f"(back={ev.back_rms_db:.1f} dB vs lead={ev.lead_rms_db:.1f} dB, ctc_back={ctc_b:.3f})."
+            ),
+            simultaneity="solo_moment",
         )
 
     # When `role_state == "unknown"`, never blindly mute a polyphonic line containing intra-line
@@ -1065,37 +1324,34 @@ def classify_vocal_routing_event(
         event.has_overlapping_words
         or (
             ev.joint_harmony_frames >= 10
-            and (ev.joint_harmony_frames / max(1, ev.joint_voiced_frames)) >= 0.12
+            and harm_frac >= 0.12
             and 1.8 <= ev.median_harmony_interval_st <= 10.2
         )
     ):
-        return EventRoutingDecision(
-            event_id=event.event_id,
-            line_index=event.line_index,
-            event_kind=event.event_kind,
-            text=event.text,
-            start_s=event.start_s,
-            end_s=event.end_s,
-            envelope_start_s=event.start_s,
-            envelope_end_s=event.end_s,
+        return _dec(
+            env_s=event.start_s,
+            env_e=event.end_s,
             classification="ambiguous_overlap",
             action="preserve_backing",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=0.0,
+            alpha=0.0,
+            beta=0.0,
             needs_review=True,
             reason=(
                 f"Polyphonic/call-and-response vocal activity with unknown role preserved "
                 f"conservatively for review (harmony_frames={ev.joint_harmony_frames}, "
                 f"interval={ev.median_harmony_interval_st:.1f} st)."
             ),
-            evidence=ev,
+            simultaneity=(
+                "simultaneous_dual_lane" if event.has_overlapping_words else "simultaneous_harmony"
+            ),
         )
 
     # 3d. Lead duplicate / unison wet chorus / 0-300ms slapback delay / unvoiced lexical ghost lead
     has_f0_cov = ev.joint_voiced_frames >= 6 and ev.f0_coverage >= 0.25
-    lead_dominant_if_unknown = (
-        event.role_state != "unknown" or ev.lead_rms_db >= ev.back_rms_db - 2.0
+    known_lead_or_colead = (
+        event.role_state != "unknown" or is_unison_colead_line or is_collapse_solo_lead
     )
+    lead_dominant_if_unknown = known_lead_or_colead or ev.lead_rms_db >= ev.back_rms_db - 2.0
     is_unison_or_lexical_bleed = lead_dominant_if_unknown and (
         (has_f0_cov and ev.lagged_f0_agreement >= 0.52)
         or (ev.joint_voiced_frames < 6 and ctc_b >= 0.14)
@@ -1113,49 +1369,41 @@ def classify_vocal_routing_event(
         )
     )
     if is_unison_or_lexical_bleed:
-        return EventRoutingDecision(
-            event_id=event.event_id,
-            line_index=event.line_index,
-            event_kind=event.event_kind,
-            text=event.text,
-            start_s=event.start_s,
-            end_s=event.end_s,
-            envelope_start_s=env_start_s,
-            envelope_end_s=env_end_s,
-            classification="lead_duplicate_bleed",
+        return _dec(
+            env_s=env_start_s,
+            env_e=env_end_s,
+            classification=(
+                "misplaced_duet_colead"
+                if (is_unison_colead_line and ev.back_rms_db > ev.lead_rms_db)
+                else "lead_duplicate_bleed"
+            ),
             action="transfer_back_to_lead",
-            alpha_lead_to_back=0.0,
-            beta_back_to_lead=1.0,
+            alpha=0.0,
+            beta=1.0,
             needs_review=False,
             reason=(
                 f"Unison/delayed/lexical lead bleed in backing "
                 f"(lagF0={ev.lagged_f0_agreement:.2f} @ {ev.best_f0_lag_ms}ms, "
                 f"ctc_back={ctc_b:.3f}, env_corr={ev.envelope_corr:.2f})."
             ),
-            evidence=ev,
+            simultaneity="solo_moment",
         )
 
     # 3e. Conservative fallback: ambiguous overlapping voice -> preserve & flag for Studio review
-    return EventRoutingDecision(
-        event_id=event.event_id,
-        line_index=event.line_index,
-        event_kind=event.event_kind,
-        text=event.text,
-        start_s=event.start_s,
-        end_s=event.end_s,
-        envelope_start_s=event.start_s,
-        envelope_end_s=event.end_s,
+    return _dec(
+        env_s=event.start_s,
+        env_e=event.end_s,
         classification="ambiguous_overlap",
         action="preserve_backing",
-        alpha_lead_to_back=0.0,
-        beta_back_to_lead=0.0,
+        alpha=0.0,
+        beta=0.0,
         needs_review=True,
         reason=(
             f"Ambiguous simultaneous vocal activity preserved conservatively for review "
             f"(lagF0={ev.lagged_f0_agreement:.2f}, ctc_back={ctc_b:.3f}, "
             f"back={ev.back_rms_db:.1f} dB)."
         ),
-        evidence=ev,
+        simultaneity="simultaneous_harmony" if ev.joint_harmony_frames >= 4 else "solo_moment",
     )
 
 
@@ -1483,37 +1731,205 @@ def subtract_simultaneous_unison_lead_bleed(
     return out_lead.astype(np.float32), out_back.astype(np.float32), spans_processed, ext_db
 
 
+def build_duet_singer_envelopes(
+    decisions: list[EventRoutingDecision],
+    co_lead_singers: tuple[str, ...],
+    num_samples: int,
+    sample_rate: int,
+    *,
+    crossfade_ms: float = 60.0,
+) -> dict[str, np.ndarray]:
+    """Synthesize complementary per-singer gain weights over `routed_lead` summing to `1.0` everywhere.
+
+    Every solo co-lead event assigned to `singer_id in co_lead_singers` gets smooth raised-cosine
+    ownership on its own channel; unassigned / shared / overlapping moments go to `"shared"`.
+    Guarantees `sum_k weights[k][n] == 1.0` identically at every sample `n`.
+    """
+    keys = [*co_lead_singers, "shared"]
+    if num_samples <= 0 or sample_rate <= 0 or not co_lead_singers:
+        return {k: np.zeros(max(0, num_samples), dtype=np.float32) for k in keys}
+
+    xfade_n = max(5, int(round((crossfade_ms / 1000.0) * sample_rate)))
+    if xfade_n % 2 == 0:
+        xfade_n += 1
+    k_idx = np.arange(xfade_n, dtype=np.float64)
+    kernel = np.sin(math.pi * (k_idx + 0.5) / float(xfade_n))
+    kernel /= float(np.sum(kernel))
+
+    owner_idx = np.full(num_samples, len(co_lead_singers), dtype=np.int32)  # default: "shared"
+    key_to_idx = {sid: i for i, sid in enumerate(co_lead_singers)}
+
+    for d in decisions:
+        if d.event_kind != "solo_lead" or d.action == "recover_lead_to_back":
+            continue
+        if d.singer_id not in key_to_idx:
+            continue
+        if d.simultaneity != "solo_moment":
+            continue
+        i0 = max(0, min(num_samples, int(round(d.envelope_start_s * sample_rate))))
+        i1 = max(i0, min(num_samples, int(round(d.envelope_end_s * sample_rate))))
+        if i1 > i0:
+            owner_idx[i0:i1] = key_to_idx[d.singer_id]
+
+    raw_w: list[np.ndarray] = []
+    for idx in range(len(keys)):
+        mask = (owner_idx == idx).astype(np.float64)
+        padded = np.pad(mask, (xfade_n // 2, xfade_n // 2), mode="edge")
+        smoothed = np.convolve(padded, kernel, mode="valid")[:num_samples]
+        raw_w.append(np.clip(smoothed, 0.0, 1.0))
+
+    total = np.sum(raw_w, axis=0)
+    total = np.where(total > 1e-12, total, 1.0)
+    out: dict[str, np.ndarray] = {}
+    for key, arr in zip(keys, raw_w, strict=True):
+        out[key] = (arr / total).astype(np.float32)
+    return out
+
+
+def export_duet_singer_stems(
+    stems_dir: Path,
+    routed_lead: np.ndarray,
+    sample_rate: int,
+    decisions: list[EventRoutingDecision],
+    co_lead_singers: tuple[str, ...],
+    *,
+    crossfade_ms: float = 60.0,
+    write_outputs: bool = True,
+) -> tuple[dict[str, str], float]:
+    """Partition `routed_lead` into lossless per-singer WAVs (`routed_singer_<ID>.wav` + `shared`).
+
+    Returns `(paths_by_key, max_linear_sum_residual)` where `sum(stems) == routed_lead` `< 1e-5`.
+    """
+    if len(co_lead_singers) < 2 or routed_lead.shape[0] <= 0:
+        return {}, 0.0
+
+    weights = build_duet_singer_envelopes(
+        decisions,
+        co_lead_singers,
+        int(routed_lead.shape[0]),
+        sample_rate,
+        crossfade_ms=crossfade_ms,
+    )
+    lead64 = routed_lead.astype(np.float64)
+    stems_by_key: dict[str, np.ndarray] = {}
+    acc = np.zeros_like(lead64)
+    for key, w in weights.items():
+        if key == "shared":
+            continue
+        seg = (w[:, None].astype(np.float64) * lead64).astype(np.float32)
+        stems_by_key[key] = seg
+        acc += seg.astype(np.float64)
+    # Assign exact remainder to "shared" so float32 sum conservation holds to machine precision!
+    stems_by_key["shared"] = (lead64 - acc).astype(np.float32)
+
+    reconstructed = np.zeros_like(lead64)
+    for arr in stems_by_key.values():
+        reconstructed += arr.astype(np.float64)
+    max_res = float(np.max(np.abs(reconstructed - lead64)))
+    if not math.isfinite(max_res) or max_res >= 1e-5:
+        raise DeepcutsError(f"Duet per-singer stem sum conservation failed: {max_res!r}")
+
+    paths: dict[str, str] = {}
+    for key, arr in stems_by_key.items():
+        safe_key = "".join(ch for ch in key if ch.isalnum() or ch in ("_", "-")) or "singer"
+        out_p = stems_dir / f"routed_singer_{safe_key}.wav"
+        paths[key] = str(out_p)
+        if write_outputs:
+            write_wav_float32(out_p, arr, sample_rate)
+    return paths, max_res
+
+
+def _detect_roformer_song_lead_collapse(
+    events: list[VocalRoutingEvent],
+    evidences: list[EventStemEvidence],
+) -> bool:
+    """Return True when RoFormer systematically dumped >=40% of solo lines of a song into backing.
+
+    Requires at least 8 non-backing events so tiny synthetic probes stay strictly conservative.
+    """
+    solo_pairs = [
+        (ev, meas)
+        for ev, meas in zip(events, evidences, strict=True)
+        if ev.event_kind == "solo_lead" and ev.explicit_route is None
+    ]
+    if len(solo_pairs) < 8:
+        return False
+    collapsed = sum(
+        1
+        for ev, meas in solo_pairs
+        if not ev.has_overlapping_words
+        and meas.joint_harmony_frames < 6
+        and meas.lead_rms_db < -35.0
+        and meas.back_rms_db >= meas.lead_rms_db + 6.0
+        and (
+            (meas.ctc_back or 0.0) >= 0.065
+            or meas.back_voiced_frac >= 0.18
+            or meas.lead_rms_db < -46.0
+        )
+    )
+    return (collapsed / float(len(solo_pairs))) >= 0.40
+
+
 def plan_bidirectional_stem_routing(
     lines: list[Line],
     lead_profile: TrackAcousticProfile,
     back_profile: TrackAcousticProfile,
     *,
     uncovered_vocal_spans: list[tuple[float, float]] | None = None,
+    singer_context: SingerRoutingContext | None = None,
 ) -> list[EventRoutingDecision]:
-    """Decompose `lines` and classify every vocal event using `lead_profile` and `back_profile`."""
+    """Decompose `lines` and classify every vocal event using `lead_profile`, `back_profile`, and
+    optional Layer A `singer_context` (duet co-lead awareness + song-level collapse rescue).
+    """
+    s_ctx = (
+        singer_context
+        if singer_context is not None
+        else build_singer_routing_context(lines, singer_attribution_doc=None)
+    )
+    co_lead_set = set(s_ctx.co_lead_singers)
+    is_duet_or_ensemble = s_ctx.song_vocal_mode in ("duet", "ensemble")
+
     raw_events = decompose_alignment_vocal_events(lines)
     gaps = list(uncovered_vocal_spans or [])
-    events = [
-        VocalRoutingEvent(
-            event_id=ev.event_id,
-            line_index=ev.line_index,
-            event_kind=ev.event_kind,
-            start_s=ev.start_s,
-            end_s=ev.end_s,
-            words=ev.words,
-            explicit_route=ev.explicit_route,
-            role_state=ev.role_state,
-            has_overlapping_words=ev.has_overlapping_words,
-            overlaps_uncovered_vocal_gap=any(
-                min(ev.end_s, ge) - max(ev.start_s, gs) >= 0.10 for gs, ge in gaps
-            ),
+    events: list[VocalRoutingEvent] = []
+    for ev in raw_events:
+        se = s_ctx.by_line.get(ev.line_index)
+        sid = se.singer_id if se is not None else None
+        sname = se.singer_name if se is not None else None
+        is_colead = bool(
+            se is not None
+            and sid in co_lead_set
+            and (is_duet_or_ensemble or se.confidence == "explicit")
+            and se.confidence in ("explicit", "sure", "leaning")
         )
-        for ev in raw_events
-    ]
+        events.append(
+            VocalRoutingEvent(
+                event_id=ev.event_id,
+                line_index=ev.line_index,
+                event_kind=ev.event_kind,
+                start_s=ev.start_s,
+                end_s=ev.end_s,
+                words=ev.words,
+                explicit_route=ev.explicit_route,
+                role_state=ev.role_state,
+                has_overlapping_words=ev.has_overlapping_words,
+                overlaps_uncovered_vocal_gap=any(
+                    min(ev.end_s, ge) - max(ev.start_s, gs) >= 0.10 for gs, ge in gaps
+                ),
+                singer_id=sid,
+                singer_name=sname,
+                is_confirmed_colead=is_colead,
+                singer_simultaneous_stack=bool(se.is_simultaneous_stack)
+                if se is not None
+                else False,
+            )
+        )
+
+    evidences = [measure_event_stem_evidence(ev, lead_profile, back_profile) for ev in events]
+    collapse_detected = _detect_roformer_song_lead_collapse(events, evidences)
     decisions: list[EventRoutingDecision] = []
 
-    for idx, ev in enumerate(events):
-        evidence = measure_event_stem_evidence(ev, lead_profile, back_profile)
+    for idx, (ev, evidence) in enumerate(zip(events, evidences, strict=True)):
         prev_end = events[idx - 1].end_s if idx > 0 else 0.0
         next_start = events[idx + 1].start_s if idx + 1 < len(events) else lead_profile.duration
 
@@ -1532,6 +1948,7 @@ def plan_bidirectional_stem_routing(
                 evidence,
                 env_start_s=env_start,
                 env_end_s=env_end,
+                roformer_collapse_detected=collapse_detected,
             )
         )
     return decisions
@@ -1547,6 +1964,8 @@ def route_song_karaoke_stems(
     crossfade_ms: float = 60.0,
     use_ctc_posteriors: bool = True,
     harmonic_overlap_debleed: bool = False,
+    singer_context: SingerRoutingContext | None = None,
+    export_singer_stems: bool = False,
     write_outputs: bool = True,
 ) -> StemRoutingReport:
     """Run Phase 7.0 bidirectional karaoke stem routing on `song_dir_root`.
@@ -1607,9 +2026,19 @@ def route_song_karaoke_stems(
         raise DeepcutsError("Cannot route empty (0-sample) lead/backing audio stems")
 
     uncovered_gaps = list(getattr(aln, "uncovered_vocal_spans", None) or [])
-    decisions = plan_bidirectional_stem_routing(
-        aln.lines, l_prof, b_prof, uncovered_vocal_spans=uncovered_gaps
+    s_ctx = (
+        singer_context
+        if singer_context is not None
+        else load_singer_routing_context(sd.root, aln.lines)
     )
+    decisions = plan_bidirectional_stem_routing(
+        aln.lines,
+        l_prof,
+        b_prof,
+        uncovered_vocal_spans=uncovered_gaps,
+        singer_context=s_ctx,
+    )
+    collapse_flag = any("Song-level separator lead collapse" in d.reason for d in decisions)
     alpha, beta = build_complementary_gain_envelopes(
         decisions,
         n_samples,
@@ -1670,6 +2099,19 @@ def route_song_karaoke_stems(
             )
         max_res = max(max_res, dec_res)
 
+    singer_stem_paths: dict[str, str] = {}
+    max_singer_res = 0.0
+    if export_singer_stems and len(s_ctx.co_lead_singers) >= 2:
+        singer_stem_paths, max_singer_res = export_duet_singer_stems(
+            stems_dir,
+            routed_lead,
+            sr_l,
+            decisions,
+            s_ctx.co_lead_singers,
+            crossfade_ms=crossfade_ms,
+            write_outputs=write_outputs,
+        )
+
     # Assert immutability of raw stems
     if (
         sha256_file(raw_lead_path) != lead_sha_before
@@ -1703,6 +2145,12 @@ def route_song_karaoke_stems(
         harmonic_overlap_debleed_enabled=harmonic_overlap_debleed,
         harmonic_overlap_spans_processed=harm_spans,
         harmonic_overlap_extracted_rms_db=harm_ext_db,
+        song_vocal_mode=s_ctx.song_vocal_mode,
+        co_lead_singers=s_ctx.co_lead_singers,
+        singer_roster=dict(s_ctx.singer_roster),
+        singer_stem_paths=singer_stem_paths,
+        max_singer_sum_residual=max_singer_res,
+        roformer_collapse_detected=collapse_flag,
     )
     if write_outputs:
         report_path.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")

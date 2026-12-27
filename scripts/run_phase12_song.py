@@ -37,6 +37,7 @@ from deepcuts.preflight import run_song_preflight  # noqa: E402
 from deepcuts.stages.align.islands import extract_vocal_features  # noqa: E402
 from deepcuts.stages.lyrics import load_lyrics_file  # noqa: E402
 from deepcuts.stages.render import export_studio_room_json, run_render  # noqa: E402
+from deepcuts.stem_router import route_song_karaoke_stems  # noqa: E402
 from deepcuts.workspace import SongDir  # noqa: E402
 
 
@@ -48,7 +49,13 @@ def _slugify(text: str) -> str:
 def _stage_readonly_copy(src: Path, dst: Path, *, title_suffix: str = "") -> SongDir:
     dst.mkdir(parents=True, exist_ok=True)
     (dst / "out").mkdir(exist_ok=True)
-    for fname in ("audio.wav", "lyrics.lrc", "lyrics.txt", "lyrics.source.json"):
+    for fname in (
+        "audio.wav",
+        "lyrics.lrc",
+        "lyrics.txt",
+        "lyrics.source.json",
+        "singer_attribution.json",
+    ):
         sp = src / fname
         if sp.exists():
             dp = dst / fname
@@ -66,6 +73,8 @@ def _stage_readonly_copy(src: Path, dst: Path, *, title_suffix: str = "") -> Son
         stems_dst.mkdir(exist_ok=True)
         for sf_p in stems_src.iterdir():
             if not sf_p.is_file():
+                continue
+            if sf_p.name.startswith("routed_") or sf_p.name == "stem_routing_report.json":
                 continue
             dp = stems_dst / sf_p.name
             if dp.is_symlink() or dp.exists():
@@ -104,6 +113,11 @@ def main() -> None:
         "--no-vocable-guard",
         action="store_true",
         help="Disable Phase 12.2 strict vowel-only SwiftF0 vocable collapse guard",
+    )
+    ap.add_argument(
+        "--no-stem-routing",
+        action="store_true",
+        help="Disable Layer A duet-aware bidirectional karaoke stem routing (routed_lead/backing)",
     )
     ap.add_argument(
         "--no-pillar-b", action="store_true", help="Disable Phase 11.1 Pillar B sustain extender"
@@ -261,6 +275,22 @@ def main() -> None:
     )
     target_sd.save_alignment(aln)
 
+    route_rep = None
+    if (
+        not args.no_stem_routing
+        and stems is not None
+        and stems.lead is not None
+        and stems.lead.exists()
+        and stems.backing is not None
+        and stems.backing.exists()
+    ):
+        route_rep = route_song_karaoke_stems(
+            target_sd.root,
+            alignment=aln,
+            write_outputs=True,
+            export_singer_stems=True,
+        )
+
     cfg = Config(library=target_sd.root.parent)
     cfg.render.video = False
     if stems is not None:
@@ -271,11 +301,23 @@ def main() -> None:
     )
 
     rep = run_song_preflight(target_sd)
+    route_line = ""
+    if route_rep is not None:
+        route_line = (
+            f"\n  routing:   mode={route_rep.song_vocal_mode} "
+            f"co_leads={list(route_rep.co_lead_singers)} "
+            f"back->lead={route_rep.transferred_back_to_lead_count} "
+            f"lead->back={route_rep.recovered_lead_to_back_count} "
+            f"preserved={route_rep.preserved_count} "
+            f"singer_stems={len(route_rep.singer_stem_paths)} "
+            f"pcm_res={route_rep.max_linear_sum_residual:.2e}"
+        )
     print(
         f"Done -> {target_sd.root}\n"
         f"  aligner:   {res.backend_tag}\n"
         f"  consensus: mode={res.consensus_mode_used} stats={res.consensus_stats}\n"
-        f"  edits:     pillar_b={res.pillar_b_edits_count} | interp={res.interpolated_words_count}\n"
+        f"  edits:     pillar_b={res.pillar_b_edits_count} | interp={res.interpolated_words_count}"
+        f"{route_line}\n"
         f"  preflight: status={rep.status}, issues={len(rep.issues)}",
         flush=True,
     )
