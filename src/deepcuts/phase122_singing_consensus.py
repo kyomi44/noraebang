@@ -1,4 +1,4 @@
-"""Phase 12.2–12.6 — Independent-Family Hybrid Singing Consensus & Singing-Native Boundary Physics.
+"""Phase 12.2–12.7 — Independent-Family Hybrid Singing Consensus & Singing-Native Boundary Physics.
 
 Composes three complementary singing-trained aligners without any label-fitted parameters
 or song-specific rules:
@@ -17,12 +17,14 @@ or song-specific rules:
 
 Key First-Principles Mechanisms:
 - **Label-Free Song-Level CTC Peak-Lag Self-Calibration:** Pure CTC encoders emit character spikes
-  systematically `+25..120 ms` after frame-supervised acoustic onsets. Estimating the song-wide
-  median offset across closely agreeing words (`|700m - 300m| <= 0.15s`, `|wb - 700m| <= 0.35s`,
-  clipped to `±0.15s`) removes CTC peak lag with zero ground-truth labels.
-- **2-of-3 Teleport / Outlier Pocket Guard:** On contiguous `>= 0.45s` `700m` vs `300m`
-  disagreements, switches to `300m` when `300m` + debiased `w2v-bert` form a tight 2-of-3
-  consensus (`med_3w <= 0.25s`, `med_7w >= 0.65s`, margin `>= 0.40s`).
+  systematically `+25..120 ms` after frame-supervised acoustic onsets. Estimating independent
+  song-wide median start and end offsets across closely agreeing anchors (`±0.15s` cap) removes
+  CTC peak lag with zero ground-truth labels.
+- **Disagreeing-Boundary `(S, E)` 2-of-3 Pocket Arbitration (Phase 12.7):** On contiguous
+  `>= 0.45s` `700m` vs `300m` disagreement pockets, scores `300m` vs `700m` against independently
+  `(S, E)`-debiased `w2v-bert` strictly on the disagreeing start/end boundaries (eliminating
+  bridge-word dilution and start-only blindness), switching to `300m` when `med_3w <= 0.65s`,
+  `med_7w >= 0.50s`, and margin `>= 0.20s`.
 - **Closed-Dead-Zone Clean-Stem-Adaptive Micro-Consensus (`0.40s` starts / `0.45s` ends):**
   Combines `0.50` Echora-Kara family (`0.25/0.25` when `300m` runs on clean `vocals.wav`, else
   `0.35/0.15`) + `0.50` debiased `w2v-bert` on starts, and `0.60` Echora + `0.40` end-debiased
@@ -95,11 +97,12 @@ class Phase122ConsensusConfig:
 
     disagree_thr_s: float = 0.45
     max_bridge_words: int = 2
-    # 2-of-3 independent singing consensus (300m + debiased w2v-bert vs 700m)
+    # 2-of-3 independent singing consensus scored strictly on disagreeing (S, E) boundaries
+    # (|700m - 300m| >= disagree_thr_s) using SE-debiased w2v-bert (Phase 12.7)
     c2of3_min_73_s: float = 0.45
-    c2of3_max_3w_s: float = 0.25
-    c2of3_min_7w_s: float = 0.65
-    c2of3_min_margin_s: float = 0.40
+    c2of3_max_3w_s: float = 0.65
+    c2of3_min_7w_s: float = 0.50
+    c2of3_min_margin_s: float = 0.20
     # Label-free song-level CTC peak-lag self-calibration
     ctc_lag_max_abs_s: float = 0.15
     ctc_lag_min_pairs: int = 15
@@ -171,7 +174,7 @@ class Phase122ConsensusConfig:
 
 @dataclass(frozen=True)
 class Phase122ConsensusStats:
-    """Diagnostic telemetry emitted by Phase 12.2–12.6 consensus and boundary physics."""
+    """Diagnostic telemetry emitted by Phase 12.2–12.7 consensus and boundary physics."""
 
     gap_swaps: int = 0
     c2of3_swaps: int = 0
@@ -865,7 +868,12 @@ def apply_phase123_clean_stem_end_consensus(
             and math.isfinite(ce)
         ):
             continue
-        if abs(a7[1] - a3[1]) <= end_agree_73 and abs(ce - aw[1]) <= agree_s:
+        if (
+            a7[1] > cs
+            and a3[1] > cs
+            and abs(a7[1] - a3[1]) <= end_agree_73
+            and abs(ce - aw[1]) <= agree_s
+        ):
             ech_e = w7_two * a7[1] + w3_two * a3[1]
             ne = round(w_ech * ech_e + w_wb * aw[1], 4)
             if ne > cs + min_span:
@@ -1333,13 +1341,23 @@ def combine_phase122_consensus_spans(
     l0_idx = [k for k in range(n) if lanes[k] == 0]
     wb_debiased: list[tuple[float, float]] | None = None
     ctc_lag_s = 0.0
+    ctc_end_lag_s = 0.0
     if spans_wb is not None and l0_idx:
-        l0_wb_deb, ctc_lag_s = debias_ctc_spans_to_primary(
-            [spans_700[k] for k in l0_idx],
-            [spans_300[k] for k in l0_idx],
-            [spans_wb[k] for k in l0_idx],
-            config=config,
-        )
+        if config.enable_independent_end_lag:
+            l0_wb_deb, ctc_lag_s, ctc_end_lag_s = debias_ctc_spans_independent_se(
+                [spans_700[k] for k in l0_idx],
+                [spans_300[k] for k in l0_idx],
+                [spans_wb[k] for k in l0_idx],
+                config=config,
+            )
+        else:
+            l0_wb_deb, ctc_lag_s = debias_ctc_spans_to_primary(
+                [spans_700[k] for k in l0_idx],
+                [spans_300[k] for k in l0_idx],
+                [spans_wb[k] for k in l0_idx],
+                config=config,
+            )
+            ctc_end_lag_s = ctc_lag_s
         wb_debiased = [(float("nan"), float("nan"))] * n
         if l0_wb_deb is not None:
             for k, val in zip(l0_idx, l0_wb_deb, strict=True):
@@ -1376,13 +1394,17 @@ def combine_phase122_consensus_spans(
         sw = [wb_debiased[k] for k in idxs] if (wb_debiased is not None and lane_val == 0) else None
         lane_out = [list(p) for p in s7]
 
-        # 1. Contiguous disagreement pockets (|700m - 300m| >= disagree_thr_s)
+        # 1. Contiguous disagreement pockets (|700m - 300m| >= disagree_thr_s on start or end)
         dis_flags = [
-            math.isfinite(s7[k][0])
-            and math.isfinite(s3[k][0])
-            and (
-                abs(s7[k][0] - s3[k][0]) >= config.disagree_thr_s
-                or abs(s7[k][1] - s3[k][1]) >= config.disagree_thr_s
+            (
+                math.isfinite(s7[k][0])
+                and math.isfinite(s3[k][0])
+                and abs(s7[k][0] - s3[k][0]) >= config.disagree_thr_s
+            )
+            or (
+                math.isfinite(s7[k][1])
+                and math.isfinite(s3[k][1])
+                and abs(s7[k][1] - s3[k][1]) >= config.disagree_thr_s
             )
             for k in range(m)
         ]
@@ -1407,30 +1429,64 @@ def combine_phase122_consensus_spans(
 
         swapped = [False] * m
         for pi, pj in pockets:
-            prev_end = lane_out[pi - 1][1] if pi > 0 and math.isfinite(lane_out[pi - 1][1]) else 0.0
-            next_start = s7[pj][0] if pj < m and math.isfinite(s7[pj][0]) else 1e9
-            c3_s, c3_e = s3[pi][0], s3[pj - 1][1]
-            if not (math.isfinite(c3_s) and math.isfinite(c3_e)):
-                continue
+            # Scan past any unaligned (NaN, NaN) tokens to the nearest finite lane neighbors.
+            prev_end = 0.0
+            for p_idx in range(pi - 1, -1, -1):
+                if math.isfinite(lane_out[p_idx][1]):
+                    prev_end = lane_out[p_idx][1]
+                    break
+            next_start = 1e9
+            fallback_next_start: float | None = None
+            for q_idx in range(pj, m):
+                if math.isfinite(s7[q_idx][0]):
+                    if not dis_flags[q_idx]:
+                        next_start = s7[q_idx][0]
+                        break
+                    if fallback_next_start is None:
+                        fallback_next_start = s7[q_idx][0]
+            else:
+                if fallback_next_start is not None:
+                    next_start = fallback_next_start
 
-            # 2-of-3 independent singing consensus (300m + debiased w2v-bert vs 700m)
+            # Fail closed on non-finite, negative, zero-width, or non-monotonic interior s3 spans.
+            if not all(
+                math.isfinite(s3[idx][0])
+                and math.isfinite(s3[idx][1])
+                and s3[idx][0] >= 0.0
+                and s3[idx][1] > s3[idx][0]
+                for idx in range(pi, pj)
+            ):
+                continue
+            if not all(
+                s3[idx][0] >= s3[idx - 1][0] and s3[idx][0] >= s3[idx - 1][1] - 0.30
+                for idx in range(pi + 1, pj)
+            ):
+                continue
+            c3_s = min(s3[idx][0] for idx in range(pi, pj))
+            c3_e = max(s3[idx][1] for idx in range(pi, pj))
+
+            # Phase 12.7: 2-of-3 independent singing consensus scored strictly on disagreeing
+            # (start and end) boundaries where |700m - 300m| >= disagree_thr_s, eliminating
+            # bridge-word dilution and start-only blindness.
             choose_300 = False
             if sw is not None:
-                d_73 = [
-                    abs(s7[idx][0] - s3[idx][0])
-                    for idx in range(pi, pj)
-                    if math.isfinite(s7[idx][0]) and math.isfinite(s3[idx][0])
-                ]
-                d_3w = [
-                    abs(s3[idx][0] - sw[idx][0])
-                    for idx in range(pi, pj)
-                    if math.isfinite(s3[idx][0]) and math.isfinite(sw[idx][0])
-                ]
-                d_7w = [
-                    abs(s7[idx][0] - sw[idx][0])
-                    for idx in range(pi, pj)
-                    if math.isfinite(s7[idx][0]) and math.isfinite(sw[idx][0])
-                ]
+                d_73: list[float] = []
+                d_3w: list[float] = []
+                d_7w: list[float] = []
+                for idx in range(pi, pj):
+                    for b_idx in (0, 1):
+                        v7 = s7[idx][b_idx]
+                        v3 = s3[idx][b_idx]
+                        vw = sw[idx][b_idx]
+                        if (
+                            math.isfinite(v7)
+                            and math.isfinite(v3)
+                            and math.isfinite(vw)
+                            and abs(v7 - v3) >= config.disagree_thr_s
+                        ):
+                            d_73.append(abs(v7 - v3))
+                            d_3w.append(abs(v3 - vw))
+                            d_7w.append(abs(v7 - vw))
                 if d_73 and d_3w and d_7w:
                     med_73 = float(np.median(d_73))
                     med_3w = float(np.median(d_3w))
@@ -1440,7 +1496,7 @@ def combine_phase122_consensus_spans(
                         and med_3w <= config.c2of3_max_3w_s
                         and med_7w >= config.c2of3_min_7w_s
                         and (med_7w - med_3w) >= config.c2of3_min_margin_s
-                        and c3_s >= prev_end - 0.30
+                        and c3_s >= max(0.0, prev_end - 0.30)
                         and c3_e <= next_start + 0.30
                     ):
                         choose_300 = True
@@ -1491,6 +1547,7 @@ def combine_phase122_consensus_spans(
         micro_edits=micro_edits,
         vocable_edits=0,
         ctc_lag_ms=round(ctc_lag_s * 1000.0, 2),
+        ctc_end_lag_ms=round(ctc_end_lag_s * 1000.0, 2),
     )
     return out, stats
 

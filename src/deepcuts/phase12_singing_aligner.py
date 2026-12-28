@@ -1134,7 +1134,7 @@ def run_phase12_singing_aligner(
                 "micro_edits": c_stats.micro_edits,
                 "vocable_edits": 0,
                 "ctc_lag_ms": c_stats.ctc_lag_ms,
-                "ctc_end_lag_ms": round(ctc_end_lag_s * 1000.0, 2),
+                "ctc_end_lag_ms": c_stats.ctc_end_lag_ms,
                 "start_outlier_edits": 0,
                 "end_consensus_edits": 0,
                 "tail_trim_edits": 0,

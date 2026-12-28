@@ -1483,3 +1483,241 @@ def test_phase126_singing_held_note_extender_guards_and_invariances() -> None:
     assert r_off.consensus_stats["sing_hold_edits"] == 0
     assert r_on.lines[0].words[0].end is not None and r_on.lines[0].words[0].end >= 2.80
     assert r_off.lines[0].words[0].end is not None and r_off.lines[0].words[0].end <= 1.30
+
+
+def test_phase127_disagreeing_boundary_se_pocket_arbitration() -> None:
+    """Phase 12.7: pocket 2-of-3 scoring operates strictly on disagreeing (S, E) boundaries
+    using SE-debiased w2v-bert, fixing bridge-word dilution, end-only pocket blindness,
+    and failing closed on non-finite or inverted secondary spans."""
+    from deepcuts.phase122_singing_consensus import (
+        Phase122ConsensusConfig,
+        combine_phase122_consensus_spans,
+    )
+
+    # 25 clean anchor words spaced by 2.0s where w2v-bert has +60ms start lag and -80ms end lag
+    s700 = [(1.0 + i * 2.0, 1.5 + i * 2.0) for i in range(25)]
+    s300 = [(1.0 + i * 2.0, 1.5 + i * 2.0) for i in range(25)]
+    swb = [(1.0 + i * 2.0 + 0.06, 1.5 + i * 2.0 - 0.08) for i in range(25)]
+
+    # Case 1: Bridge-word dilution — words 20 & 23 disagree heavily on starts/ends, while
+    # bridged interior words 21 & 22 agree closely. Old all-word median diluted the pocket;
+    # disagreeing-boundary scoring rescues the pocket cleanly.
+    s7_bridge = list(s700)
+    s7_bridge[20] = (40.10, 40.60)  # -0.90s off from s300 (41.00, 41.50)
+    s7_bridge[23] = (46.15, 46.65)  # -0.85s off from s300 (47.00, 47.50)
+    comb_b, st_b = combine_phase122_consensus_spans(s7_bridge, s300, spans_wb=swb)
+    assert st_b.c2of3_swaps == 4
+    assert abs(st_b.ctc_lag_ms - 60.0) < 1.0
+    assert abs(st_b.ctc_end_lag_ms - (-80.0)) < 1.0
+    for k in range(20, 24):
+        assert comb_b[k] == s300[k]
+
+    # Case 2: End-only disagreement pocket — starts match identically, only 700m end collapses
+    # by -1.2s while 300m & SE-debiased w2v-bert agree tightly on the true end!
+    s7_end = list(s700)
+    s3_end = list(s300)
+    sw_end = list(swb)
+    s3_end[22] = (45.0, 46.5)  # held note ends at 46.5 (<= next word start 47.0)
+    sw_end[22] = (45.06, 46.42)  # after -80ms end-lag debias -> 46.50 exact match!
+    s7_end[22] = (45.0, 45.3)  # premature 1.2s cutoff on 700m
+    comb_e, st_e = combine_phase122_consensus_spans(s7_end, s3_end, spans_wb=sw_end)
+    assert st_e.c2of3_swaps == 1
+    assert comb_e[22] == (45.0, 46.5)
+
+    # Case 2b: Monotonic guard rejects pocket swap whose secondary end invades next word > 0.30s
+    s3_ov = list(s3_end)
+    sw_ov = list(sw_end)
+    s3_ov[22] = (45.0, 47.8)  # exceeds next word start 47.0 + 0.30
+    sw_ov[22] = (45.06, 47.72)
+    comb_ov, st_ov = combine_phase122_consensus_spans(s7_end, s3_ov, spans_wb=sw_ov)
+    assert st_ov.c2of3_swaps == 0
+    assert comb_ov[22][1] == 45.3
+
+    # Case 3: Custom c2of3_min_73_s > disagree_thr_s still respected
+    comb_hi, st_hi = combine_phase122_consensus_spans(
+        s7_end, s3_end, spans_wb=sw_end, config=Phase122ConsensusConfig(c2of3_min_73_s=1.5)
+    )
+    assert st_hi.c2of3_swaps == 0
+    assert comb_hi[22][1] == 45.3
+
+    # Case 4: Fail-closed when an interior secondary span inside the pocket is NaN or inverted
+    s3_nan = list(s300)
+    s3_nan[21] = (float("nan"), float("nan"))
+    comb_nan, st_nan = combine_phase122_consensus_spans(s7_bridge, s3_nan, spans_wb=swb)
+    assert st_nan.c2of3_swaps == 0
+    assert all(math.isfinite(a) and math.isfinite(b) for a, b in comb_nan)
+
+    s3_inv = list(s300)
+    s3_inv[21] = (43.5, 43.5)  # zero-width / non-positive span
+    comb_inv, st_inv = combine_phase122_consensus_spans(s7_bridge, s3_inv, spans_wb=swb)
+    assert st_inv.c2of3_swaps == 0
+
+    # Case 5: Lane-1 backing words never swapped or fed into lane-0 CTC lag
+    lanes = [0] * 25
+    lanes[22] = 1
+    comb_l1, st_l1 = combine_phase122_consensus_spans(
+        s7_end, s3_end, spans_wb=sw_end, word_lanes=lanes
+    )
+    assert st_l1.c2of3_swaps == 0
+    assert comb_l1[22] == s7_end[22]
+
+    # Case 6 (Critic P1.3): Boundary-sensitive SE end-lag test proving independent end-lag
+    # debiasing genuinely flips the swap decision vs enable_independent_end_lag=False.
+    # Start lag = +0.10s, end lag = -0.10s (200ms divergence!).
+    s7_lag = [(1.0 + i * 2.0, 1.5 + i * 2.0) for i in range(25)]
+    s3_lag = [(1.0 + i * 2.0, 1.5 + i * 2.0) for i in range(25)]
+    sw_lag = [(1.0 + i * 2.0 + 0.10, 1.5 + i * 2.0 - 0.10) for i in range(25)]
+    # End-only pocket at word 22: s7 end=45.30, s3 end=46.10 (d73=0.80).
+    # Raw wb end=45.75 -> with independent end lag (-0.10): deb_e=45.85 -> d3w=0.25, d7w=0.55,
+    # margin=0.30 >= 0.20 (SWAPS!); with shared start lag (+0.10): deb_e=45.65 -> d3w=0.45,
+    # d7w=0.35 < 0.50 (DOES NOT SWAP!).
+    s7_lag[22] = (45.0, 45.30)
+    s3_lag[22] = (45.0, 46.10)
+    sw_lag[22] = (45.10, 45.75)
+    comb_se_on, st_se_on = combine_phase122_consensus_spans(
+        s7_lag,
+        s3_lag,
+        spans_wb=sw_lag,
+        config=Phase122ConsensusConfig(enable_independent_end_lag=True),
+    )
+    comb_se_off, st_se_off = combine_phase122_consensus_spans(
+        s7_lag,
+        s3_lag,
+        spans_wb=sw_lag,
+        config=Phase122ConsensusConfig(enable_independent_end_lag=False),
+    )
+    assert st_se_on.c2of3_swaps == 1 and comb_se_on[22] == (45.0, 46.10)
+    assert abs(st_se_on.ctc_lag_ms - 100.0) < 1.0 and abs(st_se_on.ctc_end_lag_ms - (-100.0)) < 1.0
+    assert st_se_off.c2of3_swaps == 0 and comb_se_off[22][1] == 45.30
+    assert abs(st_se_off.ctc_end_lag_ms - st_se_off.ctc_lag_ms) < 1e-6
+
+    # Case 7 (Critic P0.1): Reject negative timestamps (pi == 0 or interior), non-monotonic
+    # interior spans, and interior spans escaping [prev_end - 0.30, next_start + 0.30].
+    s7_pi0 = list(s700)
+    s3_neg0 = list(s300)
+    sw_neg0 = list(swb)
+    s7_pi0[0] = (1.0, 1.5)
+    s3_neg0[0] = (-0.20, 0.30)
+    sw_neg0[0] = (-0.14, 0.22)
+    _, st_neg0 = combine_phase122_consensus_spans(s7_pi0, s3_neg0, spans_wb=sw_neg0)
+    assert st_neg0.c2of3_swaps == 0
+
+    s3_escape = list(s300)
+    # Pocket words 20..23: endpoints 20 & 23 look valid (41..47.5), but interior word 21 jumps
+    # forward to 70.0 (past next_start=49.0) and word 22 jumps backward to 45.0!
+    s3_escape[21] = (43.0, 70.0)
+    _, st_esc = combine_phase122_consensus_spans(s7_bridge, s3_escape, spans_wb=swb)
+    assert st_esc.c2of3_swaps == 0
+
+    s3_back = list(s300)
+    s3_back[21] = (5.0, 5.5)  # jumps backward before prev_end (39.5) and word 20 (41.0)
+    _, st_back = combine_phase122_consensus_spans(s7_bridge, s3_back, spans_wb=swb)
+    assert st_back.c2of3_swaps == 0
+
+    # Case 8 (Critic P0.2): NaN adjacent anchor at pi-1 or pj must NOT disable monotonic guard!
+    s7_nan_next = list(s7_end)
+    s3_nan_next = list(s3_end)
+    sw_nan_next = list(sw_end)
+    s7_nan_next[23] = (float("nan"), float("nan"))
+    s3_nan_next[23] = (float("nan"), float("nan"))
+    s3_nan_next[22] = (45.0, 90.0)  # invades word 24 at 49.0 even though word 23 is NaN!
+    sw_nan_next[22] = (45.06, 89.92)
+    _, st_nn = combine_phase122_consensus_spans(s7_nan_next, s3_nan_next, spans_wb=sw_nan_next)
+    assert st_nn.c2of3_swaps == 0
+
+    s7_nan_prev = list(s7_end)
+    s3_nan_prev = list(s3_end)
+    sw_nan_prev = list(sw_end)
+    s7_nan_prev[21] = (float("nan"), float("nan"))
+    s3_nan_prev[21] = (float("nan"), float("nan"))
+    s3_nan_prev[22] = (30.0, 31.0)  # jumps backward before word 20 end (41.5) past NaN word 21!
+    sw_nan_prev[22] = (30.06, 30.92)
+    _, st_np = combine_phase122_consensus_spans(s7_nan_prev, s3_nan_prev, spans_wb=sw_nan_prev)
+    assert st_np.c2of3_swaps == 0
+
+    # Case 9 (Critic P1.3): Left-side monotonic rejection, half-NaN s7, pj==m, full-lane pocket,
+    # and loosened threshold boundaries (0.65 / 0.50 / 0.20).
+    s3_left = list(s3_end)
+    sw_left = list(sw_end)
+    s3_left[22] = (42.0, 46.0)  # < prev_end (43.5) - 0.30 = 43.2 -> rejected!
+    sw_left[22] = (42.06, 45.92)
+    _, st_left = combine_phase122_consensus_spans(s7_end, s3_left, spans_wb=sw_left)
+    assert st_left.c2of3_swaps == 0
+
+    # Half-NaN s7[22] = (NaN, 45.3): still detected on end boundary and rescued cleanly
+    s7_half = list(s7_end)
+    s7_half[22] = (float("nan"), 45.3)
+    comb_half, st_half = combine_phase122_consensus_spans(s7_half, s3_end, spans_wb=sw_end)
+    assert st_half.c2of3_swaps == 1 and comb_half[22] == (45.0, 46.5)
+
+    # Full-lane pocket (0, m) where 700m is uniformly +2.0s late -> all words rescued (pj == m)
+    s7_shift = [(a + 2.0, b + 2.0) for a, b in s300[:6]]
+    comb_full, st_full = combine_phase122_consensus_spans(s7_shift, s300[:6], spans_wb=s300[:6])
+    assert st_full.c2of3_swaps == 6 and comb_full == s300[:6]
+
+    # Threshold boundaries: d3w=0.60 <= 0.65, d7w=0.85 >= 0.50, margin=0.25 >= 0.20 -> swaps;
+    # d3w=0.70 > 0.65 -> rejected!
+    s7_thr = list(s700)
+    s3_thr = list(s300)
+    sw_thr = list(swb)
+    s7_thr[22] = (45.0, 45.10)
+    s3_thr[22] = (45.0, 46.55)  # d73=1.45
+    sw_thr[22] = (45.06, 45.87)  # deb_e=45.95 -> d3w=0.60, d7w=0.85, margin=0.25 -> SWAPS!
+    _, st_thr_ok = combine_phase122_consensus_spans(s7_thr, s3_thr, spans_wb=sw_thr)
+    assert st_thr_ok.c2of3_swaps == 1
+    sw_thr[22] = (45.06, 45.77)  # deb_e=45.85 -> d3w=0.70 > 0.65 -> REJECTED!
+    _, st_thr_no = combine_phase122_consensus_spans(s7_thr, s3_thr, spans_wb=sw_thr)
+    assert st_thr_no.c2of3_swaps == 0
+
+    # Case 10 (Critic P1.1 & P1.3): End-to-end run_phase12_singing_aligner with Phase 12.7 pocket
+    # swap + downstream end-consensus guard (rejected early a7[1] <= cs must NOT crush swapped word).
+    from deepcuts.intra_phrase_fusion import _count_explicit_lane_finite_overlaps
+    from deepcuts.phase122_singing_consensus import (
+        W2vBertPosteriorBundle,
+        apply_phase123_clean_stem_end_consensus,
+    )
+
+    out_ec, n_ec = apply_phase123_clean_stem_end_consensus(
+        [(41.00, 41.20)],
+        [(40.10, 40.80)],  # early rejected 700m end BEFORE cs=41.00!
+        [(41.00, 41.20)],
+        [(41.00, 41.20)],
+        secondary_clean_stem=True,
+    )
+    assert n_ec == 0 and out_ec == [(41.00, 41.20)]
+
+    # End-to-end run_phase12_singing_aligner smoke verifying pocket swap & (0, 0) overlaps
+    n_f = 500  # 10.0s at 50 Hz
+    lp29 = np.full((n_f, 29), -10.0, dtype=np.float32)
+    lp29[:, 28] = -0.05
+    e2e_words = ["go", "now", "stay"]
+    # Emit "go" at 1.0..1.4, "now" at 3.0..3.6, "stay" at 6.0..6.4
+    for w_txt, f_start in (("go", 52), ("now", 152), ("stay", 302)):
+        for ci, ch in enumerate(w_txt):
+            lp29[f_start + ci * 4 : f_start + ci * 4 + 3, :] = -10.0
+            lp29[f_start + ci * 4 : f_start + ci * 4 + 3, ord(ch) - ord("a")] = -0.05
+    wb_e2e = W2vBertPosteriorBundle(
+        lp29=lp29,
+        frame_s=0.02,
+        vad_prob=np.ones(n_f, dtype=np.float32) * 0.1,
+        f0_voiced=np.zeros(n_f, dtype=np.float32),
+    )
+    e2e_lns = [Line(words=[Word(text=t, acoustic_lane=0) for t in e2e_words])]
+    res_e2e = run_phase12_singing_aligner(
+        "/tmp/mix.wav",
+        e2e_lns,
+        duration_s=10.0,
+        config=Phase12SingingAlignerConfig(
+            model_dir="hcxlabs/echora-kara-700m-muq",
+            consensus_mode="three_model",
+            enable_pillar_b=False,
+            enable_singing_held_note_extender=False,
+        ),
+        precomputed_w2vbert_bundle=wb_e2e,
+        span_runner=lambda _r: [(1.0, 1.4), (4.5, 4.9), (6.0, 6.4)],  # word 1 ("now") +1.5s late
+        secondary_span_runner=lambda _r: [(1.0, 1.4), (3.0, 3.6), (6.0, 6.4)],  # matches w2v-bert
+    )
+    assert res_e2e.consensus_stats["c2of3_swaps"] == 1
+    assert res_e2e.lines[0].words[1].start is not None
+    assert abs(res_e2e.lines[0].words[1].start - 3.0) <= 0.15
+    assert _count_explicit_lane_finite_overlaps(res_e2e.lines) == (0, 0)
