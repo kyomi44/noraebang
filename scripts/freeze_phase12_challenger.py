@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Fail-closed blind prospective freeze for Phase 12.5 singing-trained alignment challenger.
+"""Fail-closed blind prospective freeze for Phase 12.7 singing-trained alignment challenger.
 
-Freezes one-shot Phase 12.5 predictions (`echora-kara-700m-muq` + clean-stem `echora-kara-300m`
-+ full-mix `w2v-bert` with `-24 dB` `f0_voiced` reverb gating + frozen Pillar B) on unseen
-tracks WITHOUT modifying the song directory or printing any lyrics or timestamps to stdout.
+Freezes one-shot Phase 12.7 predictions (`echora-kara-700m-muq` + clean-stem `echora-kara-300m`
++ full-mix `w2v-bert` with `-24 dB` `f0_voiced` reverb gating + disagreeing-boundary `(S, E)`
+2-of-3 pocket arbitration + closed-dead-zone consensus + frozen Pillar B + singing held-note
+release extension) on unseen tracks WITHOUT modifying the song directory or printing any lyrics
+or timestamps to stdout.
 
 Guardrails (`AGENTS.md` §4):
 - Read-only on `song_dir` (never writes `alignment.json`, `overrides.json`, or `out/`).
@@ -59,9 +61,9 @@ from deepcuts.stages.align.islands import extract_vocal_features  # noqa: E402
 from deepcuts.stages.lyrics import load_lyrics_file  # noqa: E402
 from deepcuts.workspace import SongDir  # noqa: E402
 
-SCHEMA_VERSION = "phase126_blind_freeze_v1"
-DEFAULT_ARM_ID = "phase126_hybrid_closed_deadzone_singhold"
-DEFAULT_OUT_DIR = REPO_ROOT / "evals" / "runs" / "phase126_blind_freeze"
+SCHEMA_VERSION = "phase127_blind_freeze_v1"
+DEFAULT_ARM_ID = "phase127_hybrid_bdis_pocket_arb"
+DEFAULT_OUT_DIR = REPO_ROOT / "evals" / "runs" / "phase127_blind_freeze"
 
 
 def _slugify(text: str) -> str:
@@ -165,7 +167,7 @@ def _write_json_excl(out_path: Path, doc: dict[str, Any]) -> None:
 
 
 def verify_phase12_freeze_payload_sha256(doc: dict[str, Any]) -> bool:
-    """Recompute and verify full-document `payload_sha256` of a sealed Phase 12.5 freeze JSON."""
+    """Recompute and verify full-document `payload_sha256` of a sealed Phase 12 freeze JSON."""
     expected = doc.get("payload_sha256")
     if not isinstance(expected, str) or len(expected) != 64:
         return False
@@ -198,7 +200,7 @@ def freeze_phase12_track(
     w2vbert_runner: W2vBertPosteriorRunner | None = None,
     repo_root: Path = REPO_ROOT,
 ) -> tuple[Path, dict[str, Any]]:
-    """Run one-shot blind Phase 12.5 alignment on `song_dir` and seal to `out_dir` via `O_EXCL`."""
+    """Run one-shot blind Phase 12.7 alignment on `song_dir` and seal to `out_dir` via `O_EXCL`."""
     src = Path(song_dir).expanduser().resolve()
     if not (src / "meta.json").is_file():
         raise DeepcutsError(f"Missing meta.json in song directory: {src}")
@@ -214,7 +216,7 @@ def freeze_phase12_track(
     sd = SongDir(src)
     meta = sd.load_meta()
     eff_slug = _slugify(slug or f"{meta.artist}_{meta.title}")
-    out_path = Path(out_dir).expanduser().resolve() / f"{eff_slug}_phase126_blind_freeze.json"
+    out_path = Path(out_dir).expanduser().resolve() / f"{eff_slug}_phase127_blind_freeze.json"
     if out_path.exists():
         raise DeepcutsError(f"Refusing to overwrite existing sealed blind freeze: {out_path}")
 
@@ -230,7 +232,7 @@ def freeze_phase12_track(
 
     if require_clean_stem_secondary and vocals_wav is None:
         raise DeepcutsError(
-            f"Phase 12.5 freeze requires stems/vocals.wav for clean-stem 300m secondary: {src}"
+            f"Phase 12.7 freeze requires stems/vocals.wav for clean-stem 300m secondary: {src}"
         )
 
     lyr_file = sd.lyrics_file()
@@ -411,6 +413,13 @@ def freeze_phase12_track(
             "w2vbert_vocab_sha256": _file_sha_in_dir(eff_cfg.w2vbert_model_dir, "vocab.json"),
             "consensus_mode_used": res.consensus_mode_used,
             "clean_stem_f0_gate_db": c_cfg.clean_stem_f0_gate_db,
+            "disagree_thr_s": c_cfg.disagree_thr_s,
+            "max_bridge_words": c_cfg.max_bridge_words,
+            "enable_independent_end_lag": c_cfg.enable_independent_end_lag,
+            "c2of3_min_73_s": c_cfg.c2of3_min_73_s,
+            "c2of3_max_3w_s": c_cfg.c2of3_max_3w_s,
+            "c2of3_min_7w_s": c_cfg.c2of3_min_7w_s,
+            "c2of3_min_margin_s": c_cfg.c2of3_min_margin_s,
             "micro_start_agree_s": c_cfg.micro_start_agree_s,
             "micro_end_agree_s": c_cfg.micro_end_agree_s,
             "micro_end_wb_agree_s": c_cfg.micro_end_wb_agree_s,
@@ -456,7 +465,7 @@ def freeze_phase12_track(
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="Seal one-shot blind Phase 12.5 challenger predictions (O_EXCL, zero inspection)."
+        description="Seal one-shot blind Phase 12.7 challenger predictions (O_EXCL, zero inspection)."
     )
     ap.add_argument(
         "song_dirs",

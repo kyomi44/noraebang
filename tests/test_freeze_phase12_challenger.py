@@ -114,11 +114,18 @@ def test_freeze_phase12_challenger_o_excl_readonly_and_sha_integrity(
     )
 
     assert out_p.is_file()
-    assert out_p.name == "bjork_secret_track_phase126_blind_freeze.json"
+    assert out_p.name == "bjork_secret_track_phase127_blind_freeze.json"
     assert doc["song"] == "Björk - Secret Track"
-    assert doc["schema_version"] == "phase126_blind_freeze_v1"
+    assert doc["schema_version"] == "phase127_blind_freeze_v1"
     assert doc["model_provenance"]["enable_singing_held_note_extender"] is True
     assert doc["model_provenance"]["micro_start_agree_s"] == 0.40
+    assert doc["model_provenance"]["disagree_thr_s"] == 0.45
+    assert doc["model_provenance"]["max_bridge_words"] == 2
+    assert doc["model_provenance"]["enable_independent_end_lag"] is True
+    assert doc["model_provenance"]["c2of3_min_73_s"] == 0.45
+    assert doc["model_provenance"]["c2of3_max_3w_s"] == 0.65
+    assert doc["model_provenance"]["c2of3_min_7w_s"] == 0.50
+    assert doc["model_provenance"]["c2of3_min_margin_s"] == 0.20
     assert seen_primary == [str(song_root / "audio.wav")]
     assert seen_secondary == [str(song_root / "stems" / "vocals.wav")]
 
@@ -126,12 +133,12 @@ def test_freeze_phase12_challenger_o_excl_readonly_and_sha_integrity(
     from deepcuts.preflight import discover_sealed_songs
 
     ev_root = tmp_path / "evals_check"
-    ev_freeze = ev_root / "runs" / "phase126_blind_freeze" / out_p.name
+    ev_freeze = ev_root / "runs" / "phase127_blind_freeze" / out_p.name
     ev_freeze.parent.mkdir(parents=True)
     ev_freeze.write_text(out_p.read_text(encoding="utf-8"), encoding="utf-8")
     sealed_map = discover_sealed_songs(evals_root=ev_root, library_root=tmp_path)
     assert (
-        sealed_map.get("Björk - Secret Track") == "prospective_blind_freeze:phase126_blind_freeze"
+        sealed_map.get("Björk - Secret Track") == "prospective_blind_freeze:phase127_blind_freeze"
     )
     assert doc["model_provenance"]["secondary_clean_stem_used"] is True
     assert doc["model_provenance"]["profile_f0_source"] == "swift_f0"
