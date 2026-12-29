@@ -1744,6 +1744,13 @@ def verify_registry_deploy_cmd(
             help="Comma-separated allowlist of specific ear_verified room slugs permitted to change.",
         ),
     ] = None,
+    full_acoustic_preflight: Annotated[
+        bool,
+        typer.Option(
+            "--full-acoustic-preflight",
+            help="Force local-WAV acoustic preflight even on rooms byte-identical to live baseline.",
+        ),
+    ] = False,
     config: ConfigOpt = None,
 ) -> None:
     """Pre-deploy gate for `no-rae-web/scripts/deploy.sh`: checks ear-verified protection and room-JSON preflight."""
@@ -1755,11 +1762,14 @@ def verify_registry_deploy_cmd(
         baseline_registry_root=baseline_registry,
         library_root=cfg.library_path,
         allowed_overwrite_ear_verified_slugs=allow_overwrite_ear_verified_slugs or (),
+        full_acoustic_preflight=full_acoustic_preflight,
     )
     s = res["preflight"]["summary"]
     out.print(
         f"[green]✓[/] registry deploy preflight passed "
-        f"(evaluated={s['evaluated']}, pass={s['pass']}, warn={s['warn']}, fail={s['fail']}, "
+        f"(evaluated={s['evaluated']}, acoustic={res['acoustic_checked_count']}, "
+        f"unchanged={res['acoustic_skipped_unchanged_count']}, "
+        f"pass={s['pass']}, warn={s['warn']}, fail={s['fail']}, "
         f"baseline_checked={res['baseline_checked']})"
     )
 

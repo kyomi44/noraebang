@@ -439,6 +439,7 @@ def verify_registry_deploy_guard(
     allowed_overwrite_ear_verified_slugs: Any = (),
     min_uncovered_gap_s: float = 2.3,
     evals_root: Path | None = None,
+    full_acoustic_preflight: bool = False,
 ) -> dict[str, Any]:
     """Pre-deploy gate for `no-rae-web/scripts/deploy.sh`:
 
@@ -507,6 +508,51 @@ def verify_registry_deploy_guard(
 
     sealed_map = discover_sealed_songs(evals_root=evals_root, library_root=library_root)
 
+    # Identify grandfathered live permanent holdouts: tracks that were ALREADY live in
+    # `baseline_registry_root` before holdouts.json was locked and whose outgoing `tracks.json`
+    # entry + `rooms/<slug>.json` bytes are 100% identical to the baseline. Newly added holdouts,
+    # modified holdouts (even 1 byte different), or ANY prospective blind-freeze track remain
+    # strictly blocked.
+    grandfathered_holdout_slugs: set[str] = set()
+    grandfathered_holdout_names: set[str] = set()
+    if baseline_registry_root is not None and not baseline_registry_root.is_symlink():
+        base_tp_pre = baseline_registry_root / "tracks.json"
+        if base_tp_pre.is_file() and not base_tp_pre.is_symlink():
+            try:
+                base_tdoc_pre = json.loads(base_tp_pre.read_text(encoding="utf-8"))
+                base_tracks_pre = (
+                    base_tdoc_pre.get("tracks") if isinstance(base_tdoc_pre, dict) else None
+                )
+            except Exception:
+                base_tracks_pre = None
+            if isinstance(base_tracks_pre, list):
+                base_by_slug_pre = {
+                    str(bt["slug"]): bt
+                    for bt in base_tracks_pre
+                    if isinstance(bt, dict) and isinstance(bt.get("slug"), str)
+                }
+                for t in tracks:
+                    slug = str(t["slug"])
+                    idx_song_name = f"{str(t['artist']).strip()} - {str(t['title']).strip()}"
+                    if lookup_sealed_song_reason(idx_song_name, sealed_map) != "permanent_holdout":
+                        continue
+                    bt = base_by_slug_pre.get(slug)
+                    if bt is None or bt != t:
+                        continue
+                    out_rp_pre = registry_root / "rooms" / f"{slug}.json"
+                    base_rp_pre = baseline_registry_root / "rooms" / f"{slug}.json"
+                    if (
+                        out_rp_pre.is_file()
+                        and not out_rp_pre.is_symlink()
+                        and base_rp_pre.is_file()
+                        and not base_rp_pre.is_symlink()
+                        and out_rp_pre.read_bytes() == base_rp_pre.read_bytes()
+                    ):
+                        grandfathered_holdout_slugs.add(slug)
+                        grandfathered_holdout_names.add(
+                            unicodedata.normalize("NFC", idx_song_name).casefold()
+                        )
+
     # 1. Check sealed tracks (NFC + casefold), meta parity, top-level `lines` vs default version parity,
     #    and stale ear_verified_timing_sha256
     stale_hash_violations: list[str] = []
@@ -516,7 +562,7 @@ def verify_registry_deploy_guard(
         t_title = str(t["title"]).strip()
         idx_song_name = f"{t_artist} - {t_title}"
         idx_sealed_reason = lookup_sealed_song_reason(idx_song_name, sealed_map)
-        if idx_sealed_reason is not None:
+        if idx_sealed_reason is not None and slug not in grandfathered_holdout_slugs:
             raise DeepcutsError(
                 f"Deploy blocked: sealed holdout / unverified prospective track {idx_song_name!r} "
                 f"({idx_sealed_reason}) cannot be deployed."
@@ -708,18 +754,40 @@ def verify_registry_deploy_guard(
             + " (pass ALLOW_OVERWRITE_EAR_VERIFIED_SLUGS=<slug> / --allow-overwrite-ear-verified-slugs <slug> to override specific room(s))."
         )
 
-    # 3. Full room-JSON preflight across outgoing registry
+    # 3. Full room-JSON preflight across outgoing registry.
+    #    Every room still undergoes full structural preflight (unaligned words, intra-lane overlaps,
+    #    bounds, flat fallbacks, anchor shifts). Expensive local-WAV acoustic checks run on every
+    #    new or modified room; rooms byte-identical to `baseline_registry_root` skip redundant WAV
+    #    reads unless `full_acoustic_preflight=True`.
+    unchanged_live_slugs: set[str] = set()
+    if baseline_registry_root is not None and not full_acoustic_preflight:
+        for t in tracks:
+            slug = str(t["slug"])
+            if slug in grandfathered_holdout_slugs:
+                continue
+            out_rp = registry_root / "rooms" / f"{slug}.json"
+            base_rp = baseline_registry_root / "rooms" / f"{slug}.json"
+            if (
+                out_rp.is_file()
+                and base_rp.is_file()
+                and out_rp.read_bytes() == base_rp.read_bytes()
+            ):
+                unchanged_live_slugs.add(slug)
+
     preflight_payload = run_registry_preflight(
         registry_root,
         library_root=library_root,
         include_sealed=False,
         min_uncovered_gap_s=min_uncovered_gap_s,
         evals_root=evals_root,
+        acoustic_skip_slugs=unchanged_live_slugs,
     )
     skipped_sealed_songs = [
         f"{s_row['song']} ({s_row.get('sealed_reason') or 'sealed'})"
         for s_row in preflight_payload["songs"]
         if s_row["status"] == "skipped_sealed"
+        and unicodedata.normalize("NFC", str(s_row.get("song") or "")).casefold()
+        not in grandfathered_holdout_names
     ]
     if skipped_sealed_songs:
         raise DeepcutsError(
@@ -737,10 +805,15 @@ def verify_registry_deploy_guard(
             + " | ".join(failed_details)
         )
 
+    acoustic_checked_count = max(
+        0, int(preflight_payload["summary"]["evaluated"]) - len(unchanged_live_slugs)
+    )
     return {
         "ok": True,
         "registry_root": str(registry_root),
         "baseline_checked": baseline_checked,
         "allowed_overwrite_ear_verified_slugs": sorted(allow_slugs),
+        "acoustic_checked_count": acoustic_checked_count,
+        "acoustic_skipped_unchanged_count": len(unchanged_live_slugs),
         "preflight": preflight_payload,
     }

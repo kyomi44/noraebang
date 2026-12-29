@@ -150,3 +150,82 @@ def test_skipped_synthetic_holdout_must_not_be_deployable(tmp_path: Path, regist
     _write_json(out / "rooms" / "fake.json", doc)
     with pytest.raises(DeepcutsError):
         check()
+
+
+def test_grandfathered_live_permanent_holdout_requires_exact_baseline_parity(
+    tmp_path: Path, registry_check
+) -> None:
+    base, out, room, check = registry_check
+    _write_json(
+        tmp_path / "fake_evals" / "holdouts.json",
+        {"holdouts": [{"song": "Legacy - Live Holdout"}]},
+    )
+    entry = {
+        "slug": "live-holdout",
+        "artist": "Legacy",
+        "title": "Live Holdout",
+        "ear_verified": False,
+    }
+    doc = room()
+    doc["meta"] = {
+        "artist": "Legacy",
+        "title": "Live Holdout",
+        "ear_verified": False,
+        "duration": 20.0,
+    }
+    for root in (base, out):
+        td = json.loads((root / "tracks.json").read_text(encoding="utf-8"))
+        td["tracks"].append(entry)
+        _write_json(root / "tracks.json", td)
+        _write_json(root / "rooms" / "live-holdout.json", doc)
+
+    # Byte-identical already-live permanent holdout is grandfathered
+    assert check()["ok"]
+
+    # Modifying even a single timestamp on that holdout MUST block
+    mutated = json.loads(json.dumps(doc))
+    mutated["lines"][0]["words"][0]["start"] = 5.06
+    mutated["versions"]["transcribed"]["lines"][0]["words"][0]["start"] = 5.06
+    _write_json(out / "rooms" / "live-holdout.json", mutated)
+    with pytest.raises(DeepcutsError, match="sealed"):
+        check()
+
+    # Prospective blind-freeze tracks are NEVER grandfathered even if identical to baseline
+    _write_json(out / "rooms" / "live-holdout.json", doc)
+    _write_json(
+        tmp_path / "fake_evals" / "sealed_prospective_tracks.json",
+        {"prospective_tracks": ["Legacy - Live Holdout"]},
+    )
+    _write_json(tmp_path / "fake_evals" / "holdouts.json", {"holdouts": []})
+    with pytest.raises(DeepcutsError, match="sealed"):
+        check()
+
+
+def test_delta_acoustic_preflight_still_catches_structural_fails_on_unchanged_rooms(
+    tmp_path: Path, registry_check
+) -> None:
+    base, out, room, check = registry_check
+    res = check()
+    assert res["acoustic_checked_count"] == 0
+    assert res["acoustic_skipped_unchanged_count"] == 1
+
+    # Even when an unchanged room is byte-identical to baseline, structural FAIL (overlap) MUST still block!
+    bad = room()
+    bad["lines"][0]["words"][0]["end"] = 5.95
+    bad["versions"]["transcribed"]["lines"][0]["words"][0]["end"] = 5.95
+    hashes = _room_version_timing_hashes(bad)
+    bad["meta"]["ear_verified_timing_sha256"] = hashes["transcribed"]
+    for k, entry in bad["versions"].items():
+        entry["ear_verified_timing_sha256"] = hashes[k]
+    for root in (base, out):
+        _write_json(root / "rooms" / "locked.json", bad)
+    with pytest.raises(DeepcutsError, match="room-JSON preflight"):
+        check()
+
+    # Modifying a room triggers full acoustic check on that room (acoustic_checked_count == 1)
+    good = room()
+    _write_json(base / "rooms" / "locked.json", good)
+    _write_json(out / "rooms" / "locked.json", room(5.15))
+    res_mod = check("locked")
+    assert res_mod["acoustic_checked_count"] == 1
+    assert res_mod["acoustic_skipped_unchanged_count"] == 0

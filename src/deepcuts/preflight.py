@@ -31,7 +31,7 @@ import statistics
 import subprocess
 import unicodedata
 import wave
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -2003,8 +2003,14 @@ def run_registry_preflight(
     include_sealed: bool = False,
     min_uncovered_gap_s: float = 2.3,
     evals_root: Path | None = None,
+    acoustic_skip_slugs: Collection[str] | None = None,
 ) -> dict[str, Any]:
-    """Audit published/staged room JSONs in `registry_root/rooms/*.json` using `tracks.json`."""
+    """Audit published/staged room JSONs in `registry_root/rooms/*.json` using `tracks.json`.
+
+    Rooms whose slug is in `acoustic_skip_slugs` (e.g. rooms byte-identical to live S3 baseline)
+    still undergo full structural room-JSON preflight (`unaligned_words`, `intra_lane_overlap`,
+    `out_of_bounds_timestamps`, `flat_fallback_lines`, anchor shifts) without re-reading local WAVs.
+    """
     tracks_p = registry_root / "tracks.json"
     if not tracks_p.exists():
         raise DeepcutsError(f"Registry tracks.json not found: {tracks_p}")
@@ -2013,6 +2019,7 @@ def run_registry_preflight(
     if not isinstance(tracks, list):
         raise DeepcutsError(f"Invalid tracks.json format in {tracks_p}")
 
+    skip_acoustic = set(acoustic_skip_slugs or ())
     sealed_map = discover_sealed_songs(evals_root=evals_root, library_root=library_root)
     reports: list[PreflightSongReport] = []
     for t in tracks:
@@ -2072,10 +2079,11 @@ def run_registry_preflight(
             if (bool(t.get("ear_verified")) and not rm_explicit_false and not rm_has_hash)
             else None
         )
+        eff_lib_root = None if slug in skip_acoustic else library_root
         reports.append(
             run_room_json_preflight(
                 room_p,
-                library_root=library_root,
+                library_root=eff_lib_root,
                 ear_verified_override=ev_override,
                 include_sealed=include_sealed,
                 min_uncovered_gap_s=min_uncovered_gap_s,
