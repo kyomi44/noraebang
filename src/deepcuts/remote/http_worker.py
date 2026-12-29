@@ -29,10 +29,12 @@ import os
 import subprocess
 import tempfile
 import time
+import wave
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import httpx
+import numpy as np
 
 from deepcuts import audio
 from deepcuts.config import Config
@@ -314,14 +316,116 @@ def run_compute_chain(cfg: Config, runners: dict[str, object]):
     raise DeepcutsError("all compute backends failed: " + " | ".join(errors))
 
 
-def separate(song: SongDir, cfg: Config, *, target: str = "worker") -> StemSet:
-    """Run stem separation on an HTTP GPU worker (`worker` LAN/Tailscale or `gcp` Cloud Run L4)."""
-    from deepcuts.stages.separate import make_karaoke
+_GCP_MAX_SEPARATE_CHUNK_S = 75.0
+_GCP_SEPARATE_OVERLAP_S = 8.0
 
-    base = _worker_url(cfg, target)
-    wc = _worker_cfg(cfg, target)
-    upload = flac_bytes(song.audio)
-    t0 = time.monotonic()
+
+def _read_pcm16_wav(path: Path) -> tuple[np.ndarray, int, int]:
+    """Read a 16-bit PCM WAV into float64 `(frames, channels)` in `[-32768, 32767]`."""
+    with wave.open(str(path), "rb") as wf:
+        ch = wf.getnchannels()
+        sw = wf.getsampwidth()
+        sr = wf.getframerate()
+        n = wf.getnframes()
+        raw = wf.readframes(n)
+    if sw != 2:
+        raise DeepcutsError(f"Expected 16-bit PCM WAV at {path}, got {sw * 8}-bit")
+    arr = np.frombuffer(raw, dtype="<i2").reshape(-1, ch).astype(np.float64)
+    return arr, sr, ch
+
+
+def _write_pcm16_wav(path: Path, samples: np.ndarray, sr: int, ch: int) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pcm = np.clip(np.rint(samples), -32768, 32767).astype("<i2")
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(ch)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+    return path
+
+
+def _compute_separate_chunk_ranges(
+    n_frames: int,
+    sr: int,
+    *,
+    chunk_s: float = _GCP_MAX_SEPARATE_CHUNK_S,
+    overlap_s: float = _GCP_SEPARATE_OVERLAP_S,
+) -> list[tuple[int, int]]:
+    """Split `n_frames` into overlapping `[start, end)` sample ranges under Cloud Run's 32 MB cap."""
+    chunk_frames = max(1, int(round(chunk_s * sr)))
+    if n_frames <= chunk_frames:
+        return [(0, n_frames)]
+    overlap_frames = min(chunk_frames // 2, max(1, int(round(overlap_s * sr))))
+    step = max(1, chunk_frames - overlap_frames)
+    min_tail = min(chunk_frames, overlap_frames + int(round(4.0 * sr)))
+    ranges: list[tuple[int, int]] = []
+    pos = 0
+    while pos < n_frames:
+        end = min(n_frames, pos + chunk_frames)
+        if end == n_frames and ranges and (end - pos) < min_tail:
+            pos = max(0, n_frames - chunk_frames)
+        ranges.append((pos, end))
+        if end >= n_frames:
+            break
+        pos += step
+    return ranges
+
+
+def _stitch_separate_chunks(
+    chunks: list[np.ndarray],
+    ranges: list[tuple[int, int]],
+    n_frames: int,
+    sr: int,
+) -> np.ndarray:
+    """Stitch overlapping separated chunks using an interior-trimmed raised-cosine crossfade.
+
+    Using identical fade weights across all 4 stems preserves exact linear additivity
+    (`vocals + instrumental == mix`, `lead + backing == vocals`) through every seam.
+    """
+    if not chunks:
+        raise DeepcutsError("No separated audio chunks to stitch")
+    ch = chunks[0].shape[1]
+    out = np.zeros((n_frames, ch), dtype=np.float64)
+    prev_end = 0
+    for idx, (chunk, (s0, s1)) in enumerate(zip(chunks, ranges, strict=True)):
+        need = s1 - s0
+        if chunk.shape[0] < need:
+            pad = np.zeros((need - chunk.shape[0], ch), dtype=np.float64)
+            chunk = np.vstack([chunk, pad])
+        elif chunk.shape[0] > need:
+            chunk = chunk[:need]
+        if idx == 0:
+            out[s0:s1] = chunk
+            prev_end = s1
+            continue
+        ov = prev_end - s0
+        if ov <= 0:
+            out[s0:s1] = chunk
+            prev_end = s1
+            continue
+        # Trim the outer 1.5s of each overlapping boundary so both chunks have full RoFormer context
+        edge = min(int(round(1.5 * sr)), ov // 4)
+        fade_start = s0 + edge
+        fade_end = prev_end - edge
+        fade_len = max(1, fade_end - fade_start)
+        t = np.linspace(0.0, 1.0, fade_len, dtype=np.float64)
+        w = (0.5 * (1.0 - np.cos(np.pi * t)))[:, None]
+        c_off = fade_start - s0
+        out[fade_start:fade_end] = (1.0 - w) * out[fade_start:fade_end] + w * chunk[
+            c_off : c_off + fade_len
+        ]
+        # After fade_end, take 100% of the new chunk (including the trimmed tail of the previous chunk)
+        after_off = fade_end - s0
+        out[fade_end:s1] = chunk[after_off:]
+        prev_end = s1
+    return out
+
+
+def _post_separate_request(
+    wav_path: Path, cfg: Config, *, target: str, base: str, wc
+) -> tuple[dict, int]:
+    upload = flac_bytes(wav_path)
     try:
         resp = httpx.post(
             f"{base}/separate",
@@ -337,22 +441,99 @@ def separate(song: SongDir, cfg: Config, *, target: str = "worker") -> StemSet:
     if resp.status_code != 200:
         detail = resp.json().get("error", resp.text) if resp.content else f"HTTP {resp.status_code}"
         raise DeepcutsError(f"GPU worker ({target}) /separate error: {detail}")
-    res = resp.json()
-    log.info(
-        "%s separate: %.1fs round trip (%.1f MB up)",
-        target,
-        time.monotonic() - t0,
-        len(upload) / 1e6,
-    )
-    for note in res.get("log", []):
-        log.debug("%s: %s", target, note)
+    return resp.json(), len(upload)
+
+
+def separate(song: SongDir, cfg: Config, *, target: str = "worker") -> StemSet:
+    """Run stem separation on an HTTP GPU worker (`worker` LAN/Tailscale or `gcp` Cloud Run L4).
+
+    Cloud Run HTTP/1.1 enforces a hard 32 MB response body cap; returning 4 stereo 44.1 kHz
+    base64-encoded FLAC stems exceeds 32 MB for tracks longer than ~2 minutes. For `target='gcp'`,
+    tracks exceeding 75s are automatically split into overlapping 75s windows and crossfade-stitched
+    back to exact sample length while preserving linear stem additivity.
+    """
+    from deepcuts.stages.separate import make_karaoke
+
+    base = _worker_url(cfg, target)
+    wc = _worker_cfg(cfg, target)
+    t0 = time.monotonic()
+
+    use_chunked = False
+    n_frames = sr = ch = 0
+    pcm_samples: np.ndarray | None = None
+    ranges: list[tuple[int, int]] = []
+    if target == "gcp":
+        try:
+            pcm_samples, sr, ch = _read_pcm16_wav(song.audio)
+            n_frames = pcm_samples.shape[0]
+            ranges = _compute_separate_chunk_ranges(n_frames, sr)
+            use_chunked = len(ranges) > 1
+        except DeepcutsError:
+            use_chunked = False
 
     stems_dir = song.stems_dir
     stems_dir.mkdir(parents=True, exist_ok=True)
-    paths = {
-        name: write_wav(base64.b64decode(b64), stems_dir / f"{name}.wav")
-        for name, b64 in res["stems"].items()
-    }
+
+    if not use_chunked:
+        res, up_bytes = _post_separate_request(song.audio, cfg, target=target, base=base, wc=wc)
+        log.info(
+            "%s separate: %.1fs round trip (%.1f MB up)",
+            target,
+            time.monotonic() - t0,
+            up_bytes / 1e6,
+        )
+        for note in res.get("log", []):
+            log.debug("%s: %s", target, note)
+        paths = {
+            name: write_wav(base64.b64decode(b64), stems_dir / f"{name}.wav")
+            for name, b64 in res["stems"].items()
+        }
+        models = list(res["models"])
+    else:
+        assert pcm_samples is not None
+        log.info(
+            "%s separate: chunking %.1fs audio into %d overlapping windows (Cloud Run 32 MB cap)",
+            target,
+            n_frames / sr,
+            len(ranges),
+        )
+        per_stem_chunks: dict[str, list[np.ndarray]] = {}
+        models: list[str] = []
+        total_up = 0
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            for idx, (s0, s1) in enumerate(ranges):
+                chunk_wav = _write_pcm16_wav(td_p / f"chunk_{idx}.wav", pcm_samples[s0:s1], sr, ch)
+                res, up_bytes = _post_separate_request(
+                    chunk_wav, cfg, target=target, base=base, wc=wc
+                )
+                total_up += up_bytes
+                if not models:
+                    models = list(res.get("models") or [])
+                for note in res.get("log", []):
+                    log.debug("%s[chunk %d/%d]: %s", target, idx + 1, len(ranges), note)
+                for name, b64 in res["stems"].items():
+                    dec_wav = write_wav(base64.b64decode(b64), td_p / f"chunk_{idx}_{name}.wav")
+                    arr, _, _ = _read_pcm16_wav(dec_wav)
+                    per_stem_chunks.setdefault(name, []).append(arr)
+        log.info(
+            "%s separate (%d chunks): %.1fs round trip (%.1f MB up)",
+            target,
+            len(ranges),
+            time.monotonic() - t0,
+            total_up / 1e6,
+        )
+        paths = {
+            name: _write_pcm16_wav(
+                stems_dir / f"{name}.wav",
+                _stitch_separate_chunks(chunks, ranges, n_frames, sr),
+                sr,
+                ch,
+            )
+            for name, chunks in per_stem_chunks.items()
+            if len(chunks) == len(ranges)
+        }
+
     if "vocals" not in paths or "instrumental" not in paths:
         raise DeepcutsError(f"{target} separation returned {sorted(paths)}")
     karaoke = make_karaoke(stems_dir, paths["instrumental"], paths.get("backing"), cfg)
@@ -363,7 +544,7 @@ def separate(song: SongDir, cfg: Config, *, target: str = "worker") -> StemSet:
         lead=paths.get("lead"),
         backing=paths.get("backing"),
         backend=target,
-        models=list(res["models"]),
+        models=models,
     )
 
 

@@ -213,3 +213,39 @@ def test_compute_auto_fails_over_from_worker_to_modal_to_gcp(monkeypatch):
     out = run_compute_chain(cfg, {"worker": fail_worker, "modal": fail_modal, "gcp": ok_gcp})
     assert out == "gcp-l4-ok"
     assert calls == ["worker", "modal", "gcp"]
+
+
+def test_gcp_chunked_separate_preserves_length_and_linear_additivity():
+    import numpy as np
+
+    from deepcuts.remote.http_worker import (
+        _compute_separate_chunk_ranges,
+        _stitch_separate_chunks,
+    )
+
+    sr = 1000
+    n_frames = 181_000  # 181s -> 3 overlapping 75s chunks
+    ranges = _compute_separate_chunk_ranges(n_frames, sr, chunk_s=75.0, overlap_s=8.0)
+    assert len(ranges) == 3
+    assert ranges[0][0] == 0 and ranges[-1][1] == n_frames
+    assert all((e - s) <= 75_000 for s, e in ranges)
+    assert all(ranges[i - 1][1] - ranges[i][0] >= 8_000 for i in range(1, len(ranges)))
+
+    t = np.arange(n_frames, dtype=np.float64)[:, None] / sr
+    mix = np.hstack(
+        [12000.0 * np.sin(2 * np.pi * 220.0 * t), 9000.0 * np.cos(2 * np.pi * 330.0 * t)]
+    )
+    vox_true = 0.35 * mix
+    inst_true = mix - vox_true
+
+    vox_chunks = [vox_true[s:e] for s, e in ranges]
+    inst_chunks = [inst_true[s:e] for s, e in ranges]
+    vox_out = _stitch_separate_chunks(vox_chunks, ranges, n_frames, sr)
+    inst_out = _stitch_separate_chunks(inst_chunks, ranges, n_frames, sr)
+
+    assert vox_out.shape == mix.shape
+    assert np.max(np.abs(vox_out - vox_true)) < 1e-9
+    assert np.max(np.abs((vox_out + inst_out) - mix)) < 1e-9
+
+    # Short audio stays single-shot
+    assert _compute_separate_chunk_ranges(50_000, sr, chunk_s=75.0, overlap_s=8.0) == [(0, 50_000)]
