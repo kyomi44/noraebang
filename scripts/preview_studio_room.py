@@ -9,6 +9,7 @@ the legacy `deepcuts serve` player.html editor.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import mimetypes
 import re
@@ -74,6 +75,10 @@ def _ensure_m4a_stems(song_dir: Path) -> dict[str, Path]:
         stem_paths[key] = dst
 
     cover_dst = out_dir / "cover.jpg"
+    if not cover_dst.is_file():
+        local_cover = song_dir / "cover.jpg"
+        if local_cover.is_file() and local_cover.stat().st_size > 0:
+            cover_dst.write_bytes(local_cover.read_bytes())
     if not cover_dst.is_file():
         for cand in sorted(song_dir.glob("source.*")):
             res = subprocess.run(
@@ -336,11 +341,227 @@ def make_studio_preview_server(
     return httpd, eff_slug
 
 
+def make_collection_preview_server(
+    collection_dir: Path,
+    *,
+    web_root: Path = DEFAULT_WEB_ROOT,
+    host: str = "127.0.0.1",
+    port: int = 48873,
+    default_slug: str | None = None,
+    only_collection: bool = False,
+) -> tuple[ThreadingHTTPServer, str]:
+    """Serve every completed song under `collection_dir` in one live Norae Studio UI server.
+
+    Rescans `collection_dir/*/out/studio_room.json` dynamically so newly aligned tracks appear
+    automatically in the catalog without restarting the server.
+    """
+    site_root = web_root / "site"
+    registry_root = web_root / "registry"
+    studio_html_path = site_root / "studio" / "index.html"
+    if not studio_html_path.is_file():
+        raise FileNotFoundError(f"Missing Norae Studio HTML: {studio_html_path}")
+
+    stem_cache: dict[str, tuple[float, dict[str, Path]]] = {}
+
+    def _discover() -> dict[str, tuple[Path, Path, dict[str, Any]]]:
+        found: dict[str, tuple[Path, Path, dict[str, Any]]] = {}
+        if not collection_dir.is_dir():
+            return found
+        for child in sorted(collection_dir.iterdir()):
+            room_p = child / "out" / "studio_room.json"
+            if not child.is_dir() or not room_p.is_file():
+                continue
+            try:
+                room_doc = json.loads(room_p.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            title = str((room_doc.get("meta") or {}).get("title") or child.name)
+            slug = _slugify(title)
+            found[slug] = (child, room_p, room_doc)
+        return found
+
+    def _stems_for(slug: str, song_dir: Path) -> dict[str, Path]:
+        stems_dir = song_dir / "stems"
+        mtime = max(
+            (p.stat().st_mtime for p in stems_dir.glob("*.wav") if p.is_file()),
+            default=0.0,
+        )
+        cached = stem_cache.get(slug)
+        if cached is not None and cached[0] >= mtime:
+            return cached[1]
+        files = _ensure_m4a_stems(song_dir)
+        stem_cache[slug] = (mtime, files)
+        return files
+
+    initial = _discover()
+    for s, (sdir, _, _) in initial.items():
+        with contextlib.suppress(Exception):
+            _stems_for(s, sdir)
+    first_slug = (
+        _slugify(default_slug) if default_slug else (next(iter(initial)) if initial else "track")
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def _send_bytes(
+            self,
+            body: bytes,
+            content_type: str,
+            *,
+            status: int = 200,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Accept-Ranges", "bytes")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _serve_file(self, path: Path, content_type: str | None = None) -> None:
+            if not path.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            ctype = content_type or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+            data = path.read_bytes()
+            total = len(data)
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                spec = rng.split("=", 1)[1].split(",", 1)[0].strip()
+                s_str, _, e_str = spec.partition("-")
+                start = int(s_str) if s_str else 0
+                end = int(e_str) if e_str else total - 1
+                start = max(0, min(start, total - 1))
+                end = max(start, min(end, total - 1))
+                chunk = data[start : end + 1]
+                self._send_bytes(
+                    chunk,
+                    ctype,
+                    status=206,
+                    extra_headers={"Content-Range": f"bytes {start}-{end}/{total}"},
+                )
+                return
+            self._send_bytes(data, ctype)
+
+        def do_GET(self) -> None:
+            req_path = unquote(urlparse(self.path).path)
+            songs = _discover()
+            if req_path in ("/", "/index.html"):
+                target = first_slug if first_slug in songs else (next(iter(songs), first_slug))
+                self.send_response(302)
+                self.send_header("Location", f"/room/{target}")
+                self.end_headers()
+                return
+
+            if req_path.startswith(("/studio/", "/room/")) and not req_path.endswith(
+                (".js", ".css", ".png", ".jpg", ".webp", ".svg", ".json")
+            ):
+                self._serve_file(studio_html_path, "text/html; charset=utf-8")
+                return
+
+            if req_path == "/registry/tracks.json":
+                tracks_file = registry_root / "tracks.json"
+                base_reg = (
+                    json.loads(tracks_file.read_text(encoding="utf-8"))
+                    if (not only_collection and tracks_file.is_file())
+                    else {"tracks": []}
+                )
+                entries: list[dict[str, Any]] = []
+                for s, (sdir, _, rdoc) in songs.items():
+                    try:
+                        sfiles = _stems_for(s, sdir)
+                    except Exception:
+                        continue
+                    entries.append(
+                        _build_overlay_track_entry(sdir, rdoc, s, has_cover="cover" in sfiles)
+                    )
+                local_slugs = {e["slug"] for e in entries}
+                others = [t for t in base_reg.get("tracks", []) if t.get("slug") not in local_slugs]
+                merged = dict(base_reg)
+                merged["tracks"] = [*entries, *others]
+                self._send_bytes(
+                    json.dumps(merged, ensure_ascii=False).encode("utf-8"),
+                    "application/json; charset=utf-8",
+                )
+                return
+
+            if req_path.startswith("/registry/rooms/") and req_path.endswith(".json"):
+                slug = req_path[len("/registry/rooms/") : -len(".json")]
+                if slug in songs:
+                    _, _, rdoc = songs[slug]
+                    self._send_bytes(
+                        json.dumps(rdoc, ensure_ascii=False).encode("utf-8"),
+                        "application/json; charset=utf-8",
+                    )
+                    return
+
+            if req_path.startswith("/rooms/"):
+                rest = req_path[len("/rooms/") :]
+                slug, _, fname = rest.partition("/")
+                if slug in songs:
+                    sdir, _, _ = songs[slug]
+                    sfiles = _stems_for(slug, sdir)
+                    key_map = {
+                        "inst.m4a": ("inst", "audio/mp4"),
+                        "back.m4a": ("back", "audio/mp4"),
+                        "lead.m4a": ("lead", "audio/mp4"),
+                        "cover.jpg": ("cover", "image/jpeg"),
+                    }
+                    if fname in key_map:
+                        k, ctype = key_map[fname]
+                        p = sfiles.get(k)
+                        if p is not None:
+                            self._serve_file(p, ctype)
+                            return
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+
+            if req_path.startswith("/registry/"):
+                rel = req_path[len("/registry/") :].lstrip("/")
+                target = (registry_root / rel).resolve()
+                if str(target).startswith(str(registry_root.resolve())) and target.is_file():
+                    self._serve_file(target)
+                    return
+
+            rel_site = req_path.lstrip("/")
+            cand = (site_root / rel_site).resolve()
+            if str(cand).startswith(str(site_root.resolve())):
+                if cand.is_dir():
+                    cand = cand / "index.html"
+                if cand.is_file():
+                    self._serve_file(cand)
+                    return
+            self.send_error(HTTPStatus.NOT_FOUND)
+
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    return httpd, first_slug
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Serve a deepcuts song in the Norae Web Studio UI."
+        description="Serve a deepcuts song (or collection folder) in the Norae Web Studio UI."
     )
-    parser.add_argument("song_dir", type=Path, help="Path to the deepcuts song folder.")
+    parser.add_argument(
+        "song_dir",
+        type=Path,
+        help="Path to a deepcuts song folder (or a parent folder with --collection).",
+    )
+    parser.add_argument(
+        "--collection",
+        action="store_true",
+        help="Serve every completed song subfolder inside song_dir on one shared port.",
+    )
+    parser.add_argument(
+        "--only-collection",
+        action="store_true",
+        help="With --collection, show only songs in song_dir (hide registry tracks).",
+    )
     parser.add_argument(
         "--slug", type=str, default=None, help="Room slug (default: slugified title)."
     )
@@ -350,14 +571,24 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=48873)
     args = parser.parse_args()
 
-    httpd, eff_slug = make_studio_preview_server(
-        args.song_dir.resolve(),
-        slug=args.slug,
-        web_root=args.web_root.resolve(),
-        host=args.host,
-        port=args.port,
-        title_override=args.title,
-    )
+    if args.collection:
+        httpd, eff_slug = make_collection_preview_server(
+            args.song_dir.resolve(),
+            web_root=args.web_root.resolve(),
+            host=args.host,
+            port=args.port,
+            default_slug=args.slug,
+            only_collection=args.only_collection,
+        )
+    else:
+        httpd, eff_slug = make_studio_preview_server(
+            args.song_dir.resolve(),
+            slug=args.slug,
+            web_root=args.web_root.resolve(),
+            host=args.host,
+            port=args.port,
+            title_override=args.title,
+        )
     url_studio = f"http://{args.host}:{args.port}/studio/{eff_slug}"
     url_room = f"http://{args.host}:{args.port}/room/{eff_slug}"
     print(f"Norae Studio UI ready:\n  Studio: {url_studio}\n  Room:   {url_room}", flush=True)
